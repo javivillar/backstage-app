@@ -55,12 +55,28 @@ person" is not detected for the changes asked from the console.
 |---|---|
 | Waiting for approval | open; nothing against merging it |
 | Waiting · checks running / checks fail / conflict | open; why it cannot be approved yet |
-| Approved | merged; nothing says more (the platform console, or a change no Argo CD application reads) |
+| Approved | merged; nothing says more (a change no Argo CD application reads, the repository of the images, or a host that does not say where it is) |
 | Applied | merged, and every Argo CD application that reads a path it touches is at a revision with the merge, and Synced or synchronised with success after it |
 | Approved, not applied yet | merged; one of those applications is still at an older revision |
-| Approved, differs from Git | merged; the application has the revision but is OutOfSync and has not synchronised with success since |
+| Approved, not applied | merged; the Argo CD application has the revision but is OutOfSync and has not synchronised with success since; or the host failed to apply it |
 | Cancelled | closed without merging |
 | No pull request | a commit of the main branch that belongs to no pull request |
+
+### Applied on the host
+
+A change of the repository of the host (`console.infra.repo`) is applied by the host, which follows the main branch
+every 5 minutes and publishes what it did with its inventory (`reconcile` of `topology.json`, in the ConfigMap of
+`console.zone.configMap`). From it:
+
+| What the host says | State |
+|---|---|
+| its checkout is at the merge commit, or a later one | **Applied** ("The host has it · commit …") |
+| it is at an older commit | **Approved, not applied yet**; "cannot follow the branch" when it reports an error (local changes in its checkout) |
+| it has the commit, the pull request touches `network.toml` and applying the networks failed | **Approved, not applied** |
+| it has the commit and the step of a cluster file the pull request touches failed or was refused | **Approved, not applied** |
+| it has the commit and that step is still running in OpenNebula | **Approved, not applied yet** |
+
+A change of the tooling (the scripts of the host) is applied once the host has the commit: it is what runs next.
 
 ## Type of change
 
@@ -101,13 +117,17 @@ repositories). Argo CD is read with the instance of `argocd.appLocatorMethods`.
 | "Argo CD could not be read" | no Argo CD instance in the configuration, or it refused the login | merged changes show as Approved; see the log |
 | every open change is "Waiting for approval", never "checks fail" | the token cannot read the checks | add *Checks: read* and *Commit statuses: read* to the token |
 | "same person" never appears for changes asked from the console | `console.changes.people` is not set | map the GitHub logins of who merges |
+| platform changes stay in Approved, never Applied | the host does not publish its reconcile status (reconcile off, or an old host), or the ConfigMap cannot be read | `[reconcile] enabled` in network.toml of the host; the log says why (`changes:`) |
 | a change of yesterday is missing | more than 200 pull requests moved since | narrow with the search of GitHub; see Limits |
 
 ## Limits
 
 - The 200 pull requests last updated of each repository, and the 100 last commits of its main branch.
 - The first 40 files of a pull request decide its kind and which Argo CD applications it touches.
-- The platform console does not say whether the host applied a change: the host does not report what it has applied.
+- The host says where its checkout is and how the networks and the clusters went, not each step of each change: a
+  change is taken as applied when the host has its commit and reports no failure of what it touches.
+- The repository of the images is applied by nobody (an image is built and registered by hand): its changes stay
+  in Approved.
 - Read only: approving, merging and cancelling stay in GitHub (and Cancel in the page that asked for the change).
 
 ## Code and tests

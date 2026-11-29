@@ -62,6 +62,10 @@ export const ChangesPage = ({ scope }: { scope: Scope }) => {
     return t(c.state === 'direct' ? 'chg.via.commit' : 'chg.via.hand');
   };
   const note = (c: Change): string | undefined => {
+    // a change of the platform: what the host says
+    if (c.host && (c.state === 'applied' || c.state === 'pending' || c.state === 'unapplied')) {
+      return c.state === 'applied' ? t('chg.host.applied', { commit: c.host.commit.slice(0, 7) }) : t(`chg.host.${c.host.reason ?? 'behind'}`);
+    }
     switch (c.state) {
       case 'merged': return t('chg.note.merged', { date: day(c.approvedAt) });
       case 'applied': return t('chg.note.applied', { apps: names(c.applied?.apps ?? []) });
@@ -176,11 +180,12 @@ export const ChangesPage = ({ scope }: { scope: Scope }) => {
         <WarningPanel key={r.repo} severity="warning" title={t('chg.repoFailed', { repo: r.repo, error: r.error ?? '' })} />
       ))}
       {scope !== 'platform' && !data.argo && <WarningPanel severity="info" title={t('chg.noArgo')} />}
+      {scope === 'platform' && data.host?.error && <WarningPanel severity="warning" title={t('chg.host.cannotFollow')} message={data.host.error} />}
       <Kpis
         items={[
           { label: t('chg.kpi.changes'), value: all.length, note: t('chg.kpi.changesNote', { days: data.days }) },
           { label: t('chg.kpi.open'), value: countOf(all, 'open'), note: t('chg.kpi.openNote') },
-          { label: t('chg.kpi.done'), value: all.filter(isDone).length, note: scope === 'platform' ? t('chg.kpi.doneNote.platform') : t('chg.kpi.doneNote', { n: confirmed }) },
+          { label: t('chg.kpi.done'), value: all.filter(isDone).length, note: scope === 'platform' ? t(data.host ? 'chg.kpi.doneNote.host' : 'chg.kpi.doneNote.platform', { n: confirmed }) : t('chg.kpi.doneNote', { n: confirmed }) },
           { label: t('chg.kpi.notApplied'), value: all.filter(notApplied).length, note: t('chg.kpi.notAppliedNote'), tone: all.some(notApplied) ? 'bad' : undefined },
           { label: t('chg.kpi.same'), value: countOf(all, 'same'), note: t('chg.kpi.sameNote'), tone: countOf(all, 'same') ? 'bad' : undefined },
           { label: t('chg.kpi.outside'), value: countOf(all, 'outside'), note: t('chg.kpi.outsideNote'), tone: countOf(all, 'outside') ? 'bad' : undefined },

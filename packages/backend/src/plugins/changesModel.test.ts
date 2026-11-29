@@ -1,4 +1,4 @@
-import { appliedOf, type ArgoApp, changeOf, chartsOf, classify, commitChange, directCommits, docsOnly, type RawCommit, type RawPull, register } from './changesModel';
+import { appliedOf, type ArgoApp, changeOf, hostAppliedOf, type HostStatus, chartsOf, classify, commitChange, directCommits, docsOnly, type RawCommit, type RawPull, register } from './changesModel';
 
 const pull = (over: Partial<RawPull> & { paths?: string[] } = {}): RawPull => {
   const { paths = ['charts/cnoe-oneke/values.yaml'], ...rest } = over;
@@ -86,6 +86,32 @@ describe('whether Argo CD has a merged change', () => {
     expect(appliedOf(merged({ paths: ['catalog/a.yaml'] }), 'r', [app()], dateOf)).toBeUndefined();
     expect(appliedOf(merged(), 'other', [app()], dateOf)).toBeUndefined();
     expect(changeOf('r', 'services', merged(), { ...ctx, apps: [app()], dateOf })!.change).toMatchObject({ state: 'applied', applied: { apps: ['cnoe-oneke'] } });
+  });
+});
+
+describe('whether the host has a merged change of the platform', () => {
+  const host = (over: Partial<HostStatus> = {}): HostStatus => ({ commit: 'abc', at: '2026-11-21T10:00:05Z', error: null, segregation: { state: 'applied' }, clusters: [], ...over });
+  const net = merged({ paths: ['configuration/network.toml'] });
+  const scale = merged({ paths: ['configuration/clusters/nato-sirtap.json'] });
+  it('is applied when the checkout of the host is at the merge commit or a later one', () => {
+    expect(hostAppliedOf(net, host())).toEqual({ state: 'applied', commit: 'abc' });
+    expect(hostAppliedOf(merged({ mergeCommit: { oid: 'abc' } }), host({ at: undefined }))?.state).toBe('applied');
+  });
+  it('is pending while the host is behind, and says so when it cannot follow the branch', () => {
+    expect(hostAppliedOf(net, host({ at: '2026-11-20T00:00:00Z' }))).toEqual({ state: 'pending', commit: 'abc', reason: 'behind' });
+    expect(hostAppliedOf(net, host({ at: '2026-11-20T00:00:00Z', error: 'local changes' }))?.reason).toBe('error');
+  });
+  it('is not applied when the host failed with what it touches, and only then', () => {
+    expect(hostAppliedOf(net, host({ segregation: { state: 'failed' } }))).toEqual({ state: 'unapplied', commit: 'abc', reason: 'segregation' });
+    expect(hostAppliedOf(scale, host({ segregation: { state: 'failed' } }))?.state).toBe('applied');
+    expect(hostAppliedOf(scale, host({ clusters: [{ file: 'nato-sirtap.json', state: 'failed' }] }))?.reason).toBe('cluster');
+    expect(hostAppliedOf(scale, host({ clusters: [{ file: 'nato-sirtap.json', state: 'pending' }] }))).toMatchObject({ state: 'pending', reason: 'clusterPending' });
+    expect(hostAppliedOf(scale, host({ clusters: [{ file: 'other.json', state: 'failed' }, { file: 'nato-sirtap.json', state: 'done' }] }))?.state).toBe('applied');
+  });
+  it('says nothing when the host does not say where it is, and is asked only of its own repository', () => {
+    expect(hostAppliedOf(net, host({ commit: undefined }))).toBeUndefined();
+    expect(changeOf('opennebula', 'infra', net, { ...ctx, host: host() })!.change).toMatchObject({ state: 'applied', host: { commit: 'abc' } });
+    expect(changeOf('refresquito-images', 'images', merged({ paths: ['packer/service_ForgeCIS/a.hcl'] }), { ...ctx, host: host() })!.change.state).toBe('merged');
   });
 });
 

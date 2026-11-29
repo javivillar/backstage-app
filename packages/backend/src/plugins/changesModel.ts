@@ -47,11 +47,11 @@ export type ChangeState =
   | 'conflict'
   /** merged; nothing says whether it is in service */
   | 'merged'
-  /** merged and Argo CD has it */
+  /** merged and Argo CD (or the host, for the platform) has it */
   | 'applied'
-  /** merged; Argo CD is still at an older revision */
+  /** merged; Argo CD (or the host) is still at an older revision */
   | 'pending'
-  /** merged; Argo CD has the revision but the application differs from Git */
+  /** merged; Argo CD has the revision but the application differs from Git, or the host failed to apply it */
   | 'unapplied'
   /** closed without merging */
   | 'cancelled'
@@ -86,6 +86,8 @@ export type Change = {
   state: ChangeState;
   /** the Argo CD applications it touches, and when the last of them finished applying */
   applied?: { apps: string[]; at?: string };
+  /** a change of the platform: the commit the host is at, and why it is not applied (see hostAppliedOf) */
+  host?: { commit: string; reason?: HostReason };
   /** asked for and approved by the same person, and nobody else reviewed it */
   same: boolean;
   /** merged without a review of anybody else */
@@ -135,6 +137,14 @@ export type RawCommit = {
 /** An application of Argo CD: where it reads from and where it is. */
 /** finishedAt, phase: its last synchronisation */
 export type ArgoApp = { name: string; repo?: string; path?: string; sync?: string; revision?: string; finishedAt?: string; phase?: string };
+
+/**
+ * What the host says of itself (the reconcile status it publishes with its inventory): the commit of the main branch
+ * its checkout is at, whether it could follow the branch, and how applying the networks and each cluster file went.
+ */
+export type HostStatus = { commit?: string; at?: string; error?: string | null; segregation?: { state: string; at?: string } | null; clusters: Array<{ file?: string; state: string }> };
+/** behind: the host has not taken the commit yet. error: it cannot follow the branch. segregation, cluster: applying that failed. */
+export type HostReason = 'behind' | 'error' | 'segregation' | 'cluster' | 'clusterPending';
 
 const DOC = /(\.(md|html|png|svg|drawio)$)|(^|\/)docs\/|^\.github\/|^evidence\/|(^|\/)(LICENSE|CODEOWNERS)$/i;
 const unique = <T,>(xs: T[]) => [...new Set(xs)];
@@ -253,6 +263,28 @@ export function appliedOf(p: RawPull, repo: string, apps: ArgoApp[], dateOf: (sh
   return { state: 'applied', apps: names, at: done[done.length - 1] };
 }
 
+/** the dates of a merge and of its commit differ by seconds */
+const SLACK_MS = 60_000;
+
+/**
+ * Whether the host has a merged pull request of its repository. It has it when its checkout is at the merge commit
+ * or a later one; then it is applied unless the host says that applying what the pull request touches failed: the
+ * networks (network.toml) or one of its cluster files. Undefined when the host does not say where it is.
+ */
+export function hostAppliedOf(p: RawPull, host: HostStatus): { state: 'applied' | 'pending' | 'unapplied'; commit: string; reason?: HostReason } | undefined {
+  if (!p.mergedAt || !host.commit) return undefined;
+  const commit = host.commit;
+  const has = p.mergeCommit?.oid === commit || (!!host.at && Date.parse(host.at) >= Date.parse(p.mergedAt) - SLACK_MS);
+  if (!has) return { state: 'pending', commit, reason: host.error ? 'error' : 'behind' };
+  const files = paths(p);
+  if (files.some(f => /(^|\/)network\.toml$/.test(f)) && host.segregation?.state === 'failed') return { state: 'unapplied', commit, reason: 'segregation' };
+  const mine = files.flatMap(f => /^configuration\/clusters\/([^/]+\.json)$/.exec(f)?.[1] ?? []);
+  const steps = host.clusters.filter(c => c.file && mine.includes(c.file));
+  if (steps.some(c => c.state === 'failed' || c.state === 'refused')) return { state: 'unapplied', commit, reason: 'cluster' };
+  if (steps.some(c => c.state === 'pending')) return { state: 'pending', commit, reason: 'clusterPending' };
+  return { state: 'applied', commit };
+}
+
 function openState(p: RawPull, checks: Change['checks']): ChangeState {
   if (p.mergeable === 'CONFLICTING') return 'conflict';
   if (checks === 'failed') return 'failing';
@@ -260,7 +292,7 @@ function openState(p: RawPull, checks: Change['checks']): ChangeState {
   return 'waiting';
 }
 
-export type Context = { people: Record<string, string>; own?: string; apps?: ArgoApp[]; dateOf?: (sha: string) => string | undefined };
+export type Context = { people: Record<string, string>; own?: string; apps?: ArgoApp[]; dateOf?: (sha: string) => string | undefined; host?: HostStatus };
 
 /** A pull request as a change of the register, for each console that shows it; nothing when it is not a change of the platform. */
 export function changeOf(repo: string, role: RepoRole, p: RawPull, ctx: Context): { scopes: Scope[]; change: Change } | undefined {
@@ -272,10 +304,12 @@ export function changeOf(repo: string, role: RepoRole, p: RawPull, ctx: Context)
   const reviewers = unique((p.reviews?.nodes ?? []).flatMap(r => personOf(r.author?.login, ctx.people) ?? [])).filter(r => r !== asker);
   const checks = checksOf(p);
   const applied = p.state === 'MERGED' && ctx.apps && ctx.dateOf ? appliedOf(p, repo, ctx.apps, ctx.dateOf) : undefined;
+  // the repository of the host is applied by the host, the others by Argo CD
+  const onHost = p.state === 'MERGED' && role === 'infra' && ctx.host ? hostAppliedOf(p, ctx.host) : undefined;
   let state: ChangeState;
   if (p.state === 'OPEN') state = openState(p, checks);
   else if (p.state === 'CLOSED') state = 'cancelled';
-  else state = applied?.state ?? 'merged';
+  else state = onHost?.state ?? applied?.state ?? 'merged';
   const merged = p.state === 'MERGED';
   return {
     scopes: c.scopes,
@@ -300,6 +334,7 @@ export function changeOf(repo: string, role: RepoRole, p: RawPull, ctx: Context)
       checks,
       state,
       applied: applied ? { apps: applied.apps, at: applied.at } : undefined,
+      host: onHost ? { commit: onHost.commit, reason: onHost.reason } : undefined,
       same: merged && approver === asker && reviewers.length === 0,
       unreviewed: merged && reviewers.length === 0,
       files: p.files?.nodes ?? [],
