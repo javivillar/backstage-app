@@ -56,9 +56,9 @@ person" is not detected for the changes asked from the console.
 | Waiting for approval | open; nothing against merging it |
 | Waiting · checks running / checks fail / conflict | open; why it cannot be approved yet |
 | Approved | merged; nothing says more (the platform console, or a change no Argo CD application reads) |
-| Applied | merged, and every Argo CD application that reads a path it touches is Synced at a revision with the merge |
+| Applied | merged, and every Argo CD application that reads a path it touches is at a revision with the merge, and Synced or synchronised with success after it |
 | Approved, not applied yet | merged; one of those applications is still at an older revision |
-| Approved, differs from Git | merged; the application has the revision but is OutOfSync |
+| Approved, differs from Git | merged; the application has the revision but is OutOfSync and has not synchronised with success since |
 | Cancelled | closed without merging |
 | No pull request | a commit of the main branch that belongs to no pull request |
 

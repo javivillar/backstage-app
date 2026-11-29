@@ -133,7 +133,8 @@ export type RawCommit = {
   associatedPullRequests?: { totalCount: number } | null;
 };
 /** An application of Argo CD: where it reads from and where it is. */
-export type ArgoApp = { name: string; repo?: string; path?: string; sync?: string; revision?: string; finishedAt?: string };
+/** finishedAt, phase: its last synchronisation */
+export type ArgoApp = { name: string; repo?: string; path?: string; sync?: string; revision?: string; finishedAt?: string; phase?: string };
 
 const DOC = /(\.(md|html|png|svg|drawio)$)|(^|\/)docs\/|^\.github\/|^evidence\/|(^|\/)(LICENSE|CODEOWNERS)$/i;
 const unique = <T,>(xs: T[]) => [...new Set(xs)];
@@ -225,8 +226,10 @@ const ROLLUP: Record<string, Change['checks']> = { SUCCESS: 'passed', FAILURE: '
 export const checksOf = (p: RawPull): Change['checks'] => ROLLUP[p.commits?.nodes?.[0]?.commit.statusCheckRollup?.state ?? ''] ?? 'none';
 
 /**
- * Whether Argo CD has a merged pull request: from the applications that read a path it touches. They all must be
- * Synced at a revision not older than the merge. Undefined when it touches no application (nothing for Argo CD to do).
+ * Whether Argo CD has a merged pull request: from the applications that read a path it touches. They all must be at
+ * a revision not older than the merge, and either Synced or synchronised with success after the merge (an application
+ * that always differs from Git in something else has still applied the change). Undefined when it touches no
+ * application (nothing for Argo CD to do).
  * `dateOf`: the date of a commit of the main branch, undefined when it is older than what was read.
  */
 export function appliedOf(p: RawPull, repo: string, apps: ArgoApp[], dateOf: (sha: string) => string | undefined): { state: 'applied' | 'pending' | 'unapplied'; apps: string[]; at?: string } | undefined {
@@ -243,7 +246,8 @@ export function appliedOf(p: RawPull, repo: string, apps: ArgoApp[], dateOf: (sh
   const names = mine.map(a => a.name).sort();
   const behind = mine.filter(a => !has(a));
   if (behind.length) return { state: 'pending', apps: behind.map(a => a.name).sort() };
-  const differs = mine.filter(a => a.sync !== 'Synced');
+  const synced = (a: ArgoApp) => a.sync === 'Synced' || (a.phase === 'Succeeded' && !!a.finishedAt && Date.parse(a.finishedAt) >= merged);
+  const differs = mine.filter(a => !synced(a));
   if (differs.length) return { state: 'unapplied', apps: differs.map(a => a.name).sort() };
   const done = mine.map(a => a.finishedAt).filter((x): x is string => !!x && Date.parse(x) >= merged).sort();
   return { state: 'applied', apps: names, at: done[done.length - 1] };

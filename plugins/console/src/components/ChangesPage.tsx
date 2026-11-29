@@ -290,6 +290,7 @@ export const ChangesPage = ({ scope }: { scope: Scope }) => {
               rowsPerPage={size}
               rowsPerPageOptions={PAGE_SIZES}
               labelRowsPerPage={t('chg.rows')}
+              sx={{ '& .MuiTablePagination-actions': { display: 'flex', flexShrink: 0 } }}
               onPageChange={(_e, p) => setPage(p)}
               onRowsPerPageChange={e => {
                 setSize(Number(e.target.value));

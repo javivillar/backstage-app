@@ -78,6 +78,9 @@ describe('whether Argo CD has a merged change', () => {
   });
   it('is not applied when the application differs from Git', () => {
     expect(appliedOf(merged(), 'r', [app({ sync: 'OutOfSync' })], dateOf)).toEqual({ state: 'unapplied', apps: ['cnoe-oneke'] });
+    // an application that differs in something else, synchronised with success after the merge, has the change
+    expect(appliedOf(merged(), 'r', [app({ sync: 'OutOfSync', phase: 'Succeeded' })], dateOf)?.state).toBe('applied');
+    expect(appliedOf(merged(), 'r', [app({ sync: 'OutOfSync', phase: 'Succeeded', finishedAt: '2026-11-20T00:00:00Z' })], dateOf)?.state).toBe('unapplied');
   });
   it('says nothing when no application reads what it touches, or for another repository', () => {
     expect(appliedOf(merged({ paths: ['catalog/a.yaml'] }), 'r', [app()], dateOf)).toBeUndefined();
