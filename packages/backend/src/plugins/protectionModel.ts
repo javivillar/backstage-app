@@ -22,13 +22,15 @@ export type Plan = {
   volumes?: boolean;
 };
 export type Declared = {
+  /** copies on demand: absent when the chart of the cluster does not carry them out yet */
+  requests?: Requests;
   store: { kind: string; url: string; bucket: string; region?: string; inCluster: boolean; next?: { url?: string; bucket?: string } };
   plans: Record<string, Plan>;
   apps: Record<string, { plan: string; namespace: string; holdsStore?: boolean }>;
 };
 
 export type Pvc = { namespace: string; name: string; volume?: string; bytes: number; storageClass?: string };
-export type Snapshot = { volume: string; created?: string; bytes: number; ready: boolean };
+export type Snapshot = { volume: string; created?: string; bytes: number; ready: boolean; /** the request it was taken for, when on demand */ request?: string };
 export type Backup = {
   name: string;
   namespaces: string[];
@@ -43,7 +45,12 @@ export type Backup = {
   /** what its data uploads read: the data protected */
   bytes: number;
   withVolumes: boolean;
+  /** the request it was taken for, when on demand */
+  request?: string;
 };
+
+export type Demand = { requests: Request[]; statuses: Record<string, RequestStatus>; restores: Restore[] };
+const NO_DEMAND: Demand = { requests: [], statuses: {}, restores: [] };
 
 export type AppState = 'ok' | 'late' | 'failed' | 'never' | 'noplan' | 'store';
 export type VolumeView = { name: string; volume?: string; bytes: number; storageClass?: string; snapshots: number; snapshotBytes: number; lastSnapshot?: string };
@@ -65,6 +72,10 @@ export type AppView = {
   /** the data protected by the last backup that completed */
   backupBytes: number;
   backups: Backup[];
+  copies: Copy[];
+  recoveries: Recovery[];
+  /** when its snapshots on demand were taken (they are also in snapshotTimes) */
+  demandSnapshotTimes: string[];
 };
 
 const OK = new Set(['Completed']);
@@ -88,6 +99,7 @@ export function appView(
   snapshots: Snapshot[],
   backups: Backup[],
   now = new Date(),
+  demand: Demand = NO_DEMAND,
 ): AppView {
   const plan = declared?.plan ?? 'none';
   const p = plans[plan];
@@ -138,7 +150,9 @@ export function appView(
     snapshotTimes: [...new Set(volumes.flatMap(v => ((v.volume && byVolume.get(v.volume)) || []).map(x => x.created ?? '')))].filter(Boolean).sort().reverse().slice(0, 60),
     lastBackup: last?.completed ?? last?.started,
     backupBytes: last?.bytes ?? 0,
-    backups: mine.slice(0, 20),
+    // the last 20, and every one taken on demand (they can be recovered from the list of copies)
+    backups: mine.filter((b, i) => i < 20 || b.request),
+    ...onDemandOf(app, demand.requests, demand.statuses, volumes.map(v => v.volume ?? ''), snapshots, mine, demand.restores),
   };
 }
 
@@ -146,18 +160,18 @@ export function appView(
  * Every application: the ones the chart declares, and every other namespace of the cluster (those that start with
  * the prefix) that has volumes, as "no plan".
  */
-export function protectionView(declared: Declared, prefix: string, pvcs: Pvc[], snapshots: Snapshot[], backups: Backup[], now = new Date()): AppView[] {
+export function protectionView(declared: Declared, prefix: string, pvcs: Pvc[], snapshots: Snapshot[], backups: Backup[], now = new Date(), demand: Demand = NO_DEMAND): AppView[] {
   const views: AppView[] = [];
   const seen = new Set<string>();
   for (const [app, a] of Object.entries(declared.apps)) {
     seen.add(a.namespace);
     // an application of the list that is not installed here (no volumes, no backups) is not shown
-    const view = appView(app, a, a.namespace, declared.plans, pvcs, snapshots, backups, now);
+    const view = appView(app, a, a.namespace, declared.plans, pvcs, snapshots, backups, now, demand);
     if (view.volumes.length || view.backups.length) views.push(view);
   }
   for (const ns of [...new Set(pvcs.map(v => v.namespace))].sort()) {
     if (seen.has(ns) || (prefix && !ns.startsWith(prefix))) continue;
-    views.push(appView(prefix ? ns.slice(prefix.length) : ns, undefined, ns, declared.plans, pvcs, snapshots, backups, now));
+    views.push(appView(prefix ? ns.slice(prefix.length) : ns, undefined, ns, declared.plans, pvcs, snapshots, backups, now, demand));
   }
   return views.sort((a, b) => a.app.localeCompare(b.app));
 }
@@ -187,7 +201,7 @@ export const pvcOf = (o: any): Pvc => ({
 export const snapshotOf = (o: any): Snapshot | undefined =>
   !o?.spec?.volume || o?.metadata?.name === 'volume-head' || o?.status?.markRemoved
     ? undefined
-    : { volume: o.spec.volume, created: o?.status?.creationTime || o?.metadata?.creationTimestamp, bytes: Number(o?.status?.size) || 0, ready: o?.status?.readyToUse !== false };
+    : { volume: o.spec.volume, created: o?.status?.creationTime || o?.metadata?.creationTimestamp, bytes: Number(o?.status?.size) || 0, ready: o?.status?.readyToUse !== false, request: o?.metadata?.labels?.[REQUEST_LABEL] || undefined };
 
 /** a Velero Backup with the bytes of its DataUploads (velero.io/v2alpha1, label velero.io/backup-name) */
 export function backupOf(o: any, uploads: any[] = []): Backup {
@@ -206,6 +220,7 @@ export function backupOf(o: any, uploads: any[] = []): Backup {
     warnings: Number(o?.status?.warnings) || 0,
     bytes: own.reduce((s, u) => s + (Number(u?.status?.progress?.totalBytes) || 0), 0),
     withVolumes: o?.spec?.snapshotVolumes !== false,
+    request: o?.metadata?.labels?.[REQUEST_LABEL] || undefined,
   };
 }
 
@@ -217,7 +232,9 @@ export function readDeclared(json: string): Declared {
     throw new ProtectionError('The ConfigMap protection-plans is not JSON.');
   }
   if (!d?.store || typeof d.plans !== 'object' || typeof d.apps !== 'object') throw new ProtectionError('The ConfigMap protection-plans is not as protection-oneke writes it.');
-  return { store: d.store, plans: d.plans ?? {}, apps: d.apps ?? {} };
+  const r = d.requests;
+  const requests = r && Number.isInteger(r.limit) && Array.isArray(r.keep?.snapshot) && Array.isArray(r.keep?.backup) ? { limit: r.limit, keep: { snapshot: r.keep.snapshot, backup: r.keep.backup }, recoveredDays: Number(r.recoveredDays) || 7 } : undefined;
+  return { store: d.store, plans: d.plans ?? {}, apps: d.apps ?? {}, requests };
 }
 
 // ---- Changing the plan of applications: a pull request on the chart ----------------------------------------------
@@ -288,4 +305,219 @@ export function planChange(files: PriceFiles, changes: Record<string, string>, o
       { path: paths.versions, text: withChartVersion(files.versions, opts.chart, next) },
     ],
   };
+}
+
+// ---- Copies and recoveries on demand: one file per request, by pull request --------------------------------------
+// The console writes protection-requests/<cluster>/<id>.yaml (a ConfigMap with the request); Argo CD applies it and
+// the CronJob protection-requests of the chart carries it out and writes what it did in protection-requests-status.
+
+export const REQUEST_LABEL = 'refresquito.io/protection-request';
+export type Requests = { limit: number; keep: { snapshot: number[]; backup: number[] }; recoveredDays: number };
+export type CopyKind = 'snapshot' | 'backup';
+export type Request = { id: string; kind: CopyKind | 'recover'; app: string; reason: string; askedBy?: string; asked?: string; keepDays?: number; databaseDump?: boolean; backup?: string };
+export type RequestStatus = { kind?: string; app?: string; state: 'done' | 'failed' | 'expired' | 'deleted'; at?: string; expires?: string; message?: string; objects?: string[]; target?: string };
+export type Restore = { name: string; backup?: string; phase: string; completed?: string };
+/** waiting: accepted, the platform has not started it yet */
+export type CopyState = 'waiting' | 'running' | 'ready' | 'failed';
+export type Copy = { id: string; kind: CopyKind; reason: string; by?: string; asked: string; taken?: string; expires?: string; keepDays: number; databaseDump: boolean; bytes: number; state: CopyState; message?: string; backup?: string };
+export type Recovery = { id: string; backup: string; from?: string; target: string; reason: string; by?: string; asked: string; expires?: string; state: CopyState; message?: string };
+
+const REQUEST_ID = /^[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?$/;
+const BACKUP_NAME = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;
+
+/** The request of a ConfigMap of the cluster (label refresquito.io/protection-request); undefined when it is not one. */
+export function requestOf(o: any): Request | undefined {
+  const id = o?.metadata?.labels?.[REQUEST_LABEL];
+  if (!id) return undefined;
+  try {
+    const r = JSON.parse(o?.data?.['request.json'] ?? '');
+    if (r?.id !== id || !['snapshot', 'backup', 'recover'].includes(r.kind) || typeof r.app !== 'string') return undefined;
+    return { id, kind: r.kind, app: r.app, reason: String(r.reason ?? ''), askedBy: r.askedBy, asked: r.asked, keepDays: Number(r.keepDays) || undefined, databaseDump: r.databaseDump === true, backup: r.backup };
+  } catch {
+    return undefined;
+  }
+}
+
+/** What the CronJob did with each request: the data of the ConfigMap protection-requests-status. */
+export function statusesOf(o: any): Record<string, RequestStatus> {
+  const out: Record<string, RequestStatus> = {};
+  for (const [id, text] of Object.entries((o?.data ?? {}) as Record<string, string>)) {
+    try {
+      out[id] = JSON.parse(text);
+    } catch {
+      // an entry that is not JSON says nothing
+    }
+  }
+  return out;
+}
+
+export const restoreOf = (o: any): Restore => ({ name: o?.metadata?.name ?? '', backup: o?.spec?.backupName, phase: o?.status?.phase ?? 'New', completed: o?.status?.completionTimestamp });
+
+const userName = (ref: string | undefined) => (ref ?? '').split('/').pop() || undefined;
+
+/**
+ * The copies on demand an application keeps (or is about to) and its recoveries, newest first: each request with
+ * what the cluster says of it. A copy that expired or was deleted is not listed.
+ */
+export function onDemandOf(
+  app: string,
+  requests: Request[],
+  statuses: Record<string, RequestStatus>,
+  volumes: string[],
+  snapshots: Snapshot[],
+  backups: Backup[],
+  restores: Restore[],
+): { copies: Copy[]; recoveries: Recovery[]; demandSnapshotTimes: string[] } {
+  const copies: Copy[] = [];
+  const recoveries: Recovery[] = [];
+  const mine = requests.filter(r => r.app === app).sort((a, b) => (b.asked ?? b.id).localeCompare(a.asked ?? a.id));
+  for (const r of mine) {
+    const s = statuses[r.id];
+    if (s && (s.state === 'expired' || s.state === 'deleted')) continue;
+    const base = { id: r.id, reason: r.reason, by: userName(r.askedBy), asked: r.asked ?? s?.at ?? '' };
+    let state: CopyState = !s ? 'waiting' : s.state === 'failed' ? 'failed' : 'running';
+    let message = s?.state === 'failed' ? s.message : undefined;
+    if (r.kind === 'recover') {
+      const restore = restores.find(x => x.name === `recover-${r.id}`);
+      if (s?.state === 'done' && restore) {
+        if (restore.phase === 'Completed') state = 'ready';
+        else if (FAILED.has(restore.phase)) {
+          state = 'failed';
+          message = restore.phase;
+        }
+      }
+      const source = backups.find(b => b.name === r.backup);
+      recoveries.push({ ...base, backup: r.backup ?? '', from: source?.completed ?? source?.started, target: s?.target ?? '', expires: s?.expires, state, message });
+      continue;
+    }
+    const copy: Copy = { ...base, kind: r.kind, keepDays: r.keepDays ?? 0, databaseDump: Boolean(r.databaseDump), bytes: 0, expires: s?.expires, state, message };
+    if (r.kind === 'snapshot') {
+      const own = snapshots.filter(x => x.request === r.id);
+      if (s?.state === 'done' && own.length && own.every(x => x.ready)) copy.state = 'ready';
+      copy.bytes = own.reduce((sum, x) => sum + x.bytes, 0);
+      copy.taken = newest(own.map(x => x.created));
+    } else {
+      copy.backup = `ondemand-${r.id}`;
+      const b = backups.find(x => x.name === copy.backup);
+      if (s?.state === 'done' && b) {
+        if (OK.has(b.phase)) copy.state = 'ready';
+        else if (FAILED.has(b.phase)) {
+          copy.state = 'failed';
+          copy.message = b.phase;
+        }
+        copy.bytes = b.bytes;
+        copy.taken = b.completed ?? b.started;
+        copy.expires = b.expires ?? copy.expires;
+      }
+    }
+    copies.push(copy);
+  }
+  const own = new Set(volumes);
+  const demandSnapshotTimes = [...new Set(snapshots.filter(x => x.request && x.ready && own.has(x.volume)).map(x => x.created ?? ''))].filter(Boolean).sort().reverse();
+  return { copies, recoveries, demandSnapshotTimes };
+}
+
+/** The folder of the requests of a cluster: its namespace prefix without the last dash ("cluster" without prefix). */
+export const requestsDir = (base: string, prefix: string) => `${base.replace(/\/+$/, '')}/${prefix.replace(/-$/, '') || 'cluster'}`;
+
+/** <application>-<yyyymmddhhmmss>-<s|b|r>: unique per second, and short enough to name the objects it creates. */
+export function requestId(app: string, kind: Request['kind'], now: Date): string {
+  const stamp = now.toISOString().replace(/\D/g, '').slice(0, 14);
+  return `${app.slice(0, 32).replace(/-+$/, '')}-${stamp}-${kind[0]}`;
+}
+
+const reasonOf = (body: any): string => {
+  const reason = typeof body?.reason === 'string' ? body.reason.replace(/\s+/g, ' ').trim() : '';
+  if (!reason) throw new ProtectionError('Write the reason.');
+  if (reason.length > 120) throw new ProtectionError('The reason is too long (120 characters at most).');
+  return reason;
+};
+
+/** What the form of a copy sends, checked against what the chart allows. */
+export function readCopyAsk(body: unknown, requests: Requests): { kind: CopyKind; reason: string; keepDays: number; databaseDump: boolean } {
+  const b = (body ?? {}) as any;
+  if (b.kind !== 'snapshot' && b.kind !== 'backup') throw new ProtectionError('Choose a snapshot or a backup.');
+  const kind: CopyKind = b.kind;
+  const days = requests.keep[kind] ?? [];
+  if (!Number.isInteger(b.keepDays) || !days.includes(b.keepDays)) throw new ProtectionError(`A ${kind} on demand is kept ${days.join(', ')} days.`);
+  return { kind, reason: reasonOf(b), keepDays: b.keepDays, databaseDump: kind === 'backup' && b.databaseDump === true };
+}
+
+/** What the form of a recovery sends: the backup to bring back and why. */
+export function readRecoveryAsk(body: unknown): { backup: string; reason: string } {
+  const b = (body ?? {}) as any;
+  if (typeof b.backup !== 'string' || !BACKUP_NAME.test(b.backup)) throw new ProtectionError('Choose the backup to recover.');
+  return { backup: b.backup, reason: reasonOf(b) };
+}
+
+export function readRequestId(id: unknown): string {
+  if (typeof id !== 'string' || !REQUEST_ID.test(id)) throw new ProtectionError('That is not a request.');
+  return id;
+}
+
+/** The file of a request: a ConfigMap Argo CD applies to the namespace of protection-oneke. */
+export function requestFile(r: Request): string {
+  if (!REQUEST_ID.test(r.id) || !APP.test(r.app)) throw new ProtectionError('The request cannot be named.');
+  const request = JSON.stringify(r, null, 2);
+  return [
+    `# ${r.kind} of ${r.app}, asked for from the console. Removing this file undoes it (protection-requests/README.md).`,
+    'apiVersion: v1',
+    'kind: ConfigMap',
+    'metadata:',
+    `  name: request-${r.id}`,
+    '  labels:',
+    `    ${REQUEST_LABEL}: ${r.id}`,
+    `    refresquito.io/protection-app: ${r.app}`,
+    'data:',
+    '  request.json: |',
+    ...request.split('\n').map(l => `    ${l}`),
+    '',
+  ].join('\n');
+}
+
+const KIND_TITLE: Record<Request['kind'], string> = { snapshot: 'Snapshot', backup: 'Backup', recover: 'Recover' };
+
+/** The pull request that asks for a copy or a recovery: its file, and the expired files of the application it removes. */
+export function requestChange(r: Request, dir: string, expired: string[], requests: Requests) {
+  const lines =
+    r.kind === 'recover'
+      ? [`Brings the backup \`${r.backup}\` back as a copy next to the application (\`…-recovered\`): the application in use is not touched.`, `The copy has no public address and is deleted after ${requests.recoveredDays} days.`]
+      : [
+          r.kind === 'snapshot' ? 'A Longhorn snapshot of each of its volumes, on the disk of the cluster.' : `A Velero backup of its volumes and definitions, in the backup store${r.databaseDump ? ', with a dump of each PostgreSQL written just before' : ''}.`,
+          `Kept ${r.keepDays} days, then deleted on its own.`,
+        ];
+  return {
+    title: r.kind === 'recover' ? `Recover ${r.app} as a copy: ${r.reason}` : `${KIND_TITLE[r.kind]} of ${r.app}: ${r.reason}`,
+    body: [
+      `Asked for from the console (Data continuity of the application) by ${r.askedBy ?? 'a user of the console'}.`,
+      '',
+      ...lines,
+      '',
+      'Nothing happens until this is merged: Argo CD then applies the request and it is carried out within a few minutes.',
+      ...(expired.length ? ['', `Also removes ${expired.length} request${expired.length === 1 ? '' : 's'} of this application that already expired.`] : []),
+    ].join('\n'),
+    files: [{ path: `${dir}/${r.id}.yaml`, text: requestFile(r) as string | null }, ...expired.map(id => ({ path: `${dir}/${id}.yaml`, text: null as string | null }))],
+  };
+}
+
+/** The pull request that deletes a copy or a recovered copy: its file leaves the repository. */
+export function deleteChange(r: Request, dir: string, by: string) {
+  const what = r.kind === 'recover' ? `the recovered copy of ${r.app}` : `the ${r.kind} on demand of ${r.app}`;
+  return {
+    title: `Delete ${what}: ${r.reason}`,
+    body: [`Asked for from the console (Data continuity of the application) by ${by}.`, '', `Removes the request \`${r.id}\`. Once merged, ${r.kind === 'snapshot' ? 'its snapshots are deleted' : r.kind === 'backup' ? 'its backup is deleted from the store' : 'its namespace is deleted'}.`].join('\n'),
+    files: [{ path: `${dir}/${r.id}.yaml`, text: null as string | null }],
+  };
+}
+
+/** The requests of an application that no longer keep anything (expired, deleted, or refused over a day ago). */
+export function spentRequests(app: string, requests: Request[], statuses: Record<string, RequestStatus>, now = new Date()): string[] {
+  return requests
+    .filter(r => r.app === app)
+    .filter(r => {
+      const s = statuses[r.id];
+      if (!s) return false;
+      return s.state === 'expired' || s.state === 'deleted' || (s.state === 'failed' && now.getTime() - new Date(s.at ?? 0).getTime() > 86_400_000);
+    })
+    .map(r => r.id);
 }
