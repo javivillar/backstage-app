@@ -13,6 +13,9 @@ import { nextVersion, pricePaths, PriceError, PriceFiles, withChangelog, withCha
 
 export class ProtectionError extends PriceError {}
 
+/** the label of what belongs to a request on demand: its ConfigMap, and the snapshots, backup or restore it created */
+export const REQUEST_LABEL = 'refresquito.io/protection-request';
+
 export type Plan = {
   title?: string;
   description?: string;
@@ -311,7 +314,6 @@ export function planChange(files: PriceFiles, changes: Record<string, string>, o
 // The console writes protection-requests/<cluster>/<id>.yaml (a ConfigMap with the request); Argo CD applies it and
 // the CronJob protection-requests of the chart carries it out and writes what it did in protection-requests-status.
 
-export const REQUEST_LABEL = 'refresquito.io/protection-request';
 export type Requests = { limit: number; keep: { snapshot: number[]; backup: number[] }; recoveredDays: number };
 export type CopyKind = 'snapshot' | 'backup';
 export type Request = { id: string; kind: CopyKind | 'recover'; app: string; reason: string; askedBy?: string; asked?: string; keepDays?: number; databaseDump?: boolean; backup?: string };
@@ -375,7 +377,8 @@ export function onDemandOf(
     const s = statuses[r.id];
     if (s && (s.state === 'expired' || s.state === 'deleted')) continue;
     const base = { id: r.id, reason: r.reason, by: userName(r.askedBy), asked: r.asked ?? s?.at ?? '' };
-    let state: CopyState = !s ? 'waiting' : s.state === 'failed' ? 'failed' : 'running';
+    let state: CopyState = 'waiting';
+    if (s) state = s.state === 'failed' ? 'failed' : 'running';
     let message = s?.state === 'failed' ? s.message : undefined;
     if (r.kind === 'recover') {
       const restore = restores.find(x => x.name === `recover-${r.id}`);
@@ -500,12 +503,14 @@ export function requestChange(r: Request, dir: string, expired: string[], reques
   };
 }
 
+const DELETED: Record<Request['kind'], string> = { snapshot: 'its snapshots are deleted', backup: 'its backup is deleted from the store', recover: 'its namespace is deleted' };
+
 /** The pull request that deletes a copy or a recovered copy: its file leaves the repository. */
 export function deleteChange(r: Request, dir: string, by: string) {
   const what = r.kind === 'recover' ? `the recovered copy of ${r.app}` : `the ${r.kind} on demand of ${r.app}`;
   return {
     title: `Delete ${what}: ${r.reason}`,
-    body: [`Asked for from the console (Data continuity of the application) by ${by}.`, '', `Removes the request \`${r.id}\`. Once merged, ${r.kind === 'snapshot' ? 'its snapshots are deleted' : r.kind === 'backup' ? 'its backup is deleted from the store' : 'its namespace is deleted'}.`].join('\n'),
+    body: [`Asked for from the console (Data continuity of the application) by ${by}.`, '', `Removes the request \`${r.id}\`. Once merged, ${DELETED[r.kind]}.`].join('\n'),
     files: [{ path: `${dir}/${r.id}.yaml`, text: null as string | null }],
   };
 }
