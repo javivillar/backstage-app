@@ -21,13 +21,14 @@ import ComputerIcon from '@mui/icons-material/Computer';
 import GridViewIcon from '@mui/icons-material/GridView';
 import StorefrontIcon from '@mui/icons-material/Storefront';
 import { NAV_ICONS } from '../navIcons';
-import { usePortalLinks } from '../portalApps';
+import { usePortalApps, usePortalLinks } from '../portalApps';
 import LaunchIcon from '@mui/icons-material/Launch';
 import ReportProblemIcon from '@mui/icons-material/ReportProblem';
 import BadgeIcon from '@mui/icons-material/Badge';
+import FactCheckIcon from '@mui/icons-material/FactCheck';
 
 /** Icons of the applications of the Portal menu (console.portalApps[].icon). */
-const APP_ICONS: Record<string, typeof LaunchIcon> = { incidents: ReportProblemIcon, accreditation: BadgeIcon };
+const APP_ICONS: Record<string, typeof LaunchIcon> = { incidents: ReportProblemIcon, accreditation: BadgeIcon, compliance: FactCheckIcon };
 import { QuickFind } from './QuickFind';
 import { ThemeToggle } from './ThemeToggle';
 import { LanguageSwitch } from './LanguageSwitch';
@@ -215,6 +216,7 @@ export const ConsoleShell = ({ embedded, children }: PropsWithChildren<{ embedde
   useEffect(() => setNavOpen(false), [current]);
   const pages = useConsolePages();
   const portalLinks = usePortalLinks();
+  const portalApps = usePortalApps();
   const { canOpen } = usePortalPermissions();
   const layer = layerOf(current, pages);
   const navOf = (l: ConsoleClassicPage['layer']) => pages.filter(p => p.layer === l).map(p => ({ label: has(`page.${p.id}`) ? tr(`page.${p.id}`) : p.title, to: `/console/${p.id}`, hint: p.product }));
@@ -297,11 +299,14 @@ export const ConsoleShell = ({ embedded, children }: PropsWithChildren<{ embedde
     groups.push({
       title: tr('nav.support'),
       items: [
-        ...portalLinks.map(l => ({ label: l.label, to: `/console/app/${l.application}`, hint: l.hint, icon: l.icon })),
+        ...portalLinks.filter(l => (l.group ?? 'support') === 'support').map(l => ({ label: l.label, to: `/console/app/${l.application}`, hint: l.hint, icon: l.icon })),
         { label: tr('nav.monitoring'), to: '/console/monitoring', hint: tr('nav.monitoring.hint') },
         { label: tr('nav.resolutionGroups'), to: '/console/resolution-groups', hint: tr('nav.resolutionGroups.hint') },
       ],
     });
+    // the applications of compliance: listed even before they are deployed (their page says so)
+    const compliance = portalApps.filter(a => a.group === 'compliance');
+    if (compliance.length) groups.push({ title: tr('nav.compliance'), items: compliance.map(a => ({ label: a.label, to: `/console/app/${a.application}`, hint: a.hint, icon: a.icon })) });
     if (navOf('assistants').length) groups.push({ title: tr('nav.assistants'), items: navOf('assistants') });
     if (navOf('managers').length)
       groups.push({

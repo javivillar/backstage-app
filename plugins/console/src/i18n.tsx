@@ -94,6 +94,7 @@ const SHELL: Messages = {
   'nav.newSpring': { en: 'New Spring application', es: 'Nueva aplicación Spring' },
   'nav.newSpring.hint': { en: 'Microservices: Spring Boot (Spring Framework)', es: 'Microservicios: Spring Boot (Spring Framework)' },
   'nav.support': { en: 'Support', es: 'Soporte' },
+  'nav.compliance': { en: 'Compliance', es: 'Cumplimiento' },
   'nav.resolutionGroups': { en: 'Resolution groups', es: 'Grupos de resolución' },
   'nav.resolutionGroups.hint': { en: 'The teams that own and answer for each element', es: 'Los equipos que poseen y responden de cada elemento' },
   'nav.assistants': { en: 'Assistants', es: 'Asistentes' },

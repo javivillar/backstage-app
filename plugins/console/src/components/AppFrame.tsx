@@ -4,10 +4,10 @@ import { useTheme } from '@mui/material/styles';
 import Button from '@mui/material/Button';
 import OpenInNew from '@mui/icons-material/OpenInNew';
 import { useParams } from 'react-router-dom';
-import { usePortalLinks } from '../portalApps';
+import { usePortalApps, usePortalLinks } from '../portalApps';
 import { useI18n } from '../i18n';
 import { useRq } from '../theme/consoleTheme';
-import { TitleRow } from './ui';
+import { EmptyState, TitleRow } from './ui';
 
 /**
  * A business application of the Portal menu (Incidents, Accreditation…) inside the console, under the same Keycloak
@@ -30,13 +30,24 @@ export const AppFrame = () => {
   const { t } = useI18n();
   const rq = useRq();
   const mode = useTheme().palette.mode;
+  const apps = usePortalApps();
   const app = links.find(l => l.application === application);
+  const known = apps.find(a => a.application === application);
+  const group = t(known?.group === 'compliance' ? 'nav.compliance' : 'nav.support');
+  // an application of the menu whose address is not known yet (not deployed, no url in the configuration)
+  if (!app && known?.group === 'compliance')
+    return (
+      <Box sx={{ display: 'grid', gap: 2.5 }}>
+        <TitleRow crumbs={[[t('nav.portal'), '/console'], [group], [known.label]]} title={known.label} sub={known.hint} />
+        <EmptyState title={t('app.notDeployed', { app: known.label })}>{t('app.notDeployedWhy')}</EmptyState>
+      </Box>
+    );
   if (!links.length) return <Progress />;
   if (!app) return <WarningPanel title={t('app.unknown', { app: application ?? '' })} message={t('app.unknownWhy')} />;
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, height: 'calc(100vh - 120px)', minHeight: 480 }}>
       <TitleRow
-        crumbs={[[t('nav.portal'), '/console'], [t('nav.support')], [app.label]]}
+        crumbs={[[t('nav.portal'), '/console'], [group], [app.label]]}
         title={app.label}
         sub={app.hint}
         actions={

@@ -109,6 +109,11 @@ export const PORTAL: Messages = {
   'dx.empty': { en: 'The catalog has no components yet.', es: 'El catálogo aún no tiene componentes.' },
   // embedded applications
   'app.newTab': { en: 'Open in a new tab', es: 'Abrir en otra pestaña' },
+  'app.notDeployed': { en: '{app} is not deployed yet', es: '{app} aún no está desplegada' },
+  'app.notDeployedWhy': {
+    en: 'It will open here once its deployment is in the catalog, or its address is set in console.portalApps.',
+    es: 'Se abrirá aquí cuando su despliegue esté en el catálogo o su dirección se indique en console.portalApps.',
+  },
   'app.unknown': { en: 'Unknown application {app}', es: 'Aplicación desconocida {app}' },
   'app.unknownWhy': { en: 'It is not in console.portalApps, or the catalog does not know its URL.', es: 'No está en console.portalApps o el catálogo no conoce su URL.' },
   // manage
