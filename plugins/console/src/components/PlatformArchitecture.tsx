@@ -130,7 +130,7 @@ const Cap = ({ children, colour }: { children: ReactNode; colour: string }) => (
 );
 
 /** A small round mark in the colour of a network. */
-const NetDot = ({ role }: { role: NetRole }) => {
+const NetDot = ({ net: role }: { net: NetRole }) => {
   const c = useArchColours();
   return <Box component="span" aria-hidden data-net-dot={role} sx={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', bgcolor: c.net(role), flex: 'none' }} />;
 };
@@ -206,7 +206,7 @@ const NodeIfaces = ({ seg }: { seg: Seg }) => {
             data-dashed={has(i.role) ? undefined : 'true'}
             sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center', border: `1px ${has(i.role) ? 'solid' : 'dashed'} ${has(i.role) ? c.line(c.net(i.role)) : c.rq.control}`, borderRadius: '6px', px: 0.75, py: 0.25, fontSize: 10.5, lineHeight: '15px', color: has(i.role) ? c.rq.ink : c.rq.muted }}
           >
-            <NetDot role={i.role} />
+            <NetDot net={i.role} />
             <Box component="span" sx={{ fontFamily: MONO }}>{i.eth}</Box>
             {t(`net.iface.${i.role}`)}
           </Box>
@@ -240,7 +240,7 @@ const PlannedServers = ({ colour }: { colour: string }) => {
           sub={
             <Box component="span" sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center', flexWrap: 'wrap' }}>
               {p.nets.map(role => (
-                <NetDot key={role} role={role} />
+                <NetDot key={role} net={role} />
               ))}
               {t('net.arch.on', { nets: p.nets.map(role => t(`net.role.${role}`)).join(' + ') })}
             </Box>
@@ -305,7 +305,7 @@ const SegBox = ({ seg, colour, inter, at, routerUp }: { seg: Seg; colour: string
       {nets.length > 0 && <NetRails nets={nets} routerUp={routerUp} vnfUp={!!cluster && /RUNNING/.test(cluster.state)} />}
       {cluster ? (
         <>
-          <Tile icon={LanIcon} title={<>VNF · VIP <NetDot role="public" /><NetDot role="private" /></>} sub={`${cluster.vip ?? '—'} · ${cluster.name}`} dot={vmDot(cluster.state)} colour={colour} strong />
+          <Tile icon={LanIcon} title={<>VNF · VIP <NetDot net="public" /><NetDot net="private" /></>} sub={`${cluster.vip ?? '—'} · ${cluster.name}`} dot={vmDot(cluster.state)} colour={colour} strong />
           <FlowLine colour={colour} vertical length={10} moving={/RUNNING/.test(cluster.state)} />
           <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
             <Tile icon={AccountTreeIcon} title={t('ic.arch.masters', { n: count('master') })} colour={colour} />
@@ -404,7 +404,7 @@ export const PlatformArchitecture = ({ view, segs, inter, role }: { view: InfraV
           {t('net.arch.legend')}:
           {NET_PICTURE_ORDER.map(role => (
             <Box component="span" key={role} sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center' }}>
-              <NetDot role={role} />
+              <NetDot net={role} />
               {t(`net.role.${role}`)}
             </Box>
           ))}
