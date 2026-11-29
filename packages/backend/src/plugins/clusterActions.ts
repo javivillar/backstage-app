@@ -78,6 +78,22 @@ export class ArgoClient {
     return argoAppView((await res.json()) as ArgoAppRaw);
   }
 
+  /** Every application: where it reads from (repository and path) and where it is (sync state and revision). Read only. */
+  async list(): Promise<Array<{ name: string; repo?: string; path?: string; sync?: string; revision?: string; finishedAt?: string }>> {
+    const fields = 'items.metadata.name,items.spec.source,items.status.sync.status,items.status.sync.revision,items.status.operationState.finishedAt';
+    const res = await this.fetchFn(`${this.instance.url}/api/v1/applications?fields=${encodeURIComponent(fields)}`, { headers: { Authorization: `Bearer ${await this.bearer()}` } });
+    if (!res.ok) throw new Error(`Argo CD answered ${res.status}`);
+    const body = (await res.json()) as { items?: ArgoAppRaw[] | null };
+    return (body.items ?? []).map(a => ({
+      name: a.metadata.name,
+      repo: a.spec?.source?.repoURL,
+      path: a.spec?.source?.path,
+      sync: a.status?.sync?.status,
+      revision: a.status?.sync?.revision,
+      finishedAt: a.status?.operationState?.finishedAt,
+    }));
+  }
+
   /** Sync the application with git now (no prune: a deletion stays a decision of git and Argo CD's own policy). */
   sync(app: string) {
     return this.call(`/api/v1/applications/${encodeURIComponent(app)}/sync`, { prune: false });

@@ -233,6 +233,8 @@ export const ConsoleShell = ({ embedded, children }: PropsWithChildren<{ embedde
         { label: tr('nav.programmes'), to: '/console/infrastructure/programmes' },
         { label: tr('nav.k8sClusters'), to: '/console/clusters' },
         { label: tr('nav.interconnection'), to: '/console/infrastructure/interconnection' },
+        // the register of the changes of the platform: who asked, who approved (ChangesPage)
+        { label: tr('nav.changeRegister'), to: '/console/infrastructure/changes', hint: tr('nav.changeRegister.hint') },
       ],
     });
     groups.push({
@@ -257,6 +259,7 @@ export const ConsoleShell = ({ embedded, children }: PropsWithChildren<{ embedde
         { label: tr('nav.storage'), to: '/console/storage' },
         ...navOf('cluster'),
         { label: tr('nav.cisCluster'), to: '/console/cis-cluster' },
+        { label: tr('nav.changeRegister'), to: '/console/cluster/changes', hint: tr('nav.changeRegister.hint') },
       ],
     });
     groups.push({ title: tr('nav.yourClusters'), items: [{ label: tr('nav.allYouAdminister'), to: '/console/your-clusters' }] });
@@ -300,6 +303,8 @@ export const ConsoleShell = ({ embedded, children }: PropsWithChildren<{ embedde
       title: tr('nav.support'),
       items: [
         ...portalLinks.filter(l => (l.group ?? 'support') === 'support').map(l => ({ label: l.label, to: `/console/app/${l.application}`, hint: l.hint, icon: l.icon })),
+        // what the portal asked to change, next to the incidents: who asked, who approved, in service or not
+        { label: tr('nav.changeRegister'), to: '/console/changes', hint: tr('nav.changeRegister.hint') },
         { label: tr('nav.monitoring'), to: '/console/monitoring', hint: tr('nav.monitoring.hint') },
         { label: tr('nav.resolutionGroups'), to: '/console/resolution-groups', hint: tr('nav.resolutionGroups.hint') },
       ],
