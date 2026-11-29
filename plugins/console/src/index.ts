@@ -8,6 +8,7 @@ export { EntityLiveContent } from './components/EntityLive';
 export { EntityLoggingContent, EntityPerformanceContent, hasGrafanaDashboard } from './components/EntityGrafana';
 export { EntityDataContent, hasDataProduct } from './components/EntityData';
 export { EntityProtectionContent } from './components/protection/Protection';
+export { EntitySecretsContent, hasAppSecrets } from './components/secrets/EntitySecrets';
 export { ServiceChanges, ServiceCosts, ServiceOverview, ServiceSecurity } from './components/ServiceViews';
 export type { CostsExtra } from './components/ServiceViews';
 export { ConsoleEntityLayout } from './components/ConsoleEntityLayout';

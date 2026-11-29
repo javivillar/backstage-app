@@ -14,6 +14,8 @@ This repository contains code for the [Backstage](https://backstage.io) images u
   applications, with the continuity check and the copies of the data against what the business accepts losing.
 - [Changes asked for](docs/pending-changes.md): the pull requests a page of the console opened, their state, Refresh,
   the link to accept them and Cancel, on every page that changes something by pull request.
+- [Secrets of an application](docs/app-secrets.md): the tab Secrets of a business application — which secrets it has,
+  where they come from, who reads them, and seeing one value with a reason and a record.
 
 ## Container Images
 

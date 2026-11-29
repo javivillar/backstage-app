@@ -47,5 +47,10 @@ jobs:
           yarn --cwd packages/backend test src/plugins/clusterInfra src/plugins/clusterVms src/plugins/clusterZone
           yarn --cwd plugins/console test src/interconnection src/components/clusterArchModel src/components/Interconnection src/components/InfraPages src/components/ClusterOverviewPage
 
+      - name: Test the secrets tab of an application
+        run: |
+          yarn --cwd packages/backend test src/plugins/appSecretsModel
+          yarn --cwd plugins/console test src/appSecrets
+
       - name: Build backend
         run: yarn build:backend
