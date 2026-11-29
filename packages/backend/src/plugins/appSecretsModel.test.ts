@@ -82,6 +82,10 @@ describe('where a secret comes from', () => {
     expect(roles(['petstore', 'petstore-dms'], 'apps', { 'app.kubernetes.io/instance': 'petstore' })).toEqual([['petstore', ''], ['petstore-dms', 'dms']]);
     expect(roles(['petstore-dev-s3'], 'nato-sirtap-petstore-dev-oneke')).toEqual([['petstore-dev-s3', 's3']]);
   });
+  it('counts the keys of the store when a secret is made of many', () => {
+    const many = externalOf({ metadata: { name: 'p' }, spec: { secretStoreRef: { name: 'refresquito-store' }, data: ['a', 'b', 'c'].map(k => ({ remoteRef: { key: 'iam', property: k } })) } })!;
+    expect(secretsView([secretOf(secret('p', { A: 'x' }))!], [many], [], NOW)[0].source).toBe('refresquito-store · 3 keys');
+  });
   it('says who reads each secret and each value, and how', () => {
     expect(of('petstore-s3').usedBy).toEqual([{ workload: 'petstore-api', kind: 'Deployment' }, { workload: 'petstore-provisioner', kind: 'CronJob' }]);
     expect(of('petstore-s3').keys[0].uses).toEqual([{ workload: 'petstore-api', kind: 'Deployment', how: 'env', as: 'S3_SECRET' }, { workload: 'petstore-provisioner', kind: 'CronJob', how: 'env' }]);

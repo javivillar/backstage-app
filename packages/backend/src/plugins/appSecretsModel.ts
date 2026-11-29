@@ -145,7 +145,11 @@ export function usesOf(kind: string, raw: unknown): RawUse[] {
 
 function originOf(s: RawSecret, ext: RawExternal | undefined): Pick<SecretView, 'origin' | 'source' | 'external' | 'refresh'> {
   if (ext?.generator) return { origin: 'generated', source: ext.generator, external: ext.name, refresh: ext.refresh };
-  if (ext) return { origin: 'store', source: [ext.store, ext.remoteKeys.join(', ')].filter(Boolean).join(' · ') || undefined, external: ext.name, refresh: ext.refresh };
+  if (ext) {
+    // a secret made of many keys of the store names how many, not all of them
+    const keys = ext.remoteKeys.length > 2 ? `${ext.remoteKeys.length} keys` : ext.remoteKeys.join(', ');
+    return { origin: 'store', source: [ext.store, keys].filter(Boolean).join(' · ') || undefined, external: ext.name, refresh: ext.refresh };
+  }
   const cert = s.annotations['cert-manager.io/certificate-name'];
   if (cert) return { origin: 'certificate', source: [s.annotations['cert-manager.io/issuer-name'], cert].filter(Boolean).join(' · ') };
   if ((s.labels['app.kubernetes.io/managed-by'] ?? '').toLowerCase() === 'helm') return { origin: 'chart', source: s.labels['helm.sh/chart'] };

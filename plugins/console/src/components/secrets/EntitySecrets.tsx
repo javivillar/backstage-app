@@ -56,7 +56,7 @@ const SecretList = ({ secrets, selected, onSelect }: { secrets: AppSecret[]; sel
   const head = [t('sx.col.secret'), t('sx.col.values'), t('sx.col.from'), t('sx.col.usedBy'), t('sx.col.changed'), t('sx.col.state')];
   return (
     <Box sx={{ overflowX: 'auto' }}>
-      <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse', minWidth: 760, fontVariantNumeric: 'tabular-nums' }}>
+      <Box component="table" sx={{ width: '100%', borderCollapse: 'collapse', minWidth: 900, fontVariantNumeric: 'tabular-nums' }}>
         <thead>
           <tr>
             {head.map(h => (
@@ -85,7 +85,7 @@ const SecretList = ({ secrets, selected, onSelect }: { secrets: AppSecret[]; sel
                       e.stopPropagation();
                       onSelect(s.name);
                     }}
-                    sx={{ all: 'unset', cursor: 'pointer', fontFamily: MONO, fontSize: 13, fontWeight: 500, color: rq.data, textDecoration: 'underline', overflowWrap: 'anywhere', '&:focus-visible': { outline: `2px solid ${rq.data}`, outlineOffset: 2 } }}
+                    sx={{ all: 'unset', cursor: 'pointer', fontFamily: MONO, fontSize: 13, fontWeight: 500, color: rq.data, textDecoration: 'underline', whiteSpace: 'nowrap', '&:focus-visible': { outline: `2px solid ${rq.data}`, outlineOffset: 2 } }}
                   >
                     {s.name}
                   </Box>
@@ -164,7 +164,7 @@ const Path = ({ secret: s }: { secret: AppSecret }) => {
   const steps = [
     box('from', t('sx.path.from'), t(`sx.path.${s.origin === 'generated' ? 'generator' : s.origin}`), s.source),
     ...(s.external ? [box('ext', t('sx.path.written'), `ExternalSecret ${s.external}`, once ? t('sx.path.once') : t('sx.path.every', { n: s.refresh ?? '' }))] : []),
-    box('secret', t('sx.path.secret'), s.name, t('sx.path.secret.note', { n: s.keys.length, when: day(s.changed) }), true),
+    box('secret', t('sx.path.secret'), s.name, t(s.keys.length === 1 ? 'sx.path.secret.note.one' : 'sx.path.secret.note', { n: s.keys.length, when: day(s.changed) }), true),
     box('use', t('sx.path.usedBy'), s.usedBy.length ? s.usedBy.map(u => u.workload).join(' · ') : t('sx.nobody'), s.usedBy.length ? [...new Set(s.usedBy.map(u => u.kind))].join(' · ') : t('sx.path.unused')),
   ];
   return (
@@ -452,7 +452,7 @@ export const EntitySecretsContent = () => {
       <Box sx={{ mb: -3 }}>
         <Kpis
           items={[
-            { label: t('sx.kpi.secrets'), value: f.secrets, note: t('sx.kpi.secrets.note', { n: f.values }) },
+            { label: t('sx.kpi.secrets'), value: f.secrets, note: t(f.values === 1 ? 'sx.kpi.secrets.note.one' : 'sx.kpi.secrets.note', { n: f.values }) },
             { label: t('sx.kpi.used'), value: f.used, note: t('sx.kpi.used.note') },
             { label: t('sx.kpi.bad'), value: f.bad, note: t('sx.kpi.bad.note'), tone: f.bad ? 'bad' : undefined },
             { label: t('sx.kpi.generated'), value: f.generated, note: t('sx.kpi.generated.note') },
