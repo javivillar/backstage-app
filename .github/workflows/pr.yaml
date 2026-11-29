@@ -51,6 +51,8 @@ jobs:
         run: |
           yarn --cwd packages/backend test src/plugins/appSecretsModel
           yarn --cwd plugins/console test src/appSecrets
+          yarn --cwd packages/backend test src/plugins/changesModel
+          yarn --cwd plugins/console test src/changes.test
 
       - name: Build backend
         run: yarn build:backend

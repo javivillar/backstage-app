@@ -24,6 +24,7 @@ import SupportAgentIcon from '@mui/icons-material/SupportAgent';
 import GradeIcon from '@mui/icons-material/Grade';
 import GridViewIcon from '@mui/icons-material/GridView';
 import GroupsIcon from '@mui/icons-material/Groups';
+import HistoryIcon from '@mui/icons-material/History';
 import HistoryEduIcon from '@mui/icons-material/HistoryEdu';
 import Diversity3Icon from '@mui/icons-material/Diversity3';
 import TerminalIcon from '@mui/icons-material/Terminal';
@@ -59,6 +60,9 @@ export const NAV_ICONS: Record<string, SvgIconComponent> = {
   '/console/infrastructure/marketplace': StorefrontIcon,
   '/console/infrastructure/programmes': AssignmentIcon,
   '/console/infrastructure/interconnection': SyncAltIcon,
+  '/console/infrastructure/changes': HistoryIcon,
+  '/console/cluster/changes': HistoryIcon,
+  '/console/changes': HistoryIcon,
   '/console/infrastructure': MapIcon,
   '/console/infrastructure/overview': DashboardIcon,
   '/console/your-clusters': GridViewIcon,
