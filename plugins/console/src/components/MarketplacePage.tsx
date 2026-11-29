@@ -9,11 +9,13 @@ import { useSearchParams } from 'react-router-dom';
 import { useI18n } from '../i18n';
 import { componentName, componentTitle, kindOf, overLimits, policyComponents, RESERVED_NAMES, segregations, siteRole } from '../interconnection';
 import { useClusterPost } from '../post';
+import { programmeLimit, programmeNetworks } from '../programmeNetworks';
 import { hasCatalogue, programmeOf, programmeRows, programmesOf, testProgramme } from '../programmes';
 import { type ConsolePull, type InfraView, type NodeImage, pullKind, SCALE_LIMITS, useInfra, useVmRequests, useZone } from '../zone';
 import { InfraFrame, ProfileCard, ReconcileCard, roomFinding } from './InfraPages';
 import { ChoiceCard, SitePill } from './InterParts';
 import { Card } from './NamespaceSections';
+import { NetworksPreview } from './NetworkParts';
 import { ProgrammeCard } from './ProgrammeParts';
 import { RequestsTable, ResultNote, useChange } from './Requests';
 import { EmptyState, Id } from './ui';
@@ -66,6 +68,9 @@ const SegregationsTab = ({ view, allowed, wanted, onDone }: { view: InfraView; a
   const hasCommon = !!z?.programs.some(p => kindOf(p.name, p.kind) === 'common');
   const next = z ? Math.max(0, ...z.programs.map(p => p.n ?? 0)) + 1 : undefined;
   const n = next !== undefined && first ? next + 1 : next;
+  // five ranges of 50 fit the third octet of the zone block: a zone holds at most 50 programmes
+  const limit = programmeLimit(z);
+  const full = n !== undefined && n > limit;
   const choose = (k: Asked) => {
     setKind(k);
     setTimeout(() => document.getElementById('create-segregation')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }), 0);
@@ -75,6 +80,7 @@ const SegregationsTab = ({ view, allowed, wanted, onDone }: { view: InfraView; a
   else if (reserved) help = t('ic.seg.reserved', { name });
   else if (listed) help = t('prog.pick.inCatalogue', { id: `${z?.name}/${name}` });
   else if (name && !nameOk) help = t('ic.seg.badName');
+  else if (full) help = t('net.seg.full', { zone: z?.name ?? '', max: limit });
   const card = kind === 'programme' && z && !typed ? programmeRows(view).find(r => r.zone === z.name && r.name === pick && !r.test) : undefined;
   let common = t('ic.seg.noCommon', { zone: z?.name ?? '…' });
   if (first) common = t('ic.seg.first', { zone: z?.name ?? '…' });
@@ -142,7 +148,7 @@ const SegregationsTab = ({ view, allowed, wanted, onDone }: { view: InfraView; a
             <TextField size="small" label={hasCatalogue(view) ? t('prog.pick.name') : t('zone.programme')} required value={form.program} onChange={e => setForm(f => ({ ...f, program: e.target.value.toLowerCase() }))} error={!!form.program && (!nameOk || taken)} helperText={help} />
           )}
           {kind !== 'programme' && <TextField size="small" label={t('ic.seg.fixedName')} value={kind} disabled error={taken} helperText={help} />}
-          <Button type="submit" variant="contained" disabled={busy || !allowed || !z || !name || !nameOk || taken || !fits(kind)} sx={{ justifySelf: 'start' }}>
+          <Button type="submit" variant="contained" disabled={busy || !allowed || !z || !name || !nameOk || taken || full || !fits(kind)} sx={{ justifySelf: 'start' }}>
             {t('vmr.openPr')}
           </Button>
         </Box>
@@ -157,6 +163,7 @@ const SegregationsTab = ({ view, allowed, wanted, onDone }: { view: InfraView; a
           {common}
           {kind !== 'programme' && ` ${t('ic.seg.oneZone', { kind: t(`ic.seg.${kind}`).toLowerCase() })}`}
         </Typography>
+        {z && <NetworksPreview zone={z.name} name={name} kind={kind} n={n} commonN={first ? next : undefined} at={{ block: z.block, vlanBase: z.vlanBase }} max={limit} />}
         <ResultNote note={note} />
       </Card>
     </>
@@ -203,6 +210,11 @@ const ClustersTab = ({ view, allowed, asked, wanted, onSegregation, onDone }: { 
   // a programme of the catalogue without a segregation is shown, never created from here: two steps, as before
   const segregated = !cat || targets.includes(target);
   const row = cat && target ? programmeRows(view).find(r => r.zone === tz && r.name === tp) : undefined;
+  // the nodes of a new cluster have an interface on the backup and admin networks: the host may not have created them yet
+  const targetZone = catalog.find(c => c.name === tz);
+  const targetLive = view.zones.find(x => x.name === tz)?.programs.find(p => p.name === tp);
+  const targetNets = targetLive ? programmeNetworks(tz, tp, 'programme', targetLive.networks, { n: targetZone?.programs.find(p => p.name === tp)?.n, block: targetZone?.block, vlanBase: targetZone?.vlanBase }) : [];
+  const waitsNets = targetNets.some(x => x.state === 'pending' && (x.role === 'backup' || x.role === 'admin'));
   const options: ReactNode[] = groups.flatMap(g => [
     <ListSubheader key={`g-${g.label}`}>{g.label}</ListSubheader>,
     ...g.items.map(i => (
@@ -308,6 +320,12 @@ const ClustersTab = ({ view, allowed, asked, wanted, onSegregation, onDone }: { 
           </Typography>
         )}
         {row && <ProgrammeCard row={row} />}
+        {target && segregated && (
+          <Typography data-testid="cluster-ifaces" variant="body2" color="text.secondary">
+            {t('net.cluster.ifaces')}
+            {waitsNets && ` ${t('net.cluster.waitNets', { id: target })}`}
+          </Typography>
+        )}
         <ResultNote note={note} />
       </Card>
     </>

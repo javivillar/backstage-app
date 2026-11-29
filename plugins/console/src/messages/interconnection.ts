@@ -81,7 +81,10 @@ export const INTERCONNECTION: Messages = {
   'ic.seg.programme': { en: 'Programme', es: 'Programa' },
   'ic.seg.landing': { en: 'Landing zone', es: 'Zona de landing' },
   'ic.seg.integration': { en: 'Integration zone', es: 'Zona de integración' },
-  'ic.seg.programme.desc': { en: 'Network segregation of a programme: public and private networks behind the zone router. It can then get a Kubernetes cluster.', es: 'Segregación de red de un programa: redes pública y privada tras el router de la zona. Después puede tener un clúster Kubernetes.' },
+  'ic.seg.programme.desc': {
+    en: 'Network segregation of a programme: five networks (public, common, private, admin and backup) behind the zone router. It can then get a Kubernetes cluster.',
+    es: 'Segregación de red de un programa: cinco redes (pública, común, privada, administración y backup) tras el router de la zona. Después puede tener un clúster Kubernetes.',
+  },
   'ic.seg.landing.desc': { en: 'Core side of the interconnection: the single entry point for the edges, apart from the clusters of the zone.', es: 'Lado core de la interconexión: el único punto de entrada de los edges, separado de los clústeres de la zona.' },
   'ic.seg.integration.desc': { en: 'Edge side of the interconnection: the DMZ of the customer, who decides what leaves or enters the edge.', es: 'Lado edge de la interconexión: la DMZ del cliente, que decide qué sale o entra del edge.' },
   'ic.seg.programme.creates': { en: 'Creates <zone>/<programme> · the first one of a zone also creates <zone>/common (ClamAV, TCP 3310)', es: 'Crea <zona>/<programa> · la primera de una zona crea también <zona>/common (ClamAV, TCP 3310)' },

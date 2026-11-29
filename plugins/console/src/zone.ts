@@ -137,7 +137,7 @@ export function vmStatus(v: VmRequest): { label: string; tone: 'ok' | 'warn' | '
 }
 
 /** Every zone of the catalog (reserved too) and its programmes: where a new segregation can go. */
-export type CatalogZone = { name: string; label?: string; status: string; enabled: boolean; block?: string; maxProgramN?: number; programs: Array<{ name: string; n?: number; kind?: string; declared: boolean; ok: boolean | null; cluster?: string; test?: boolean }> };
+export type CatalogZone = { name: string; label?: string; status: string; enabled: boolean; block?: string; /** base of the VLANs of the zone: the VLAN of a network is this + its third octet */ vlanBase?: number; maxProgramN?: number; programs: Array<{ name: string; n?: number; kind?: string; declared: boolean; ok: boolean | null; cluster?: string; test?: boolean }> };
 /** A programme of the catalogue of the host (programmes.toml): what a classification zone can hold. Reference data only. */
 export type Programme = { zone: string; name: string; title: string; description: string; industry: string; customer: string; customerDetail?: string; nations: string[]; managingBody?: string; primeContractor?: string; spain: boolean; confidence: 'high' | 'verify' };
 export type ProgrammeCatalogue = { industries: string[]; programmes: Programme[] };

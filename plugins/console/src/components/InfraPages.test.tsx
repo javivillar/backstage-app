@@ -127,6 +127,35 @@ describe('Infrastructure layer', () => {
     expect(screen.getByText('Delete its VMs first.')).toBeInTheDocument();
   });
 
+  it('a programme with one published network shows the rest of its five as created at the next apply of the host', async () => {
+    await wrap(
+      <Routes>
+        <Route path="/p/:zone/:program" element={<ProgrammePage />} />
+      </Routes>,
+      '/p/nato/a400m',
+    );
+    const pub = (await screen.findByText('nato-a400m-pub')).closest('tr') as HTMLElement;
+    expect(pub).toHaveTextContent('What the programme publishes: the VIP of its cluster');
+    expect(pub).toHaveTextContent('Created');
+    // n = 2 of the catalog, the block and the VLAN base read back from the public network (10.102.2.0/24, VLAN 2002)
+    for (const [name, cidr, vlan] of [['nato-a400m-common', '10.102.52.0/24', '2052'], ['nato-a400m-priv', '10.102.102.0/24', '2102'], ['nato-a400m-admin', '10.102.152.0/24', '2152'], ['nato-a400m-backup', '10.102.202.0/24', '2202']]) {
+      const row = screen.getByText(name).closest('tr') as HTMLElement;
+      expect(row).toHaveTextContent(cidr);
+      expect(row).toHaveTextContent(vlan);
+      expect(row).toHaveTextContent('At the next apply of the host');
+    }
+    expect(screen.getAllByText('At the next apply of the host')).toHaveLength(4);
+    expect(screen.getByText(/A programme has five networks: public .* 4 of them are created at the next apply of the host\./)).toBeInTheDocument();
+    expect(screen.queryByTestId('node-ifaces')).toBeNull(); // no cluster
+  });
+
+  it('says the three interfaces of the VMs of a new cluster, and when the networks for them are not there yet', async () => {
+    await wrap(<MarketplacePage />, '/?tab=clusters');
+    const note = await screen.findByTestId('cluster-ifaces');
+    expect(note).toHaveTextContent('gets three interfaces: eth0 on the private network (everything Kubernetes), eth1 on the backup network and eth2 on the admin network');
+    expect(note).toHaveTextContent('nato/a400m does not have its backup and admin networks yet: the host creates them at its next apply.');
+  });
+
   it('shows the detail of a VM', async () => {
     await wrap(
       <Routes>

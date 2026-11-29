@@ -4,10 +4,13 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { type ReactNode, useState } from 'react';
 import { useConsoleConfig } from '../config';
-import { type Zone, type ZoneView, useZone, vmHref, zoneVms } from '../zone';
+import { kindOf } from '../interconnection';
+import { netRole, otherNetworks, programmeNetworks, purposeKey } from '../programmeNetworks';
+import { type InfraView, type Zone, type ZoneView, useZone, vmHref, zoneVms } from '../zone';
 import { Badge } from './Badge';
 import { Flow, type FlowLane, type FlowNode, TONES } from './Flow';
 import { Card } from './NamespaceSections';
+import { NetStateBadge } from './NetworkParts';
 import { Table } from './NetworkPage';
 import { ZoneVmRequests } from './ZoneVmRequests';
 import { useLocation } from 'react-router-dom';
@@ -224,24 +227,37 @@ export const ZoneNetworksPage = () => {
   const { t } = useI18n();
   return (
   <ZoneFrame title="Networks">
-    {zone => {
-      const rows = [
-        ...(zone.transit ? [{ program: 'zone', n: zone.transit }] : []),
-        ...zone.programs.flatMap(p => p.networks.map(n => ({ program: p.name, n }))),
-      ];
+    {(zone, view) => {
+      const catalog = (view as InfraView).catalog?.find(c => c.name === zone.name);
+      // by programme: its published networks and, for a programme with two, the three the host creates at its next apply
+      const programmes = zone.programs.map(p => {
+        const known = catalog?.programs.find(c => c.name === p.name);
+        const kind = kindOf(p.name, known?.kind ?? p.kind);
+        const nets = known?.declared === false || p.networks.length === 0 ? [] : programmeNetworks(zone.name, p.name, kind, p.networks, { n: known?.n, block: catalog?.block ?? zone.block, vlanBase: catalog?.vlanBase });
+        return { program: p.name, kind, nets, others: nets.length ? otherNetworks(kind, p.networks) : p.networks };
+      });
+      const published = (zone.transit ? 1 : 0) + zone.programs.reduce((sum, p) => sum + p.networks.length, 0);
+      const pending = programmes.reduce((sum, p) => sum + p.nets.filter(n => n.state === 'pending').length, 0);
       return (
-        <Card title={t('zone.netCount', { n: rows.length })} sub={t('zone.netSub')}>
+        <Card title={t('zone.netCount', { n: published })} sub={`${t('zone.netSub')}${pending ? ` ${t('net.zone.pending', { n: pending })}` : ''}`}>
           <Table
-            head={[t('zone.network'), t('zone.programme'), t('zone.role'), 'CIDR', 'VLAN', t('zone.leases'), t('zone.state')]}
-            rows={rows.map(({ program, n }) => [
-              <Id>{n.name}</Id>,
-              program,
-              n.role ?? 'transit',
-              <Id>{n.cidr}</Id>,
-              String(n.vlan ?? '—'),
-              String(n.leases),
-              networkState(n),
-            ])}
+            head={[t('zone.network'), t('zone.programme'), t('zone.role'), t('net.col.purpose'), 'CIDR', 'VLAN', t('zone.leases'), t('zone.state')]}
+            rows={[
+              ...(zone.transit ? [[<Id>{zone.transit.name}</Id>, 'zone', zone.transit.role ?? 'transit', '', <Id>{zone.transit.cidr}</Id>, String(zone.transit.vlan ?? '—'), String(zone.transit.leases), networkState(zone.transit)]] : []),
+              ...programmes.flatMap(p => [
+                ...p.nets.map(n => [
+                  <Id>{n.name}</Id>,
+                  p.program,
+                  t(`net.role.${n.role}`),
+                  t(purposeKey(p.kind, n.role)),
+                  n.cidr ? <Id>{n.cidr}</Id> : '—',
+                  String(n.vlan ?? '—'),
+                  n.live ? String(n.live.leases) : '—',
+                  n.live ? networkState(n.live) : <NetStateBadge net={n} />,
+                ]),
+                ...p.others.map(n => [<Id>{n.name}</Id>, p.program, n.role ?? '', '', <Id>{n.cidr}</Id>, String(n.vlan ?? '—'), String(n.leases), networkState(n)]),
+              ]),
+            ]}
           />
         </Card>
       );
@@ -249,6 +265,14 @@ export const ZoneNetworksPage = () => {
   </ZoneFrame>
   );
 };
+
+/** What the network of a security group is for (message key), when its role is one of the design; '' otherwise. */
+function sgPurpose(p: { name: string; kind?: string }, g: { name: string; role?: string }): string {
+  const role = netRole({ name: g.name, role: g.role });
+  const kind = kindOf(p.name, p.kind);
+  if (!role || (kind !== 'programme' && role !== 'public' && role !== 'private')) return '';
+  return purposeKey(kind, role);
+}
 
 export const ZoneSecurityGroupsPage = () => {
   const { t } = useI18n();
@@ -266,7 +290,8 @@ export const ZoneSecurityGroupsPage = () => {
                 title={g.name}
                 sub={
                   <>
-                    {t('sg.sub', { programme: p.name, role: g.role ?? '', source: g.source ?? 'OpenNebula' })}{' '}
+                    {t('sg.sub', { programme: p.name, role: g.role ?? '', source: g.source ?? 'OpenNebula' })}
+                    {sgPurpose(p, g) ? ` · ${t(sgPurpose(p, g))}` : ''}{' '}
                     {!g.exists && <Badge label={t('sg.notInOne')} {...TONES.bad} />}
                   </>
                 }
