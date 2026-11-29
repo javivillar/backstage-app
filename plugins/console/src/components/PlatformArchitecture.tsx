@@ -402,10 +402,10 @@ export const PlatformArchitecture = ({ view, segs, inter, role }: { view: InfraV
         </Box>
         <Box component="span" data-legend="networks" sx={{ display: 'inline-flex', gap: 0.75, alignItems: 'center', flexWrap: 'wrap' }}>
           {t('net.arch.legend')}:
-          {NET_PICTURE_ORDER.map(role => (
-            <Box component="span" key={role} sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center' }}>
-              <NetDot net={role} />
-              {t(`net.role.${role}`)}
+          {NET_PICTURE_ORDER.map(net => (
+            <Box component="span" key={net} sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center' }}>
+              <NetDot net={net} />
+              {t(`net.role.${net}`)}
             </Box>
           ))}
         </Box>
