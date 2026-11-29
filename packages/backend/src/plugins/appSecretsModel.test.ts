@@ -98,6 +98,15 @@ describe('where a secret comes from', () => {
     expect(of('petstore-pull').message).toBe('could not get secret data from provider');
     expect(of('petstore-alerts').days).toBe(412);
   });
+  it('keeps what comes from the store of the zone for the administrators of the portal', () => {
+    expect(view.map(s => [s.name, s.shows])).toEqual([
+      ['petstore-pull', 'admins'],
+      ['petstore-alerts', 'owners'],
+      ['petstore-tls', 'owners'],
+      ['petstore', 'owners'],
+      ['petstore-s3', 'owners'],
+    ]);
+  });
   it('carries no value', () => {
     expect(JSON.stringify(view)).not.toContain(b64('x'));
   });

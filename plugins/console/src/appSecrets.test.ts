@@ -1,6 +1,6 @@
 import { type AppSecret, figures, filterSecrets, groupUses, person } from './appSecrets';
 
-const secret = (name: string, over: Partial<AppSecret> = {}): AppSecret => ({ name, type: 'Opaque', origin: 'generated', keys: [{ name: 'PASSWORD', uses: [] }], usedBy: [{ workload: 'petstore-api', kind: 'Deployment' }], days: 10, state: 'ok', ...over });
+const secret = (name: string, over: Partial<AppSecret> = {}): AppSecret => ({ name, type: 'Opaque', origin: 'generated', keys: [{ name: 'PASSWORD', uses: [] }], usedBy: [{ workload: 'petstore-api', kind: 'Deployment' }], days: 10, state: 'ok', shows: 'owners', ...over });
 const SECRETS = [
   secret('petstore', { keys: [{ name: 'DB_PASSWORD', uses: [] }, { name: 'DB_USERNAME', uses: [] }] }),
   secret('petstore-pull', { origin: 'store', usedBy: [{ workload: 'petstore-web', kind: 'Deployment' }], days: 0 }),

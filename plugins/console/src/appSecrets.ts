@@ -24,6 +24,8 @@ export type AppSecret = {
   days?: number;
   state: SecretState;
   message?: string;
+  /** who may see its values: the owners of the application, or only the administrators of the portal */
+  shows: 'owners' | 'admins';
 };
 export type SecretView = { at: string; user: string; namespace: string; secret: string; key: string; reason: string; result: 'shown' | 'refused' };
 export type AppSecrets = {
@@ -35,6 +37,8 @@ export type AppSecrets = {
   views: SecretView[];
   warnings: string[];
   may: boolean;
+  /** an administrator of the portal: may also see the credentials of the platform */
+  admin: boolean;
   groups: string[];
   owner?: string;
   recorded: boolean;

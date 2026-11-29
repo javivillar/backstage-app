@@ -226,7 +226,11 @@ const SecretDetail = ({ secret: s, data, show, onShown }: { secret: AppSecret; d
     if (open && left <= 0) setOpen(undefined);
   }, [open, left]);
 
-  const mayShow = data.may && data.recorded;
+  const platform = s.shows === 'admins';
+  const mayShow = data.may && data.recorded && (!platform || data.admin);
+  let denied = 'sx.show.denied';
+  if (data.may && platform && !data.admin) denied = 'sx.show.platform';
+  else if (data.may) denied = 'sx.norecord';
   const confirm = async () => {
     if (!asking) return;
     if (reason.trim().length < data.reason.min) {
@@ -271,6 +275,7 @@ const SecretDetail = ({ secret: s, data, show, onShown }: { secret: AppSecret; d
         <Pill tone={STATE_TONE[s.state]}>{t(`sx.state.${s.state}`)}</Pill>
       </Box>
       {note && <Note tone="warn">{note}</Note>}
+      {platform && <Note>{t('sx.platform', { who: data.groups.join(', ') })}</Note>}
       <Path secret={s} />
       <Typography variant="caption" color="text.secondary">
         {t(`sx.origin.${s.origin}.text`)}
@@ -319,7 +324,7 @@ const SecretDetail = ({ secret: s, data, show, onShown }: { secret: AppSecret; d
                   size="small"
                   sx={small}
                   disabled={!mayShow}
-                  title={mayShow ? undefined : t(data.may ? 'sx.norecord' : 'sx.show.denied')}
+                  title={mayShow ? undefined : t(denied)}
                   aria-label={t('sx.show.label', { key: k.name })}
                   onClick={() => {
                     setAsking(k.name);

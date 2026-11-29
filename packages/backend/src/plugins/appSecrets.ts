@@ -90,6 +90,7 @@ export default createBackendPlugin({
             namespace,
             owner: ownerRef(owner),
             lifecycle: (entity.spec as { lifecycle?: string } | undefined)?.lifecycle,
+            admin: mayAct(info.ownershipEntityRefs, groups),
             may: mayAct(info.ownershipEntityRefs, groups) || ownsEntity(info.ownershipEntityRefs, owner),
           };
         };
@@ -106,7 +107,7 @@ export default createBackendPlugin({
         router.get('/', async (req, res) => {
           try {
             const w = await asks(req, String(req.query.entity ?? ''));
-            const base = { namespace: w.namespace, may: w.may, groups, owner: w.owner, recorded: Boolean(store), production: production.includes(w.lifecycle ?? ''), oldDays: OLD_DAYS, listedDays: LISTED_DAYS, reason: { min: REASON_MIN, max: REASON_MAX } };
+            const base = { namespace: w.namespace, may: w.may, admin: w.admin, groups, owner: w.owner, recorded: Boolean(store), production: production.includes(w.lifecycle ?? ''), oldDays: OLD_DAYS, listedDays: LISTED_DAYS, reason: { min: REASON_MIN, max: REASON_MAX } };
             const views = store ? await store.list(w.namespace, new Date(Date.now() - LISTED_DAYS * 24 * 60 * 60 * 1000)) : [];
             if (!kc) {
               res.json({ ...base, available: false, why: 'no-cluster', secrets: [], views, warnings: [] });
@@ -177,6 +178,25 @@ export default createBackendPlugin({
               logger.warn(`app-secrets: ${w.user} was refused ${w.namespace}/${ask.secret} ${ask.key}`);
               res.status(403).json({ error: `Only the owners of the application${w.owner ? ` (${w.owner.split('/').pop()})` : ''} and ${groups.join(', ')} may see its values.` });
               return;
+            }
+            // a secret that comes from the store of the zone is a credential of the platform: administrators only.
+            // If the ExternalSecrets cannot be read, where it comes from is unknown and it is treated as one.
+            if (!w.admin) {
+              let platform = true;
+              try {
+                const custom = kc.makeApiClient(CustomObjectsApi);
+                const list = custom.listNamespacedCustomObject as unknown as (g: string, v: string, ns: string, plural: string) => Promise<unknown>;
+                const ext = items(await list.call(custom, 'external-secrets.io', 'v1', w.namespace, 'externalsecrets')).map(externalOf).find(e => e?.target === ask.secret);
+                platform = Boolean(ext && !ext.generator);
+              } catch (e) {
+                logger.warn(`app-secrets: the ExternalSecrets of ${w.namespace} could not be read: ${(e as Error).message}`);
+              }
+              if (platform) {
+                await store.add({ ...row, result: 'refused' });
+                logger.warn(`app-secrets: ${w.user} was refused ${w.namespace}/${ask.secret} ${ask.key} (a credential of the platform)`);
+                res.status(403).json({ error: `${ask.secret} holds credentials of the platform: only ${groups.join(', ')} may see its values.` });
+                return;
+              }
             }
             const core = kc.makeApiClient(CoreV1Api);
             const read = core.readNamespacedSecret as unknown as (name: string, namespace: string) => Promise<unknown>;

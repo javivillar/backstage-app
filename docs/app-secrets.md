@@ -81,8 +81,16 @@ One value at a time: showing another hides the one before. Changing of secret hi
 | | The list, the flow, the record | A value |
 |---|---|---|
 | Anyone who can open the application | yes | no — **Show** is disabled, with a link to Access requests |
-| The owners of the application (the group in `spec.owner`) | yes | yes, with a reason |
-| `backstage-admin` and `appSecrets.groups` | yes | yes, with a reason |
+| The owners of the application (the group in `spec.owner`) | yes | yes, with a reason — except the credentials of the platform |
+| `backstage-admin` and `appSecrets.groups` | yes | yes, with a reason, all of them |
+
+**Credentials of the platform.** A secret that comes from the secret store of the zone is not the application's own:
+it is a credential of the platform lent to it — the accounts its provisioner uses on the platform services
+(`<release>-provisioner`: administrators of Alfresco, Operaton, Grafana, Superset, SeaweedFS, a client secret of
+Keycloak, a token of DataHub) and the pull token of the cluster (`<release>-pull`). An owner of the application who
+could read them would become an administrator of the platform, so their values are only for the administrators of
+the portal. If the ExternalSecrets of the namespace cannot be read, where a secret comes from is unknown and it is
+treated as one of these.
 
 The application is always named by its catalogue entity, read with the credentials of who asks; the namespace is the
 one in its annotation `backstage.io/kubernetes-namespace`, never one the browser sends. So the tab is as trustworthy

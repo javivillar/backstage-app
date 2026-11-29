@@ -24,6 +24,7 @@ const HIDDEN_TYPES = new Set(['kubernetes.io/service-account-token', 'helm.sh/re
 
 export type Origin = 'generated' | 'store' | 'certificate' | 'chart' | 'hand';
 export type SecretState = 'ok' | 'old' | 'unused' | 'unsynced';
+export type Audience = 'owners' | 'admins';
 export type Use = { workload: string; kind: string; how: 'env' | 'file' | 'pull'; as?: string };
 
 /** A Secret as the model needs it: no values. */
@@ -50,6 +51,8 @@ export type SecretView = {
   days?: number;
   state: SecretState;
   message?: string;
+  /** who may see its values: the owners of the application, or only the administrators of the portal */
+  shows: Audience;
 };
 
 type Meta = { name?: string; creationTimestamp?: string | Date; labels?: Record<string, string>; annotations?: Record<string, string>; managedFields?: Array<{ time?: string | Date; fieldsV1?: Record<string, unknown> }>; ownerReferences?: Array<{ kind?: string }> };
@@ -150,6 +153,13 @@ function originOf(s: RawSecret, ext: RawExternal | undefined): Pick<SecretView, 
 }
 
 /**
+ * Who may see the values of a secret. What comes from the secret store of the zone is a credential of the platform
+ * lent to the application (the accounts its provisioner uses on the platform services, the pull token of the
+ * cluster): never for its owners, only for the administrators of the portal. Everything else is the application's own.
+ */
+export const audienceOf = (origin: Origin): Audience => (origin === 'store' ? 'admins' : 'owners');
+
+/**
  * `petstore-oneke-s3` of the release `petstore-oneke` is its `s3`; the secret called as the release is ''. The
  * release is not written on the secret, so it is tried, the longest name first: the namespace without its prefix
  * (`<zone>-<program>-petstore-oneke` runs the release `petstore-oneke`), the label app.kubernetes.io/instance with
@@ -182,11 +192,13 @@ export function secretsView(secrets: RawSecret[], externals: RawExternal[], uses
       else if (days !== undefined && days > OLD_DAYS) state = 'old';
       else if (!usedBy.length) state = 'unused';
       const strip = ({ workload, kind, how, as }: RawUse): Use => ({ workload, kind, how, ...(as ? { as } : {}) });
+      const from = originOf(s, ext);
       return {
         name: s.name,
         type: s.type,
         role: roleOf(s, namespace),
-        ...originOf(s, ext),
+        ...from,
+        shows: audienceOf(from.origin),
         keys: s.keys.map(name => ({ name, uses: mine.filter(u => u.key === name || u.key === undefined).map(strip) })),
         usedBy,
         changed: s.changed,

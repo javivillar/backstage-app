@@ -120,6 +120,12 @@ export const SECRETS: Messages = {
   'sx.show': { en: 'Show', es: 'Mostrar' },
   'sx.show.label': { en: 'Show {key}', es: 'Mostrar {key}' },
   'sx.show.denied': { en: 'Only the owners of the application can see values', es: 'Solo los propietarios de la aplicación pueden ver valores' },
+  'sx.show.platform': { en: 'Credentials of the platform: only the administrators of the portal can see them', es: 'Credenciales de la plataforma: solo los administradores del portal pueden verlas' },
+  'sx.platform': {
+    en: 'These are credentials of the platform lent to the application, from the secret store of the zone. Their values are only for the administrators of the portal ({who}), not for the owners of the application.',
+    es: 'Son credenciales de la plataforma prestadas a la aplicación, del almacén de secretos de la zona. Sus valores son solo para los administradores del portal ({who}), no para los propietarios de la aplicación.',
+  },
+  'sx.role.provisioner': { en: 'Accounts of the provisioner on the platform services', es: 'Cuentas del provisioner en los servicios de la plataforma' },
   'sx.hide': { en: 'Hide', es: 'Ocultar' },
   'sx.copy': { en: 'Copy', es: 'Copiar' },
   'sx.copied': { en: 'Copied', es: 'Copiado' },
