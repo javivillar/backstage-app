@@ -21,13 +21,14 @@ import ComputerIcon from '@mui/icons-material/Computer';
 import GridViewIcon from '@mui/icons-material/GridView';
 import StorefrontIcon from '@mui/icons-material/Storefront';
 import { NAV_ICONS } from '../navIcons';
-import { usePortalLinks } from '../portalApps';
+import { usePortalApps, usePortalLinks } from '../portalApps';
 import LaunchIcon from '@mui/icons-material/Launch';
 import ReportProblemIcon from '@mui/icons-material/ReportProblem';
 import BadgeIcon from '@mui/icons-material/Badge';
+import FactCheckIcon from '@mui/icons-material/FactCheck';
 
 /** Icons of the applications of the Portal menu (console.portalApps[].icon). */
-const APP_ICONS: Record<string, typeof LaunchIcon> = { incidents: ReportProblemIcon, accreditation: BadgeIcon };
+const APP_ICONS: Record<string, typeof LaunchIcon> = { incidents: ReportProblemIcon, accreditation: BadgeIcon, compliance: FactCheckIcon };
 import { QuickFind } from './QuickFind';
 import { ThemeToggle } from './ThemeToggle';
 import { LanguageSwitch } from './LanguageSwitch';
@@ -76,8 +77,9 @@ function navChoices(): Record<string, boolean> {
 
 /**
  * A group of the menu. In a long menu (foldable) a group folds: it starts open when it is the first one or holds the
- * page shown, closed otherwise; what the person opens or closes is remembered. A closed group still shows the entry
- * of the page shown, so the place is never lost.
+ * page shown, closed otherwise; what the person opens or closes is remembered. A closed group shows none of its
+ * entries, not even the one of the page shown (Catalogue stayed out of a closed Portal): its title is marked instead,
+ * so the place is not lost.
  */
 /** a menu with more groups than this folds them (the portal; the zone and the cluster menus are short) */
 const FOLD_FROM = 4;
@@ -111,7 +113,10 @@ const NavGroup = ({ title, items, current, foldable, first }: { title: string; i
               '&:hover': { color: t.ink }, '&:focus-visible': { outline: `2px solid ${t.data}`, outlineOffset: 2 },
             }}
           >
-            {title}
+            <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, ...(holds && !open ? { color: t.ink, fontWeight: 600 } : {}) }}>
+              {holds && !open && <Box component="span" aria-hidden sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: t.data }} />}
+              {title}
+            </Box>
             <ExpandMore aria-hidden sx={{ fontSize: 16, transition: 'transform .15s', transform: open ? 'none' : 'rotate(-90deg)', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }} />
           </Box>
         </Typography>
@@ -120,7 +125,7 @@ const NavGroup = ({ title, items, current, foldable, first }: { title: string; i
           {title}
         </Typography>
       )}
-      {items.filter(i => open || isCurrent(i, current)).map(i => {
+      {items.filter(() => open).map(i => {
         const on = isCurrent(i, current);
         const Icon = (i.icon && APP_ICONS[i.icon]) || (i.external ? LaunchIcon : NAV_ICONS[i.to] ?? NAV_ICONS[i.to.replace('/console/manage/', '/console/')]);
         const link = (
@@ -211,6 +216,7 @@ export const ConsoleShell = ({ embedded, children }: PropsWithChildren<{ embedde
   useEffect(() => setNavOpen(false), [current]);
   const pages = useConsolePages();
   const portalLinks = usePortalLinks();
+  const portalApps = usePortalApps();
   const { canOpen } = usePortalPermissions();
   const layer = layerOf(current, pages);
   const navOf = (l: ConsoleClassicPage['layer']) => pages.filter(p => p.layer === l).map(p => ({ label: has(`page.${p.id}`) ? tr(`page.${p.id}`) : p.title, to: `/console/${p.id}`, hint: p.product }));
@@ -293,11 +299,14 @@ export const ConsoleShell = ({ embedded, children }: PropsWithChildren<{ embedde
     groups.push({
       title: tr('nav.support'),
       items: [
-        ...portalLinks.map(l => ({ label: l.label, to: `/console/app/${l.application}`, hint: l.hint, icon: l.icon })),
+        ...portalLinks.filter(l => (l.group ?? 'support') === 'support').map(l => ({ label: l.label, to: `/console/app/${l.application}`, hint: l.hint, icon: l.icon })),
         { label: tr('nav.monitoring'), to: '/console/monitoring', hint: tr('nav.monitoring.hint') },
         { label: tr('nav.resolutionGroups'), to: '/console/resolution-groups', hint: tr('nav.resolutionGroups.hint') },
       ],
     });
+    // the applications of compliance: listed even before they are deployed (their page says so)
+    const compliance = portalApps.filter(a => a.group === 'compliance');
+    if (compliance.length) groups.push({ title: tr('nav.compliance'), items: compliance.map(a => ({ label: a.label, to: `/console/app/${a.application}`, hint: a.hint, icon: a.icon })) });
     if (navOf('assistants').length) groups.push({ title: tr('nav.assistants'), items: navOf('assistants') });
     if (navOf('managers').length)
       groups.push({
