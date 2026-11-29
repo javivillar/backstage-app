@@ -3,7 +3,7 @@
  * See changesModel.ts.
  *
  *   GET /api/changes?scope=platform|cluster|portal[&days=30][&fresh=1]
- *       {scope, days, readAt, changes[], repos[{repo, ok, error?}], argo, cluster}
+ *       {scope, days, readAt, changes[], repos[{repo, ok, error?}], argo, host, cluster}
  *
  * Read only, for anyone signed in: it says what GitHub and Argo CD say, it approves or merges nothing.
  *
@@ -14,14 +14,20 @@
  *   portal    what the portal asks for in the services (prices, backup plans, business model, applications) and in
  *             the specifications (console.changes.specsRepo)
  *
+ * Applied or not: the services, from the Argo CD applications that read what a change touches; the repository of
+ * the host, from what the host publishes with its inventory (the ConfigMap of console.zone.configMap, key
+ * topology.json, `reconcile`): the commit its checkout is at and how applying networks and clusters went.
+ *
  * console.changes.people maps a GitHub login to the user of the portal it belongs to (javivillar: javi), so that who
  * asks in the console and who merges in GitHub are known to be the same person.
  */
 import { coreServices, createBackendPlugin } from '@backstage/backend-plugin-api';
+import { CoreV1Api, KubeConfig } from '@kubernetes/client-node';
 import Router from 'express-promise-router';
+import { readFileSync } from 'fs';
 import { ArgoClient, type ArgoInstance } from './clusterActions';
 import { ChangeReader } from './changesGithub';
-import { type ArgoApp, type RepoRead, type RepoRole, register, type Scope, SCOPES } from './changesModel';
+import { type ArgoApp, type HostStatus, type RepoRead, type RepoRole, register, type Scope, SCOPES } from './changesModel';
 
 const DEFAULT_DAYS = 30;
 const MAX_DAYS = 90;
@@ -66,6 +72,41 @@ export default createBackendPlugin({
           }
         };
 
+        // what the host says of itself: published with its inventory in a ConfigMap of the namespace of Backstage
+        let kc: KubeConfig | undefined;
+        if (process.env.KUBERNETES_SERVICE_HOST) {
+          kc = new KubeConfig();
+          kc.loadFromCluster();
+        }
+        let ownNamespace = config.getOptionalString('console.zone.namespace');
+        if (!ownNamespace) {
+          try {
+            ownNamespace = readFileSync('/var/run/secrets/kubernetes.io/serviceaccount/namespace', 'utf8').trim();
+          } catch {
+            ownNamespace = undefined;
+          }
+        }
+        const zoneConfigMap = config.getOptionalString('console.zone.configMap') ?? 'refresquito-topology';
+        let hostKept: { at: number; value: HostStatus | undefined } | undefined;
+        const hostStatus = async (fresh: boolean): Promise<HostStatus | undefined> => {
+          if (!kc || !ownNamespace) return undefined;
+          if (!fresh && hostKept && Date.now() - hostKept.at < 60_000) return hostKept.value;
+          try {
+            const core = kc.makeApiClient(CoreV1Api);
+            const read = core.readNamespacedConfigMap as unknown as (name: string, namespace: string) => Promise<unknown>;
+            const r = (await read.call(core, zoneConfigMap, ownNamespace)) as { body?: { data?: Record<string, string> }; data?: Record<string, string> };
+            const rc = JSON.parse((r.body?.data ?? r.data ?? {})['topology.json'] ?? '{}').reconcile as
+              | { error?: string | null; main?: { commit?: string; at?: string }; segregation?: { state: string; at?: string } | null; clusters?: Array<{ file?: string; state: string }> }
+              | undefined;
+            const value = rc?.main?.commit ? { commit: rc.main.commit, at: rc.main.at, error: rc.error ?? null, segregation: rc.segregation ?? null, clusters: Array.isArray(rc.clusters) ? rc.clusters : [] } : undefined;
+            hostKept = { at: Date.now(), value };
+            return value;
+          } catch (e) {
+            logger.warn(`changes: what the host applied could not be read (${zoneConfigMap}): ${(e as Error).message}`);
+            return undefined;
+          }
+        };
+
         const router = Router();
         router.get('/', async (req, res) => {
           try {
@@ -99,9 +140,10 @@ export default createBackendPlugin({
           );
           // what Argo CD has applied is asked of the services only: the host applies the platform on its own
           const live = scope === 'platform' ? undefined : await argoApps(fresh);
+          const host = await hostStatus(fresh);
           const dates = new Map(reads.filter(r => r.role === 'services').flatMap(r => r.commits.map(c => [c.oid, c.committedDate] as const)));
-          const changes = register(scope, reads, { people, own, apps: live, dateOf: sha => dates.get(sha) }, days, new Date());
-          res.json({ scope, days, readAt: new Date().toISOString(), cluster: own, argo: !!live, repos: state.sort((a, b) => a.repo.localeCompare(b.repo)), changes });
+          const changes = register(scope, reads, { people, own, apps: live, dateOf: sha => dates.get(sha), host }, days, new Date());
+          res.json({ scope, days, readAt: new Date().toISOString(), cluster: own, argo: !!live, host: host ? { commit: host.commit, at: host.at, error: host.error ?? undefined } : undefined, repos: state.sort((a, b) => a.repo.localeCompare(b.repo)), changes });
         });
         httpRouter.use(router);
         // the first reading takes several seconds: done once at start, so that nobody waits for it on the page

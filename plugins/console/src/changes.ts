@@ -33,6 +33,8 @@ export type Change = {
   checks: 'passed' | 'failed' | 'running' | 'none';
   state: ChangeState;
   applied?: { apps: string[]; at?: string };
+  /** a change of the platform: the commit the host is at, and why it is not applied */
+  host?: { commit: string; reason?: 'behind' | 'error' | 'segregation' | 'cluster' | 'clusterPending' };
   same: boolean;
   unreviewed: boolean;
   files: ChangeFile[];
@@ -40,7 +42,7 @@ export type Change = {
   additions: number;
   deletions: number;
 };
-export type Register = { scope: Scope; days: number; readAt: string; cluster?: string; argo: boolean; repos: Array<{ repo: string; ok: boolean; error?: string }>; changes: Change[] };
+export type Register = { scope: Scope; days: number; readAt: string; cluster?: string; argo: boolean; host?: { commit: string; at?: string; error?: string }; repos: Array<{ repo: string; ok: boolean; error?: string }>; changes: Change[] };
 
 export const STATE_TONE: Record<ChangeState, Tone> = { waiting: 'info', checking: 'info', failing: 'neg', conflict: 'warn', merged: 'pos', applied: 'pos', pending: 'warn', unapplied: 'neg', cancelled: 'neu', direct: 'neg' };
 export const TYPE_TONE: Record<ChangeType, Tone> = { standard: 'info', normal: 'neu', emergency: 'neg' };
