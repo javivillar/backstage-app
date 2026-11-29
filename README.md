@@ -17,6 +17,8 @@ This repository contains code for the [Backstage](https://backstage.io) images u
 - [Secrets of an application](docs/app-secrets.md): the tab Secrets of a business application — which secrets it has,
   where they come from, who reads them, and seeing one value with a reason and a record; and the secrets the
   application declares itself: declared by pull request, their value set from the tab in each stage.
+- [Changes](docs/changes.md): the register of changes of each console (platform, cluster, portal) — every pull
+  request, who asked for it, who approved it and whether it is in service.
 
 ## Container Images
 

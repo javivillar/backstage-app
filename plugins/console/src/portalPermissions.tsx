@@ -24,7 +24,7 @@ const AREA_PATHS: Array<[string, string[]]> = [
   ['security', ['/console/sec-assistant']],
   ['operations', ['/console/ops-assistant']],
   ['assistants', ['/console/assistants', '/console/functional-assistant', '/console/architect-assistant', '/console/developer-assistant']],
-  ['support', ['/console/app', '/console/monitoring', '/console/resolution-groups']],
+  ['support', ['/console/app', '/console/monitoring', '/console/resolution-groups', '/console/changes']],
   ['access', ['/console/access-administration']],
   ['requests', ['/console/access-requests']],
   ['evidence', ['/console/control-evidence']],

@@ -61,6 +61,8 @@ backend.add(import('./plugins/costs'));
 backend.add(import('./plugins/protection'));
 // The secrets of an application for its tab Secrets: the list without values, one value at a time with a reason and a record.
 backend.add(import('./plugins/appSecrets'));
+// the register of changes of the three consoles (Changes): pull requests, who asked, who approved, applied or not
+backend.add(import('./plugins/changes'));
 // the overview of this cluster (nodes, Argo CD applications, volumes) for the console (page /console/cluster)
 backend.add(import('./plugins/cluster'));
 // Manage through git: the Manage pages of the console change objects of the platform services by pull request

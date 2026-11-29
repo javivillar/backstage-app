@@ -41,6 +41,7 @@ import { MonitoringPage } from './MonitoringPage';
 import { AccessAdminPage } from './AccessAdminPage';
 import { AccessRequestsPage } from './AccessRequestsPage';
 import { ControlEvidencePage } from './ControlEvidencePage';
+import { ChangesPage } from './ChangesPage';
 import { AreaGuard, RolesPermissionsPage } from './RolesPermissionsPage';
 import { PortalPermissionsProvider } from '../portalPermissions';
 import { BusinessMapPage } from './businessMap/BusinessMapPage';
@@ -162,6 +163,9 @@ export const ConsoleRouter = ({ entityContent, pages = [], apiDefinition }: { en
         <Route path="/access-administration" element={<AccessAdminPage />} />
         <Route path="/access-requests" element={<AccessRequestsPage />} />
         <Route path="/control-evidence" element={<ControlEvidencePage />} />
+        <Route path="/changes" element={<ChangesPage scope="portal" />} />
+        <Route path="/cluster/changes" element={<ChangesPage scope="cluster" />} />
+        <Route path="/infrastructure/changes" element={<ChangesPage scope="platform" />} />
         <Route path="/roles-permissions" element={<RolesPermissionsPage />} />
         <Route path="/manage/:id" element={<ManageServicePage />} />
         <Route path="/network" element={<NetworkPage />} />
