@@ -6,10 +6,16 @@
  *   GET  /api/protection/usage    {available, namespaces: {ns: {snapshotBytes, backupBytes, plan}}}   (the cost pages)
  *   POST /api/protection/plans    {changes: {app: plan}} -> a pull request on the chart protection-oneke
  *   GET  /api/protection/pulls    {pulls}: the pull requests of the plans and their state (consolePulls.ts)
+ *   POST   /api/protection/apps/:app/copies      {kind, reason, keepDays, databaseDump} -> a pull request with the request
+ *   DELETE /api/protection/apps/:app/copies/:id  -> a pull request that removes it (a copy or a recovery)
+ *   POST   /api/protection/apps/:app/recoveries  {place: copy | here, backup | snapshot, reason, confirm} -> a pull request
+ *   GET  /api/protection/copies/pulls            {pulls}: the pull requests of the copies and recoveries
  *
  * Reads, with the service account of Backstage: the ConfigMap protection-plans and the Velero objects (Backups,
  * DataUploads, BackupStorageLocations) of the namespace of protection-oneke, the PersistentVolumeClaims of the
- * cluster and the Snapshots of Longhorn. Read only: taking a snapshot or a backup now, and restoring, are not here.
+ * cluster and the Snapshots of Longhorn. Read only: a copy on demand and a recovery are asked for by pull request
+ * (a file of protection.requestsPath, default protection-requests, that the chart carries out); the requests and
+ * what was done with them are read from the ConfigMaps of the namespace of protection-oneke.
  *
  * app-config: protection.namespace (default: <prefix>protection-oneke, from the namespace of this Backstage),
  * protection.longhornNamespace (longhorn-system), protection.repo / branch / chart (the repository of the chart),
@@ -24,7 +30,32 @@ import { mayAct } from './clusterActions';
 import { GitHubFiles } from './clusterVms';
 import { cancelHandler, PullReader, pullsHandler } from './consolePulls';
 import { PriceError, PriceFiles, pricePaths } from './costPrices';
-import { backupOf, Declared, planChange, protectionView, pvcOf, readDeclared, readPlanChanges, Snapshot, snapshotOf, usageOf } from './protectionModel';
+import {
+  backupOf,
+  Declared,
+  deleteChange,
+  Demand,
+  planChange,
+  protectionView,
+  ProtectionError,
+  pvcOf,
+  readCopyAsk,
+  readDeclared,
+  readPlanChanges,
+  readRecoveryAsk,
+  readRequestId,
+  Request,
+  requestChange,
+  requestId,
+  requestOf,
+  requestsDir,
+  restoreOf,
+  Snapshot,
+  snapshotOf,
+  spentRequests,
+  statusesOf,
+  usageOf,
+} from './protectionModel';
 
 const items = (r: unknown): any[] => (r as any)?.body?.items ?? (r as any)?.items ?? [];
 
@@ -55,8 +86,9 @@ export default createBackendPlugin({
         const repo = new GitHubFiles(repoName, branch, config.getOptionalConfigArray('integrations.github')?.[0]?.getOptionalString('token'));
         const pulls = new PullReader(repoName, branch, config.getOptionalConfigArray('integrations.github')?.[0]?.getOptionalString('token'));
         const paths = pricePaths(chart);
+        const requestsPath = requestsDir(config.getOptionalString('protection.requestsPath') ?? 'protection-requests', prefix);
 
-        type Read = { available: boolean; reason?: string; declared?: Declared; store?: Record<string, unknown>; apps: ReturnType<typeof protectionView> };
+        type Read = { available: boolean; reason?: string; declared?: Declared; store?: Record<string, unknown>; apps: ReturnType<typeof protectionView>; demand?: Demand };
         let kept: { at: number; body: Read } | undefined;
         const read = async (): Promise<Read> => {
           if (kept && Date.now() - kept.at < 30_000) return kept.body;
@@ -67,6 +99,7 @@ export default createBackendPlugin({
             const custom = kc.makeApiClient(CustomObjectsApi);
             const list = custom.listNamespacedCustomObject as unknown as (g: string, v: string, ns: string, plural: string) => Promise<unknown>;
             const readMap = core.readNamespacedConfigMap as unknown as (name: string, ns: string) => Promise<unknown>;
+            const listMaps = core.listNamespacedConfigMap as unknown as (ns: string) => Promise<unknown>;
             const soft = async (what: string, f: () => Promise<unknown>) => {
               try {
                 return items(await f());
@@ -84,19 +117,28 @@ export default createBackendPlugin({
             }
             if (!declared) body = { available: false, reason: `protection-oneke is not installed in this cluster (no ConfigMap protection-plans in ${namespace}).`, apps: [] };
             else {
-              const [pvcs, snaps, backups, uploads, locations] = await Promise.all([
+              const [pvcs, snaps, backups, uploads, locations, maps, restores] = await Promise.all([
                 soft('volumes', () => core.listPersistentVolumeClaimForAllNamespaces()),
                 soft('Longhorn snapshots', () => list.call(custom, 'longhorn.io', 'v1beta2', longhorn, 'snapshots')),
                 soft('Velero backups', () => list.call(custom, 'velero.io', 'v1', namespace, 'backups')),
                 soft('Velero data uploads', () => list.call(custom, 'velero.io', 'v2alpha1', namespace, 'datauploads')),
                 soft('the backup store', () => list.call(custom, 'velero.io', 'v1', namespace, 'backupstoragelocations')),
+                // the requests on demand (ConfigMaps Argo CD applies) and what the chart did with them
+                declared.requests ? soft('the requests on demand', () => listMaps.call(core, namespace)) : [],
+                declared.requests ? soft('Velero restores', () => list.call(custom, 'velero.io', 'v1', namespace, 'restores')) : [],
               ]);
+              const demand: Demand = {
+                requests: maps.map(requestOf).filter((r): r is Request => Boolean(r)),
+                statuses: statusesOf(maps.find(m => m?.metadata?.name === 'protection-requests-status')),
+                restores: restores.map(restoreOf),
+              };
               const location = locations.find(l => l?.metadata?.name === 'default');
               body = {
                 available: true,
                 declared,
                 store: { ...declared.store, phase: location?.status?.phase, validated: location?.status?.lastValidationTime, message: location?.status?.message },
-                apps: protectionView(declared, prefix, pvcs.map(pvcOf), snaps.map(snapshotOf).filter((s): s is Snapshot => Boolean(s)), backups.map(b => backupOf(b, uploads))),
+                apps: protectionView(declared, prefix, pvcs.map(pvcOf), snaps.map(snapshotOf).filter((s): s is Snapshot => Boolean(s)), backups.map(b => backupOf(b, uploads)), new Date(), demand),
+                demand,
               };
             }
           }
@@ -127,6 +169,7 @@ export default createBackendPlugin({
               reason: r.reason,
               store: r.store,
               plans: r.declared?.plans ?? {},
+              requests: r.declared?.requests ? { ...r.declared.requests, path: requestsPath } : undefined,
               apps: r.apps,
               may: w.may,
               groups,
@@ -165,6 +208,81 @@ export default createBackendPlugin({
             failed(res, e);
           }
         });
+        // ---- copies and recoveries on demand: one file per request, by pull request
+        const COPIES = 'console/datacopy-';
+        /** the application of the path as the cluster knows it, and what the chart allows; answers the error itself */
+        const asked = async (req: express.Request, res: express.Response) => {
+          const w = await asks(req);
+          if (!w.may) {
+            res.status(403).json({ error: `Only ${groups.join(', ')} may ask for a copy or a recovery.` });
+            return undefined;
+          }
+          const r = await read();
+          const app = r.apps.find(a => a.app === req.params.app);
+          if (!r.declared?.requests || !r.demand) throw new ProtectionError('protection-oneke of this cluster does not carry out requests on demand yet.');
+          if (!app || !app.volumes.length) throw new ProtectionError(`${req.params.app} is not an application with volumes of this cluster.`);
+          return { w, app, requests: r.declared.requests, demand: r.demand };
+        };
+        const open = async (app: string, change: { title: string; body: string; files: Array<{ path: string; text: string | null }> }) => {
+          const pull = await repo.pullRequestInOneCommit(`${COPIES}${app}--${Date.now().toString(36)}`, change.title, change.body, change.files);
+          pulls.forget();
+          return pull;
+        };
+        router.post('/apps/:app/copies', express.json({ limit: '16kb' }), async (req, res) => {
+          try {
+            const a = await asked(req, res);
+            if (!a) return;
+            const ask = readCopyAsk(req.body, a.requests);
+            if (a.app.copies.filter(c => c.state !== 'failed').length >= a.requests.limit) throw new ProtectionError(`${a.app.app} already keeps ${a.requests.limit} copies on demand: delete one first.`);
+            const now = new Date();
+            const request: Request = { id: requestId(a.app.app, ask.kind, now), kind: ask.kind, app: a.app.app, reason: ask.reason, askedBy: a.w.user, asked: now.toISOString(), keepDays: ask.keepDays, databaseDump: ask.databaseDump };
+            const pull = await open(a.app.app, requestChange(request, requestsPath, spentRequests(a.app.app, a.demand.requests, a.demand.statuses, now), a.requests));
+            logger.info(`protection: ${ask.kind} of ${a.app.app} asked for by ${a.w.user}: pull request #${pull.number}`);
+            res.json({ pull, id: request.id });
+          } catch (e) {
+            failed(res, e);
+          }
+        });
+        router.post('/apps/:app/recoveries', express.json({ limit: '16kb' }), async (req, res) => {
+          try {
+            const a = await asked(req, res);
+            if (!a) return;
+            const ask = readRecoveryAsk(req.body, a.app.app);
+            if (ask.snapshot) {
+              const copy = a.app.copies.find(c => c.id === ask.snapshot);
+              if (!copy || copy.kind !== 'snapshot' || copy.state !== 'ready') throw new ProtectionError(`${ask.snapshot} is not a snapshot on demand of ${a.app.app} that is ready.`);
+            } else {
+              const backup = a.app.backups.find(b => b.name === ask.backup);
+              if (!backup || backup.phase !== 'Completed' || !backup.withVolumes) throw new ProtectionError(`${ask.backup} is not a completed backup of ${a.app.app} with its volumes.`);
+            }
+            // one recovery at a time; a copy next to the application has to be deleted before another one
+            if (a.app.recoveries.some(r => r.state === 'waiting' || r.state === 'running')) throw new ProtectionError(`A recovery of ${a.app.app} is on its way: wait for it to end.`);
+            if (ask.place === 'copy' && a.app.recoveries.some(r => r.place === 'copy' && r.state === 'ready')) throw new ProtectionError(`${a.app.app} already has a recovered copy: delete it first.`);
+            const now = new Date();
+            const request: Request = { id: requestId(a.app.app, 'recover', now), kind: 'recover', app: a.app.app, reason: ask.reason, askedBy: a.w.user, asked: now.toISOString(), place: ask.place, backup: ask.backup, snapshot: ask.snapshot };
+            const pull = await open(a.app.app, requestChange(request, requestsPath, [], a.requests));
+            logger.info(`protection: recovery of ${a.app.app} (${ask.place}) from ${ask.backup ?? ask.snapshot} asked for by ${a.w.user}: pull request #${pull.number}`);
+            res.json({ pull, id: request.id });
+          } catch (e) {
+            failed(res, e);
+          }
+        });
+        router.delete('/apps/:app/copies/:id', async (req, res) => {
+          try {
+            const a = await asked(req, res);
+            if (!a) return;
+            const id = readRequestId(req.params.id);
+            const request = a.demand.requests.find(r => r.id === id && r.app === a.app.app);
+            if (!request) throw new ProtectionError(`${id} is not a request of ${a.app.app}.`);
+            const pull = await open(a.app.app, deleteChange(request, requestsPath, a.w.user));
+            logger.info(`protection: request ${id} of ${a.app.app} deleted by ${a.w.user}: pull request #${pull.number}`);
+            res.json({ pull });
+          } catch (e) {
+            failed(res, e);
+          }
+        });
+        router.get('/copies/pulls', pullsHandler(pulls, () => [COPIES], asks, m => logger.warn(`protection: ${m}`)));
+        router.post('/copies/pulls/:number/cancel', cancelHandler(pulls, () => [COPIES], asks, m => logger.info(`protection: ${m}`)));
         // the pull requests of the plans and where each one stands
         router.get('/pulls', pullsHandler(pulls, () => ['console/protection-'], asks, m => logger.warn(`protection: ${m}`)));
         router.post('/pulls/:number/cancel', cancelHandler(pulls, () => ['console/protection-'], asks, m => logger.info(`protection: ${m}`)));

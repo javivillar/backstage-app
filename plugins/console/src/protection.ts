@@ -15,7 +15,7 @@ export type Plan = {
   volumes?: boolean;
 };
 export type Store = { kind: string; url: string; bucket: string; region?: string; inCluster: boolean; next?: { url?: string; bucket?: string }; phase?: string; validated?: string; message?: string };
-export type Backup = { name: string; schedule?: string; location?: string; phase: string; started?: string; completed?: string; expires?: string; errors: number; warnings: number; bytes: number; withVolumes: boolean };
+export type Backup = { name: string; schedule?: string; location?: string; phase: string; started?: string; completed?: string; expires?: string; errors: number; warnings: number; bytes: number; withVolumes: boolean; /** the request that asked for it, when it was taken on demand */ request?: string };
 export type Volume = { name: string; volume?: string; bytes: number; storageClass?: string; snapshots: number; snapshotBytes: number; lastSnapshot?: string };
 export type AppState = 'ok' | 'late' | 'failed' | 'never' | 'noplan' | 'store';
 export type App = {
@@ -33,8 +33,62 @@ export type App = {
   lastBackup?: string;
   backupBytes: number;
   backups: Backup[];
+  /** the copies asked for on demand that are kept (absent: a backend before copies on demand) */
+  copies?: Copy[];
+  recoveries?: Recovery[];
+  /** when its snapshots on demand were taken: some of snapshotTimes */
+  demandSnapshotTimes?: string[];
 };
-export type Protection = { available: boolean; reason?: string; store?: Store; plans: Record<string, Plan>; apps: App[]; may: boolean; groups: string[]; repo: string; path: string; url: string };
+
+/** waiting: its pull request was accepted and the platform has not started yet */
+export type CopyState = 'waiting' | 'running' | 'ready' | 'failed';
+export type CopyKind = 'snapshot' | 'backup';
+/** A copy asked for on demand, by pull request: a Longhorn snapshot of the volumes or a Velero backup. */
+export type Copy = {
+  id: string;
+  kind: CopyKind;
+  reason: string;
+  by?: string;
+  asked: string;
+  taken?: string;
+  expires?: string;
+  keepDays: number;
+  databaseDump: boolean;
+  bytes: number;
+  state: CopyState;
+  message?: string;
+  /** the Velero backup, when the kind is backup */
+  backup?: string;
+};
+/** A backup brought back as a copy next to the application, in the namespace `target`. */
+/** place: a copy next to the application, or the application itself (`step` while it runs: before, stop, data, start) */
+export type Recovery = { id: string; place?: 'copy' | 'here'; backup: string; snapshot?: string; from?: string; target: string; reason: string; by?: string; asked: string; expires?: string; state: CopyState; step?: string; message?: string };
+/** What the chart allows of copies on demand; absent when protection-oneke of the cluster does not take them yet. */
+export type Requests = { limit: number; keep: { snapshot: number[]; backup: number[] }; recoveredDays: number; path: string };
+export type CopyAsk = { kind: CopyKind; reason: string; keepDays: number; databaseDump: boolean };
+/** in place (`here`) from a backup or from the request of a snapshot; `confirm` is the name of the application */
+export type RecoveryAsk = { place: 'copy' | 'here'; backup?: string; snapshot?: string; reason: string; confirm?: string };
+export type RequestAnswer = { pull: { number: number; url: string }; id?: string };
+/** What a page needs to ask for copies and recoveries: each one opens a pull request. */
+export type OnDemandActions = {
+  askCopy: (app: string, ask: CopyAsk) => Promise<RequestAnswer>;
+  deleteCopy: (app: string, id: string) => Promise<RequestAnswer>;
+  askRecovery: (app: string, ask: RecoveryAsk) => Promise<RequestAnswer>;
+  reload: () => void;
+};
+
+export const COPY_TONE: Record<CopyState, Tone> = { waiting: 'neu', running: 'info', ready: 'pos', failed: 'neg' };
+/** The days a new copy is kept unless another is chosen: a week for a snapshot, a month for a backup, when allowed. */
+export function defaultKeep(kind: CopyKind, choices: number[]): number {
+  const wanted = kind === 'snapshot' ? 7 : 30;
+  if (choices.includes(wanted)) return wanted;
+  return choices[Math.floor((choices.length - 1) / 2)] ?? wanted;
+}
+/** The backups an application can be recovered from: completed, with the data of its volumes; newest first. */
+export const recoverable = (app: Pick<App, 'backups'>) =>
+  app.backups.filter(b => b.phase === 'Completed' && b.withVolumes).sort((a, b) => (b.completed ?? b.started ?? '').localeCompare(a.completed ?? a.started ?? ''));
+
+export type Protection = { available: boolean; reason?: string; store?: Store; plans: Record<string, Plan>; apps: App[]; may: boolean; groups: string[]; repo: string; path: string; url: string; requests?: Requests };
 export type PlanAnswer = { pull: { number: number; url: string }; version: string; changed: Array<{ app: string; from: string; to: string }> };
 
 export const STATE_TONE: Record<AppState, Tone> = { ok: 'pos', late: 'neg', failed: 'neg', never: 'warn', noplan: 'warn', store: 'warn' };
@@ -107,6 +161,8 @@ export function useProtection() {
   const discovery = useApi(discoveryApiRef);
   const { fetch } = useApi(fetchApiRef);
   const [state, setState] = useState<{ loading: boolean; data?: Protection; error?: string }>({ loading: true });
+  // read again after an action; what was read stays on the page meanwhile
+  const [asked, setAsked] = useState(0);
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -116,20 +172,28 @@ export function useProtection() {
       return body as Protection;
     })().then(
       data => alive && setState({ loading: false, data }),
-      e => alive && setState({ loading: false, error: (e as Error).message }),
+      e => alive && setState(s => (asked > 0 && s.data ? s : { loading: false, error: (e as Error).message })),
     );
     return () => {
       alive = false;
     };
-  }, [discovery, fetch]);
-  const post = useCallback(
-    async (changes: Record<string, string>): Promise<PlanAnswer> => {
-      const res = await fetch(`${await discovery.getBaseUrl('protection')}/plans`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ changes }) });
+  }, [discovery, fetch, asked]);
+  const send = useCallback(
+    async <A,>(path: string, method: 'POST' | 'DELETE', payload?: unknown): Promise<A> => {
+      const res = await fetch(`${await discovery.getBaseUrl('protection')}${path}`, {
+        method,
+        ...(payload === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }),
+      });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error((body as { error?: string }).error ?? `${res.status} ${res.statusText}`);
-      return body as PlanAnswer;
+      return body as A;
     },
     [discovery, fetch],
   );
-  return { ...state, post };
+  const post = useCallback((changes: Record<string, string>) => send<PlanAnswer>('/plans', 'POST', { changes }), [send]);
+  const askCopy = useCallback((app: string, ask: CopyAsk) => send<RequestAnswer>(`/apps/${encodeURIComponent(app)}/copies`, 'POST', ask), [send]);
+  const deleteCopy = useCallback((app: string, id: string) => send<RequestAnswer>(`/apps/${encodeURIComponent(app)}/copies/${encodeURIComponent(id)}`, 'DELETE'), [send]);
+  const askRecovery = useCallback((app: string, ask: RecoveryAsk) => send<RequestAnswer>(`/apps/${encodeURIComponent(app)}/recoveries`, 'POST', ask), [send]);
+  const reload = useCallback(() => setAsked(n => n + 1), []);
+  return { ...state, post, askCopy, deleteCopy, askRecovery, reload };
 }

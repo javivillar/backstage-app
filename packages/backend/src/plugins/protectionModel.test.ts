@@ -1,4 +1,29 @@
-import { appView, backupOf, bytesOf, graceHours, planChange, ProtectionError, protectionView, pvcOf, readDeclared, readPlanChanges, snapshotOf, usageOf, withPlans } from './protectionModel';
+import { parse } from 'yaml';
+import {
+  appView,
+  backupOf,
+  bytesOf,
+  deleteChange,
+  graceHours,
+  planChange,
+  ProtectionError,
+  protectionView,
+  pvcOf,
+  readCopyAsk,
+  readDeclared,
+  readPlanChanges,
+  readRecoveryAsk,
+  readRequestId,
+  requestChange,
+  requestId,
+  requestOf,
+  requestsDir,
+  snapshotOf,
+  spentRequests,
+  statusesOf,
+  usageOf,
+  withPlans,
+} from './protectionModel';
 
 const NOW = new Date('2026-11-15T12:00:00Z');
 const PLANS = {
@@ -121,5 +146,97 @@ describe('changing plans', () => {
     expect(c.files[2].text).toContain('## 0.1.1 - 2026-11-16\n\n- **Protection plans** changed from the console');
     expect(c.files[2].text).toContain('  - `observability-oneke`: none → standard');
     expect(c.files[4].text).toBe('"protection-oneke": "0.1.1"\n');
+  });
+});
+
+describe('copies and recoveries on demand', () => {
+  const REQUESTS = { limit: 5, keep: { snapshot: [1, 7, 14], backup: [7, 30, 90] }, recoveredDays: 7 };
+  const ask = (id: string, kind: 'snapshot' | 'backup' | 'recover', more: object = {}) => ({ id, kind, app: 'shop-oneke', reason: 'Before 1.5', askedBy: 'user:default/javi', asked: `2026-11-15T0${id.length}:00:00Z`, keepDays: 7, ...more });
+  const done = (more: object = {}) => ({ state: 'done' as const, at: '2026-11-15T08:00:00Z', expires: '2026-11-22T08:00:00Z', ...more });
+
+  it('reads a request and the status the chart writes', () => {
+    const cm = { metadata: { labels: { 'refresquito.io/protection-request': 'a' } }, data: { 'request.json': JSON.stringify(ask('a', 'backup', { databaseDump: true })) } };
+    expect(requestOf(cm)).toMatchObject({ id: 'a', kind: 'backup', app: 'shop-oneke', databaseDump: true, keepDays: 7 });
+    expect(requestOf({ metadata: { labels: { 'refresquito.io/protection-request': 'b' } }, data: { 'request.json': cm.data['request.json'] } })).toBeUndefined();
+    expect(requestOf({ metadata: { name: 'protection-plans' }, data: {} })).toBeUndefined();
+    expect(statusesOf({ data: { a: JSON.stringify(done()), bad: '{' } })).toEqual({ a: done() });
+    expect(readDeclared(JSON.stringify({ store: {}, plans: {}, apps: {}, requests: REQUESTS })).requests).toEqual(REQUESTS);
+    expect(readDeclared(JSON.stringify({ store: {}, plans: {}, apps: {} })).requests).toBeUndefined();
+  });
+
+  it('says where each copy stands, and leaves out what expired or was deleted', () => {
+    const requests = [ask('s', 'snapshot'), ask('bb', 'backup'), ask('www', 'backup'), ask('xxxx', 'snapshot'), ask('fffff', 'snapshot'), ask('other', 'snapshot', { app: 'iam-oneke' })];
+    const statuses = { s: done(), bb: done(), xxxx: { ...done(), state: 'expired' as const }, fffff: { state: 'failed' as const, at: '2026-11-15T08:00:00Z', message: 'no Longhorn volume' } };
+    const v = appView('shop-oneke', undefined, 'p-shop-oneke', PLANS, [pvc('p-shop-oneke', 'db')],
+      [{ ...snap('db', '2026-11-15T08:00:05Z', 70), request: 's' }, snap('db', '2026-11-15T06:00:00Z')],
+      [{ ...backup('ondemand-bb', 'p-shop-oneke', 'Completed', '2026-11-15T08:03:00Z', 900), request: 'bb', expires: '2026-12-15T08:00:00Z' }], NOW, { requests, statuses, restores: [] });
+    expect(v.copies.map(c => [c.id, c.state])).toEqual([['fffff', 'failed'], ['www', 'waiting'], ['bb', 'ready'], ['s', 'ready']]);
+    expect(v.copies.find(c => c.id === 's')).toMatchObject({ kind: 'snapshot', bytes: 70, taken: '2026-11-15T08:00:05Z', by: 'javi', expires: '2026-11-22T08:00:00Z' });
+    expect(v.copies.find(c => c.id === 'bb')).toMatchObject({ backup: 'ondemand-bb', bytes: 900, expires: '2026-12-15T08:00:00Z' });
+    expect(v.copies.find(c => c.id === 'fffff')?.message).toBe('no Longhorn volume');
+    expect(v.demandSnapshotTimes).toEqual(['2026-11-15T08:00:05Z']);
+    expect(v.backups[0].request).toBe('bb');
+  });
+
+  it('follows a recovery through its Velero restore', () => {
+    const requests = [ask('r', 'recover', { backup: 'nightly-1' })];
+    const view = (restores: Array<{ name: string; phase: string }>, statuses = { r: done({ target: 'p-shop-recovered' }) }) =>
+      appView('shop-oneke', undefined, 'p-shop-oneke', PLANS, [pvc('p-shop-oneke', 'db')], [], [backup('nightly-1', 'p-shop-oneke', 'Completed', '2026-11-15T02:00:00Z')], NOW, { requests, statuses, restores }).recoveries[0];
+    expect(view([], {} as never)).toMatchObject({ state: 'waiting', place: 'copy', backup: 'nightly-1', from: '2026-11-15T02:00:00Z', target: '' });
+    expect(view([{ name: 'recover-r', phase: 'InProgress' }])).toMatchObject({ state: 'running', target: 'p-shop-recovered' });
+    expect(view([{ name: 'recover-r', phase: 'Completed' }]).state).toBe('ready');
+    expect(view([{ name: 'recover-r', phase: 'PartiallyFailed' }])).toMatchObject({ state: 'failed', message: 'PartiallyFailed' });
+  });
+
+  it('follows a recovery in place through the steps the chart writes', () => {
+    const requests = [ask('r', 'recover', { place: 'here', snapshot: 's' })];
+    const view = (status?: object) =>
+      appView('shop-oneke', undefined, 'p-shop-oneke', PLANS, [pvc('p-shop-oneke', 'db')], [{ ...snap('db', '2026-11-15T08:00:05Z'), request: 's' }], [], NOW, { requests, statuses: status ? { r: status as never } : {}, restores: [] }).recoveries[0];
+    expect(view()).toMatchObject({ state: 'waiting', place: 'here', snapshot: 's', from: '2026-11-15T08:00:05Z', backup: '' });
+    expect(view({ state: 'running', step: 'data', at: '2026-11-15T09:00:00Z' })).toMatchObject({ state: 'running', step: 'data' });
+    expect(view({ state: 'done', step: 'start', expires: '2026-11-22T09:00:00Z' })).toMatchObject({ state: 'ready', expires: '2026-11-22T09:00:00Z' });
+    expect(view({ state: 'failed', message: 'the restore did not complete' })).toMatchObject({ state: 'failed', message: 'the restore did not complete' });
+    expect(requestChange({ ...requests[0], id: 'r' }, 'd', [], REQUESTS)).toMatchObject({ title: 'Recover shop-oneke in place: Before 1.5' });
+    expect(requestOf({ metadata: { labels: { 'refresquito.io/protection-request': 'r' } }, data: { 'request.json': JSON.stringify(requests[0]) } })).toMatchObject({ place: 'here', snapshot: 's' });
+  });
+
+  it('checks what the forms send', () => {
+    expect(readCopyAsk({ kind: 'backup', reason: '  Before   1.5 ', keepDays: 30, databaseDump: true }, REQUESTS)).toEqual({ kind: 'backup', reason: 'Before 1.5', keepDays: 30, databaseDump: true });
+    expect(readCopyAsk({ kind: 'snapshot', reason: 'x', keepDays: 7, databaseDump: true }, REQUESTS).databaseDump).toBe(false);
+    expect(() => readCopyAsk({ kind: 'snapshot', reason: 'x', keepDays: 30 }, REQUESTS)).toThrow('1, 7, 14');
+    expect(() => readCopyAsk({ kind: 'backup', reason: ' ', keepDays: 30 }, REQUESTS)).toThrow(ProtectionError);
+    expect(() => readCopyAsk({ kind: 'format', reason: 'x', keepDays: 7 }, REQUESTS)).toThrow(ProtectionError);
+    expect(readRecoveryAsk({ backup: 'shop-oneke-20261115020000', reason: 'look' }, 'shop-oneke')).toEqual({ place: 'copy', backup: 'shop-oneke-20261115020000', reason: 'look' });
+    expect(() => readRecoveryAsk({ backup: '../x', reason: 'look' }, 'shop-oneke')).toThrow(ProtectionError);
+    expect(readRecoveryAsk({ place: 'here', snapshot: 's1', reason: 'undo', confirm: 'shop-oneke' }, 'shop-oneke')).toEqual({ place: 'here', snapshot: 's1', reason: 'undo' });
+    expect(readRecoveryAsk({ place: 'here', backup: 'b1', reason: 'undo', confirm: 'shop-oneke' }, 'shop-oneke')).toEqual({ place: 'here', backup: 'b1', reason: 'undo' });
+    expect(() => readRecoveryAsk({ place: 'here', snapshot: 's1', reason: 'undo', confirm: 'shop' }, 'shop-oneke')).toThrow('Write shop-oneke');
+    expect(() => readRecoveryAsk({ place: 'here', snapshot: 's1', backup: 'b1', reason: 'undo', confirm: 'shop-oneke' }, 'shop-oneke')).toThrow('one thing');
+    expect(() => readRecoveryAsk({ place: 'moon', backup: 'b1', reason: 'x' }, 'shop-oneke')).toThrow(ProtectionError);
+    expect(() => readRequestId('a/b')).toThrow(ProtectionError);
+  });
+
+  it('writes one file per request, in the folder of the cluster', () => {
+    const id = requestId('shop-oneke', 'backup', new Date('2026-11-29T08:05:09Z'));
+    expect(id).toBe('shop-oneke-20261129080509-b');
+    expect(requestId('a-very-long-name-of-an-application-that-goes-on-oneke', 'recover', NOW).length).toBeLessThanOrEqual(50);
+    expect(requestsDir('protection-requests/', 'nato-sirtap-')).toBe('protection-requests/nato-sirtap');
+    expect(requestsDir('protection-requests', '')).toBe('protection-requests/cluster');
+    const request = { ...ask(id, 'backup', { databaseDump: true }), id };
+    const change = requestChange(request, 'protection-requests/nato-sirtap', ['old-1'], REQUESTS);
+    expect(change.title).toBe('Backup of shop-oneke: Before 1.5');
+    expect(change.body).toContain('by user:default/javi');
+    expect(change.files.map(f => [f.path, f.text === null])).toEqual([[`protection-requests/nato-sirtap/${id}.yaml`, false], ['protection-requests/nato-sirtap/old-1.yaml', true]]);
+    const cm = parse(change.files[0].text as string);
+    expect(cm.metadata).toEqual({ name: `request-${id}`, labels: { 'refresquito.io/protection-request': id, 'refresquito.io/protection-app': 'shop-oneke' } });
+    expect(requestOf(cm)).toMatchObject({ id, kind: 'backup', keepDays: 7, databaseDump: true });
+    expect(deleteChange(request, 'd', 'user:default/ana')).toMatchObject({ files: [{ path: `d/${id}.yaml`, text: null }] });
+    expect(requestChange({ ...request, kind: 'recover', backup: 'b1' }, 'd', [], REQUESTS).title).toBe('Recover shop-oneke as a copy: Before 1.5');
+  });
+
+  it('finds the requests that keep nothing any more', () => {
+    const requests = [ask('a', 'snapshot'), ask('b', 'backup'), ask('c', 'snapshot'), ask('d', 'snapshot'), ask('e', 'snapshot', { app: 'iam-oneke' })];
+    const statuses = { a: { ...done(), state: 'expired' as const }, b: done(), c: { state: 'failed' as const, at: '2026-11-10T00:00:00Z' }, d: { state: 'failed' as const, at: '2026-11-15T11:00:00Z' }, e: { ...done(), state: 'deleted' as const } };
+    expect(spentRequests('shop-oneke', requests, statuses, NOW)).toEqual(['a', 'c']);
   });
 });

@@ -33,7 +33,15 @@ const body = (more: object = {}) => ({
 });
 let answer: { status: number; body: unknown };
 const posts: unknown[] = [];
+/** every request that is not a plain read: what was asked of the backend */
+const calls: Array<{ method: string; path: string; body?: unknown }> = [];
 const fetchFake = async (url: RequestInfo | URL, init?: RequestInit) => {
+  const path = String(url).replace('http://b/api/protection', '');
+  if (path.startsWith('/copies/pulls')) return new Response('{"pulls":[]}');
+  if (path.startsWith('/apps/')) {
+    calls.push({ method: init?.method ?? 'GET', path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    return new Response('{"pull":{"number":31,"url":"https://github.com/o/services/pull/31"},"id":"petstore-oneke-20261129080500-b"}');
+  }
   if (init?.method === 'POST') {
     posts.push(JSON.parse(String(init.body)));
     return new Response('{"pull":{"number":21,"url":"https://github.com/o/services/pull/21"},"version":"0.1.1","changed":[]}');
@@ -61,6 +69,7 @@ const section = (name: string | RegExp) => screen.getByRole('heading', { name })
 
 beforeEach(() => {
   posts.length = 0;
+  calls.length = 0;
   answer = { status: 200, body: body() };
 });
 
@@ -148,5 +157,125 @@ describe('Data continuity', () => {
     expect(within(shared).getByText('0 of 2 protected')).toBeInTheDocument();
     expect(screen.getByText(/2 of the 2 services that keep data of this application need attention: alfrescodms-oneke, seaweedfs-oneke/)).toBeInTheDocument();
     expect(within(section('Volumes')).getByText('db')).toBeInTheDocument();
+  });
+});
+
+describe('Copies on demand', () => {
+  const instance = {
+    apiVersion: 'backstage.io/v1alpha1', kind: 'Component', spec: { type: 'application-instance' },
+    metadata: { name: 'petstore-oneke', annotations: { 'backstage.io/kubernetes-namespace': 'p-petstore-oneke' } },
+  };
+  const requests = { limit: 5, keep: { snapshot: [1, 7, 14], backup: [7, 30, 90] }, recoveredDays: 7, path: 'protection-requests/nato-sirtap' };
+  const copy = (id: string, kind: string, more: object = {}) => ({ id, kind, reason: `Before release ${id}`, by: 'javi', asked: ago(30), taken: ago(29), expires: ago(-200), keepDays: 7, databaseDump: kind === 'backup', bytes: GIB, state: 'ready', ...more });
+  const withCopies = (more: object = {}) =>
+    body({
+      requests,
+      apps: [
+        app('petstore-oneke', 'critical', 'ok', {
+          backups: [
+            { name: 'petstore-oneke-1', schedule: 'petstore-oneke', phase: 'Completed', started: ago(10), completed: ago(10), expires: ago(-300), errors: 0, warnings: 0, bytes: 2 * GIB, withVolumes: true },
+            { name: 'ondemand-b1', request: 'b1', phase: 'Completed', started: ago(29), completed: ago(29), expires: ago(-200), errors: 0, warnings: 0, bytes: GIB, withVolumes: true },
+          ],
+          copies: [copy('b1', 'backup', { backup: 'ondemand-b1' }), copy('s1', 'snapshot', { state: 'running', taken: undefined })],
+          recoveries: [{ id: 'r1', backup: 'ondemand-b1', from: ago(29), target: 'p-petstore-recovered', reason: 'Check the orders of Friday', by: 'javi', asked: ago(3), expires: ago(-160), state: 'ready' }],
+          demandSnapshotTimes: [ago(2)],
+        }),
+      ],
+      ...more,
+    });
+  const tab = () => show(<EntityProvider entity={instance}><EntityProtectionContent /></EntityProvider>);
+
+  it('shows, in the tab of an application of the frameworks, what each copy is for, the copies kept and the recoveries', async () => {
+    answer = { status: 200, body: withCopies() };
+    await tab();
+    const now = await waitFor(() => section('Copy now'));
+    expect(within(now).getByRole('button', { name: 'Ask for a snapshot' })).toBeEnabled();
+    expect(within(now).getByText('losing the cluster while the store is inside it')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Changes asked for' })).toBeInTheDocument();
+    const copies = section('Copies on demand');
+    expect(within(copies).getByText('2 of 5 kept. Each one is deleted on its own on its date.')).toBeInTheDocument();
+    expect(within(copies).getAllByRole('row')).toHaveLength(3);
+    expect(within(copies).getByText('Taking the snapshot')).toBeInTheDocument();
+    // only a backup that is ready can be recovered
+    expect(within(copies).getAllByRole('button', { name: /^Recover from the backup/ })).toHaveLength(1);
+    const recoveries = section('Recoveries');
+    expect(within(recoveries).getByText('p-petstore-recovered')).toBeInTheDocument();
+    expect(within(recoveries).getByText('Running')).toBeInTheDocument();
+    expect(within(section(/Recovery points/)).getByText('Copy on demand')).toBeInTheDocument();
+  });
+
+  it('asks for a backup with a pull request', async () => {
+    answer = { status: 200, body: withCopies() };
+    await tab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask for a backup' }));
+    const dialog = await screen.findByRole('dialog', { name: /Ask for a copy of petstore-oneke/ });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open the pull request' }));
+    expect(await within(dialog).findByText('Write the reason.')).toBeInTheDocument();
+    expect(calls).toHaveLength(0);
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Reason/ }), { target: { value: ' Before release 1.5.0 ' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open the pull request' }));
+    await waitFor(() => expect(calls).toEqual([{ method: 'POST', path: '/apps/petstore-oneke/copies', body: { kind: 'backup', reason: 'Before release 1.5.0', keepDays: 30, databaseDump: true } }]));
+    expect(await screen.findByText(/Pull request #31 opened: the copy\./)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /See it on GitHub/ })).toHaveAttribute('href', 'https://github.com/o/services/pull/31');
+  });
+
+  it('recovers a backup as a copy next to the application, and deletes a copy, each with a pull request', async () => {
+    answer = { status: 200, body: withCopies() };
+    await tab();
+    fireEvent.click(await screen.findByRole('button', { name: /^Recover from the backup/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Recover petstore-oneke/ });
+    expect(within(dialog).getByLabelText('From which backup')).toHaveValue('ondemand-b1');
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Reason/ }), { target: { value: 'Check the orders of Friday' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open the pull request' }));
+    await waitFor(() => expect(calls).toEqual([{ method: 'POST', path: '/apps/petstore-oneke/recoveries', body: { place: 'copy', backup: 'ondemand-b1', reason: 'Check the orders of Friday' } }]));
+    calls.length = 0;
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete the copy: Before release s1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, open the pull request' }));
+    await waitFor(() => expect(calls).toEqual([{ method: 'DELETE', path: '/apps/petstore-oneke/copies/s1', body: undefined }]));
+  });
+
+  it('brings the application itself back to a snapshot, after writing its name', async () => {
+    const b = withCopies() as { apps: Array<{ copies: unknown[] }> };
+    b.apps[0].copies[1] = copy('s1', 'snapshot');
+    answer = { status: 200, body: b };
+    await tab();
+    fireEvent.click(await screen.findByRole('button', { name: /^Recover from the snapshot/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Recover petstore-oneke/ });
+    expect(within(dialog).getByText(/What was written after that moment is lost/)).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Reason/ }), { target: { value: 'Undo the bad load' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open the pull request' }));
+    expect(calls).toHaveLength(0);
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Name of the application/ }), { target: { value: 'petstore-oneke' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open the pull request' }));
+    await waitFor(() => expect(calls).toEqual([{ method: 'POST', path: '/apps/petstore-oneke/recoveries', body: { place: 'here', snapshot: 's1', reason: 'Undo the bad load', confirm: 'petstore-oneke' } }]));
+  });
+
+  it('lets nobody ask who may not, and asks for nothing more once the limit is reached', async () => {
+    answer = { status: 200, body: withCopies({ may: false }) };
+    const first = await tab();
+    expect(await screen.findByRole('button', { name: 'Ask for a backup' })).toBeDisabled();
+    expect(screen.getByText('Only backstage-admin may ask for copies and recoveries.')).toBeInTheDocument();
+    first.unmount();
+    answer = { status: 200, body: withCopies({ requests: { ...requests, limit: 2 } }) };
+    await tab();
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask for a snapshot' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('This application already keeps 2 copies on demand. Delete one first.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Open the pull request' })).toBeDisabled();
+  });
+
+  it('shows none of it where protection-oneke takes no requests yet, nor on a platform service', async () => {
+    answer = { status: 200, body: withCopies({ requests: undefined }) };
+    const first = await tab();
+    await waitFor(() => section('Protection'));
+    expect(screen.queryByRole('heading', { name: 'Copy now' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Copies on demand' })).not.toBeInTheDocument();
+    first.unmount();
+    answer = { status: 200, body: withCopies() };
+    const service = { ...instance, spec: { type: 'refresquito-service' } };
+    await show(<EntityProvider entity={service}><EntityProtectionContent /></EntityProvider>);
+    await waitFor(() => section('Protection'));
+    expect(screen.queryByRole('heading', { name: 'Copy now' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Copy on demand')).not.toBeInTheDocument();
   });
 });

@@ -9,6 +9,7 @@ import { useParams } from 'react-router-dom';
 import { useI18n } from '../../i18n';
 import {
   type App,
+  type OnDemandActions,
   keptDays,
   monthlyCost,
   planTone,
@@ -28,6 +29,8 @@ import { Table } from '../NetworkPage';
 import { PendingChanges } from '../PendingChanges';
 import { EmptyState, Id, Kpis, Pill, TitleRow } from '../ui';
 import { Seg } from '../ui-portal';
+import { isInstance } from '../businessService';
+import { useCopiesOnDemand } from './CopiesOnDemand';
 
 const BASE = '/console/data-continuity';
 const guide = (d: Protection) => d.url.replace(/values\.yaml$/, 'INSTALL.md');
@@ -187,8 +190,8 @@ export const DataContinuityPage = () => {
 
 // ================================================================================================== One application
 
-/** The recovery points of seven days: one lane of snapshots, one of backups. */
-const Timeline = ({ app }: { app: App }) => {
+/** The recovery points of seven days: one lane of snapshots, one of backups; with `onDemand`, the ones asked for by hand are ringed. */
+const Timeline = ({ app, onDemand }: { app: App; onDemand?: boolean }) => {
   const { t } = useI18n();
   const rq = useRq();
   const now = Date.now();
@@ -196,12 +199,23 @@ const Timeline = ({ app }: { app: App }) => {
     const at = iso ? new Date(iso).getTime() : NaN;
     return Number.isFinite(at) && now - at <= WEEK && at <= now ? at : undefined;
   };
+  const points = (times: Array<string | undefined>) => times.map(within).filter((x): x is number => x !== undefined);
+  const done = app.backups.filter(b => b.phase === 'Completed');
+  // the copies somebody asked for, among the points of each lane
+  const asked = new Set(onDemand ? [...points(app.demandSnapshotTimes ?? []), ...points(done.filter(b => b.request).map(b => b.completed ?? b.started))] : []);
   const lanes: Array<{ key: string; title: string; note: string; color: string; square?: boolean; points: number[] }> = [
-    { key: 'snap', title: t('dp.points.snapshots'), note: t('dp.points.snapshots.note'), color: rq.data, points: app.snapshotTimes.map(within).filter((x): x is number => x !== undefined) },
-    { key: 'bak', title: t('dp.points.backups'), note: t('dp.points.backups.note'), color: rq.positive, square: true, points: app.backups.filter(b => b.phase === 'Completed').map(b => within(b.completed ?? b.started)).filter((x): x is number => x !== undefined) },
+    { key: 'snap', title: t('dp.points.snapshots'), note: t('dp.points.snapshots.note'), color: rq.data, points: points(app.snapshotTimes) },
+    { key: 'bak', title: t('dp.points.backups'), note: t('dp.points.backups.note'), color: rq.positive, square: true, points: points(done.map(b => b.completed ?? b.started)) },
   ];
+  const ring = `0 0 0 3px ${rq.warning}`;
   return (
     <Box sx={{ display: 'grid', gap: 1.25 }}>
+      {onDemand && (
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+          <Box component="span" aria-hidden sx={{ display: 'inline-block', width: 8, height: 8, mx: '3px', borderRadius: '50%', bgcolor: rq.sheet, boxShadow: ring }} />
+          {t('dp.od.legend')}
+        </Typography>
+      )}
       {lanes.map(l => (
         <Box key={l.key} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '190px minmax(0, 1fr)' }, gap: 1.5, alignItems: 'center' }}>
           <Box>
@@ -212,7 +226,11 @@ const Timeline = ({ app }: { app: App }) => {
           </Box>
           <Box role="img" aria-label={`${l.title}: ${t('dp.points.count', { n: l.points.length })}`} sx={{ position: 'relative', height: 26, borderRadius: '6px', bgcolor: rq.raised, border: `1px solid ${rq.border}` }}>
             {l.points.map(at => (
-              <Box key={at} title={new Date(at).toLocaleString()} sx={{ position: 'absolute', top: '50%', left: `${100 - ((now - at) / WEEK) * 100}%`, width: 12, height: 12, mt: '-6px', ml: '-6px', borderRadius: l.square ? '3px' : '50%', bgcolor: l.color, border: `2px solid ${rq.sheet}`, boxSizing: 'border-box' }} />
+              <Box
+                key={at}
+                title={`${new Date(at).toLocaleString()}${asked.has(at) ? ` · ${t('dp.od.legend')}` : ''}`}
+                sx={{ position: 'absolute', top: '50%', left: `${100 - ((now - at) / WEEK) * 100}%`, width: 12, height: 12, mt: '-6px', ml: '-6px', borderRadius: l.square ? '3px' : '50%', bgcolor: l.color, border: `2px solid ${rq.sheet}`, boxSizing: 'border-box', ...(asked.has(at) ? { boxShadow: ring, zIndex: 1 } : {}) }}
+              />
             ))}
           </Box>
         </Box>
@@ -229,9 +247,13 @@ const Timeline = ({ app }: { app: App }) => {
   );
 };
 
-/** What is kept of an application: its plan, its recovery points, its volumes and its last backups. */
-export const AppProtection = ({ app, data }: { app: App; data: Protection }) => {
+/**
+ * What is kept of an application: its plan, its recovery points, its volumes and its last backups. With `onDemand`
+ * (the tab of a business application), also the copies asked for by hand and the recoveries, each by pull request.
+ */
+export const AppProtection = ({ app, data, onDemand }: { app: App; data: Protection; onDemand?: OnDemandActions }) => {
   const { t, lang } = useI18n();
+  const demand = useCopiesOnDemand(app, data, onDemand);
   const prices = useProtectionPrices();
   const plan = data.plans[app.plan];
   const cost = monthlyCost(app, prices);
@@ -256,9 +278,11 @@ export const AppProtection = ({ app, data }: { app: App; data: Protection }) => 
         {reason && <Note tone="warn">{reason}</Note>}
         <Facts rows={facts} />
       </Card>
+      {demand.top}
       <Card title={t('dp.points')} sub={t('dp.points.sub')}>
-        <Timeline app={app} />
+        <Timeline app={app} onDemand={Boolean(demand.top)} />
       </Card>
+      {demand.lists}
       <Card title={t('dp.volumes')} sub={t('dp.volumes.sub')}>
         <Table
           head={[t('dp.col.volume'), t('dp.col.size'), t('dp.col.class'), t('dp.col.snapshot'), t('dp.col.count'), t('dp.col.space')]}
@@ -334,7 +358,9 @@ const SharedTable = ({ apps, data }: { apps: App[]; data: Protection }) => {
 export const EntityProtectionContent = () => {
   const { t } = useI18n();
   const { entity } = useEntity();
-  const { data, pending } = useLoaded();
+  const { data, pending, askCopy, deleteCopy, askRecovery, reload } = useLoaded();
+  // copies on demand: only for the instances of the business applications of the frameworks, not the platform services
+  const onDemand = useMemo(() => (isInstance(entity) ? { askCopy, deleteCopy, askRecovery, reload } : undefined), [entity, askCopy, deleteCopy, askRecovery, reload]);
   const namespace = entity.metadata.annotations?.['backstage.io/kubernetes-namespace'];
   const shared = useMemo(() => {
     const names = new Set((entity.relations ?? []).filter(r => r.type === 'dependsOn').map(r => r.targetRef.split('/').pop() ?? ''));
@@ -349,7 +375,7 @@ export const EntityProtectionContent = () => {
         <Link to={BASE}>{t('dp.all')}</Link>
       </Typography>
       {app && app.state === 'ok' && bad.length > 0 && <Note tone="warn">{t('dp.shared.bad', { n: bad.length, total: shared.length, names: bad.map(a => a.app).join(', ') })}</Note>}
-      {app ? <AppProtection app={app} data={data} /> : <EmptyState title={t('dp.app.missing')} />}
+      {app ? <AppProtection app={app} data={data} onDemand={onDemand} /> : <EmptyState title={t('dp.app.missing')} />}
       {shared.length > 0 && (
         <Card title={t('dp.shared')} sub={t('dp.shared.sub')}>
           <Box>
