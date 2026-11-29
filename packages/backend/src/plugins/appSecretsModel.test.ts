@@ -72,10 +72,15 @@ describe('where a secret comes from', () => {
     expect(of('petstore')).toMatchObject({ origin: 'chart', source: 'python-app-oneke-0.29.1', role: '' });
     expect(of('petstore-alerts')).toMatchObject({ origin: 'hand', role: undefined });
   });
-  it('knows what a secret without labels is for from the namespace of the release', () => {
-    const bare = [secretOf(secret('petstore-dev-s3', { A: 'x' }, { metadata: { labels: {} } }))!, secretOf(secret('petstore-dev', { A: 'x' }, { metadata: { labels: {} } }))!, secretOf(secret('other', { A: 'x' }, { metadata: { labels: {} } }))!];
-    const v = secretsView(bare, [], [], NOW, 'nato-sirtap-petstore-dev-oneke');
-    expect(v.map(s => [s.name, s.role])).toEqual([['other', undefined], ['petstore-dev', ''], ['petstore-dev-s3', 's3']]);
+  it('knows what a secret is for from the release, which the namespace names', () => {
+    const bare = (name: string, labels: Record<string, string> = {}) => secretOf(secret(name, { A: 'x' }, { metadata: { labels } }))!;
+    const roles = (names: string[], ns: string, labels = {}) => secretsView(names.map(n => bare(n, labels)), [], [], NOW, ns).map(s => [s.name, s.role]);
+    // the app-of-apps: release <app>-oneke in <zone>-<program>-<app>-oneke, label instance <app>
+    expect(roles(['petstore-oneke', 'petstore-oneke-s3', 'other'], 'nato-sirtap-petstore-oneke', { 'app.kubernetes.io/instance': 'petstore' })).toEqual([['other', undefined], ['petstore-oneke', ''], ['petstore-oneke-s3', 's3']]);
+    expect(roles(['petstore-dev-oneke-pull'], 'nato-sirtap-petstore-dev-oneke')).toEqual([['petstore-dev-oneke-pull', 'pull']]);
+    // by hand: release <app> in any namespace
+    expect(roles(['petstore', 'petstore-dms'], 'apps', { 'app.kubernetes.io/instance': 'petstore' })).toEqual([['petstore', ''], ['petstore-dms', 'dms']]);
+    expect(roles(['petstore-dev-s3'], 'nato-sirtap-petstore-dev-oneke')).toEqual([['petstore-dev-s3', 's3']]);
   });
   it('says who reads each secret and each value, and how', () => {
     expect(of('petstore-s3').usedBy).toEqual([{ workload: 'petstore-api', kind: 'Deployment' }, { workload: 'petstore-provisioner', kind: 'CronJob' }]);

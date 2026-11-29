@@ -150,15 +150,18 @@ function originOf(s: RawSecret, ext: RawExternal | undefined): Pick<SecretView, 
 }
 
 /**
- * `petstore-s3` of the release `petstore` is its `s3`; the secret called as the release is ''. The release is the
- * label app.kubernetes.io/instance of the secret; a secret without it (External Secrets does not always copy the
- * labels) is tried against the namespace: `<zone>-<program>-petstore-oneke` runs the release `petstore`.
+ * `petstore-oneke-s3` of the release `petstore-oneke` is its `s3`; the secret called as the release is ''. The
+ * release is not written on the secret, so it is tried, the longest name first: the namespace without its prefix
+ * (`<zone>-<program>-petstore-oneke` runs the release `petstore-oneke`), the label app.kubernetes.io/instance with
+ * and without `-oneke`, and the same names of the namespace without `-oneke`.
  */
 function roleOf(s: RawSecret, namespace?: string): string | undefined {
-  const parts = (namespace ?? '').replace(/-oneke$/, '').split('-').filter(Boolean);
-  const guesses = parts.map((_, i) => parts.slice(i).join('-'));
-  for (const release of [s.labels['app.kubernetes.io/instance'], ...guesses]) {
-    if (!release) continue;
+  const parts = (namespace ?? '').split('-').filter(Boolean);
+  const tails = parts.map((_, i) => parts.slice(i).join('-'));
+  const label = s.labels['app.kubernetes.io/instance'];
+  const releases = [...tails, ...(label ? [`${label}-oneke`, label] : []), ...tails.filter(x => x.endsWith('-oneke')).map(x => x.slice(0, -'-oneke'.length))];
+  for (const release of releases) {
+    if (!release || release === 'oneke') continue;
     if (s.name === release) return '';
     if (s.name.startsWith(`${release}-`)) return s.name.slice(release.length + 1);
   }
