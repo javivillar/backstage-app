@@ -59,6 +59,8 @@ backend.add(import('./plugins/topology'));
 backend.add(import('./plugins/costs'));
 // data continuity of the applications: Longhorn snapshots and Velero backups (console: Data continuity)
 backend.add(import('./plugins/protection'));
+// The secrets of an application for its tab Secrets: the list without values, one value at a time with a reason and a record.
+backend.add(import('./plugins/appSecrets'));
 // the overview of this cluster (nodes, Argo CD applications, volumes) for the console (page /console/cluster)
 backend.add(import('./plugins/cluster'));
 // Manage through git: the Manage pages of the console change objects of the platform services by pull request

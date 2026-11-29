@@ -13,6 +13,8 @@ import {
   hasGrafanaDashboard,
   EntityDataContent,
   EntityProtectionContent,
+  EntitySecretsContent,
+  hasAppSecrets,
   hasDataProduct,
   EntityNetworkContent,
   EntityUserJourneyContent,
@@ -55,6 +57,7 @@ import Inventory from '@mui/icons-material/Inventory2';
 import BubbleChart from '@mui/icons-material/BubbleChart';
 import SupportAgent from '@mui/icons-material/SupportAgent';
 import Key from '@mui/icons-material/Key';
+import VpnKey from '@mui/icons-material/VpnKey';
 import BusinessIcon from '@mui/icons-material/Business';
 import { EntitySecurityContent, isSecurityAvailable } from '@internal/plugin-keycloak';
 import { useEntity } from '@backstage/plugin-catalog-react';
@@ -905,6 +908,10 @@ export const consoleEntityPage = entityPageWith(
     {/* its volumes, their Longhorn snapshots and Velero backups, and the shared services that keep its data */}
     <EntityLayout.Route path="/data-continuity" title={tabLabel(<Backup />, 'Data continuity')} if={hasNamespace}>
       <EntityProtectionContent />
+    </EntityLayout.Route>
+    {/* the secrets of a business application: which exist, where they come from, who reads them; a value on request */}
+    <EntityLayout.Route path="/secrets" title={tabLabel(<VpnKey />, 'Secrets')} if={hasAppSecrets}>
+      <EntitySecretsContent />
     </EntityLayout.Route>
     <EntityLayout.Route path="/costs" title={tabLabel(<Savings />, 'Costs')} if={hasNamespace}>
       <ConsoleCosts />
