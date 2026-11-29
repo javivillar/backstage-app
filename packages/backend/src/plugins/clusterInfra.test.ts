@@ -1,4 +1,4 @@
-import { actionRequest, addSegregation, type AddedSegregation, deleteCluster, enableZone, kindOf, refuseCluster, removeSegregation, scaleCluster, segregationExceptions, siteRole, tomlPrograms, withoutProgram } from './clusterInfra';
+import { actionRequest, addSegregation, type AddedSegregation, deleteCluster, enableZone, kindOf, MAX_PROGRAMMES, programmeLimit, refuseCluster, removeSegregation, scaleCluster, segregationExceptions, segregationNetworks, segregationPullText, siteRole, tomlPrograms, withoutProgram } from './clusterInfra';
 import type { ZoneView } from './clusterZone';
 
 const TOML = `[general]
@@ -348,5 +348,82 @@ describe('test programmes and the programme catalogue', () => {
     expect(addSegregation(TOML, v, 'nato', 'efa', 'programme', true)).toMatch(/programme of the catalogue/);
     expect(typeof addSegregation(TOML, v, 'nato', 'efa')).toBe('object');
     expect(typeof addSegregation(TOML, v, 'occar', 'efa', 'programme', true)).toBe('object');
+  });
+});
+
+describe('the five networks of a programme', () => {
+  const nato = { block: '10.102.0.0/16', vlanBase: 2000 };
+
+  it('derives the five networks of programme n: third octet and VLAN n, 50+n, 100+n, 150+n, 200+n', () => {
+    const nets = segregationNetworks('nato', 'sirtap', 1, 'programme', nato);
+    expect(nets.map(x => [x.name, x.cidr, x.vlan, x.onRouter])).toEqual([
+      ['nato-sirtap-pub', '10.102.1.0/24', 2001, true],
+      ['nato-sirtap-common', '10.102.51.0/24', 2051, true],
+      ['nato-sirtap-priv', '10.102.101.0/24', 2101, false],
+      ['nato-sirtap-admin', '10.102.151.0/24', 2151, true],
+      ['nato-sirtap-backup', '10.102.201.0/24', 2201, false],
+    ]);
+    // the last programme of a zone still fits the third octet
+    expect(segregationNetworks('nato', 'last', 50, 'programme', nato).map(x => x.cidr)).toEqual(['10.102.50.0/24', '10.102.100.0/24', '10.102.150.0/24', '10.102.200.0/24', '10.102.250.0/24']);
+  });
+
+  it('common, a landing zone and an integration zone keep two networks', () => {
+    for (const kind of ['common', 'landing', 'integration'] as const) {
+      expect(segregationNetworks('nato', kind, 3, kind, nato).map(x => [x.name, x.cidr, x.vlan])).toEqual([
+        [`nato-${kind}-pub`, '10.102.3.0/24', 2003],
+        [`nato-${kind}-priv`, '10.102.103.0/24', 2103],
+      ]);
+    }
+  });
+
+  it('names the networks without subnet or VLAN when the host says neither block nor VLAN base', () => {
+    const nets = segregationNetworks('nato', 'sirtap', 1, 'programme');
+    expect(nets.map(x => x.name)).toEqual(['nato-sirtap-pub', 'nato-sirtap-common', 'nato-sirtap-priv', 'nato-sirtap-admin', 'nato-sirtap-backup']);
+    expect(nets.every(x => x.cidr === undefined && x.vlan === undefined)).toBe(true);
+    expect(segregationNetworks('nato', 'sirtap', 1, 'programme', { block: 'not a block' })[0].cidr).toBeUndefined();
+  });
+
+  it('a zone holds at most 50 programmes, whatever an older host publishes', () => {
+    expect(MAX_PROGRAMMES).toBe(50);
+    expect(programmeLimit({ maxProgramN: 99 })).toBe(50);
+    expect(programmeLimit({})).toBe(50);
+    expect(programmeLimit({ maxProgramN: 9 })).toBe(9);
+    const v = view();
+    v.catalog![1].programs.push({ name: 'p49', n: 49, declared: true, ok: true });
+    expect(addSegregation(TOML, v, 'nato', 'fifty')).toMatchObject({ n: 50 });
+    v.catalog![1].programs.push({ name: 'p50', n: 50, declared: true, ok: true });
+    expect(addSegregation(TOML, v, 'nato', 'fiftyone')).toBe('No free programme numbers left in zone nato: a zone holds at most 50.');
+  });
+
+  it('the pull request of a programme lists its five networks and the three interfaces of its cluster VMs', () => {
+    const text = segregationPullText('nato', { program: 'sirtap', kind: 'programme', n: 1 }, nato);
+    expect(text).toContain('Once merged, the host applies network.toml within 5 minutes (configuration.py reconcile): networks, security groups, router, group, VDC and console user.');
+    expect(text).toContain('nato/sirtap is programme 1 of zone nato: it gets five networks');
+    expect(text).toContain('| `nato-sirtap-pub` | 10.102.1.0/24 | 2001 | yes | what the programme publishes: the VIP of its cluster |');
+    expect(text).toContain('| `nato-sirtap-common` | 10.102.51.0/24 | 2051 | yes |');
+    expect(text).toContain('| `nato-sirtap-priv` | 10.102.101.0/24 | 2101 | no |');
+    expect(text).toContain('| `nato-sirtap-admin` | 10.102.151.0/24 | 2151 | yes |');
+    expect(text).toContain('| `nato-sirtap-backup` | 10.102.201.0/24 | 2201 | no |');
+    expect(text).toContain('three interfaces: eth0 on the private network (everything Kubernetes), eth1 on the backup network and eth2 on the admin network');
+    expect(text).not.toContain('common (n=');
+    expect(text.endsWith('\n')).toBe(true);
+  });
+
+  it('the pull request of the first segregation of a zone lists the two networks of its common too', () => {
+    const text = segregationPullText('diflim', { program: 'efa', kind: 'programme', n: 2, common: 1 }, { block: '10.104.0.0/16', vlanBase: 3300 });
+    expect(text).toContain('also for diflim/common (the services shared by the zone, created with its first segregation).');
+    expect(text).toContain('| `diflim-efa-backup` | 10.104.202.0/24 | 3502 | no |');
+    expect(text).toContain('diflim/common (n=1) keeps two networks:');
+    expect(text).toContain('| `diflim-common-pub` | 10.104.1.0/24 | 3301 | yes |');
+    expect(text).toContain('| `diflim-common-priv` | 10.104.101.0/24 | 3401 | no |');
+    expect(text).not.toContain('diflim-common-admin');
+  });
+
+  it('the pull request of a landing zone lists two networks and no interfaces', () => {
+    const text = segregationPullText('nato', { program: 'landing', kind: 'landing', n: 3 }, nato);
+    expect(text).toContain('nato/landing is the landing zone of nato (n=3): it gets two networks, public and private.');
+    expect(text).toContain('| `nato-landing-pub` | 10.102.3.0/24 | 2003 | yes |');
+    expect(text).not.toContain('nato-landing-admin');
+    expect(text).not.toContain('eth0');
   });
 });

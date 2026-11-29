@@ -9,7 +9,7 @@ import { type ActionRecord, ArgoClient, type ArgoInstance, mayAct, NAME, ownsEnt
 import { summariseZone, type ZoneView } from './clusterZone';
 import { cancelHandler, PullReader, pullsHandler } from './consolePulls';
 import { type ComponentRequest, componentName, type ConsolePull, GitHubFiles, refuse, refuseComponent, type VmPolicy, type VmRequest, vmFileName, workspaceState } from './clusterVms';
-import { actionRequest, addSegregation, type ClusterFile, clusterFileName, deleteCluster, refuseCluster, removeSegregation, scaleCluster } from './clusterInfra';
+import { actionRequest, addSegregation, type ClusterFile, clusterFileName, deleteCluster, refuseCluster, removeSegregation, scaleCluster, segregationNetworks, segregationPullText } from './clusterInfra';
 import { type ClusterOverview, prometheusQuery, type Query, readOverview } from './clusterOverview';
 import { NAMESPACE_NAME, type NamespaceLive, readNamespace } from './clusterNamespace';
 import { type K8sEvent, type K8sWorkload, type NamespaceWorkloads, summariseWorkloads } from './clusterWorkloads';
@@ -656,8 +656,10 @@ export default createBackendPlugin({
           const slug = `seg-${b.zone}-${out.program}`;
           if (pulls.some(p => p.branch.startsWith(`console/${slug}-`))) return `There is already a pull request for ${id}.`;
           const message = `console: new ${out.test ? 'test ' : ''}segregation ${id} (n=${out.n}${out.kind === 'programme' ? '' : `, ${out.kind} zone`}${out.enabled ? `, enables zone ${b.zone}` : ''})${out.also.length ? ` + ${out.also.join(', ')}` : ''}`;
-          const fields = { zone: b.zone, program: out.program, kind: out.kind, ...(out.test ? { test: true } : {}), n: out.n, enablesZone: out.enabled, ...(out.common !== undefined ? { common: { name: 'common', n: out.common } } : {}), exceptions: out.exceptions.map(e => `${e.from} -> ${e.to} ${e.protocol} ${e.ports}`) };
-          const pull = await infraRepo.pullRequest(slug, message, `${body(fields, user)}\nOnce merged, the host applies network.toml within 5 minutes (configuration.py reconcile): networks, security groups, router, group, VDC and console user${out.common !== undefined ? `, also for ${b.zone}/common (the services shared by the zone, created with its first segregation)` : ''}.\n`,
+          const where = view.catalog?.find(c => c.name === b.zone);
+          const networks = segregationNetworks(b.zone, out.program, out.n, out.kind, { block: where?.block, vlanBase: where?.vlanBase }).map(x => x.name);
+          const fields = { zone: b.zone, program: out.program, kind: out.kind, ...(out.test ? { test: true } : {}), n: out.n, enablesZone: out.enabled, ...(out.common !== undefined ? { common: { name: 'common', n: out.common } } : {}), networks, exceptions: out.exceptions.map(e => `${e.from} -> ${e.to} ${e.protocol} ${e.ports}`) };
+          const pull = await infraRepo.pullRequest(slug, message, `${body(fields, user)}\n${segregationPullText(b.zone, out, { block: where?.block, vlanBase: where?.vlanBase })}`,
             [{ path: `${infraDir}/network.toml`, text: out.text }]);
           return { message, pull };
         });
