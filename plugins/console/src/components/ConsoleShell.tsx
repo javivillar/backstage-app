@@ -76,8 +76,9 @@ function navChoices(): Record<string, boolean> {
 
 /**
  * A group of the menu. In a long menu (foldable) a group folds: it starts open when it is the first one or holds the
- * page shown, closed otherwise; what the person opens or closes is remembered. A closed group still shows the entry
- * of the page shown, so the place is never lost.
+ * page shown, closed otherwise; what the person opens or closes is remembered. A closed group shows none of its
+ * entries, not even the one of the page shown (Catalogue stayed out of a closed Portal): its title is marked instead,
+ * so the place is not lost.
  */
 /** a menu with more groups than this folds them (the portal; the zone and the cluster menus are short) */
 const FOLD_FROM = 4;
@@ -111,7 +112,10 @@ const NavGroup = ({ title, items, current, foldable, first }: { title: string; i
               '&:hover': { color: t.ink }, '&:focus-visible': { outline: `2px solid ${t.data}`, outlineOffset: 2 },
             }}
           >
-            {title}
+            <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, ...(holds && !open ? { color: t.ink, fontWeight: 600 } : {}) }}>
+              {holds && !open && <Box component="span" aria-hidden sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: t.data }} />}
+              {title}
+            </Box>
             <ExpandMore aria-hidden sx={{ fontSize: 16, transition: 'transform .15s', transform: open ? 'none' : 'rotate(-90deg)', '@media (prefers-reduced-motion: reduce)': { transition: 'none' } }} />
           </Box>
         </Typography>
@@ -120,7 +124,7 @@ const NavGroup = ({ title, items, current, foldable, first }: { title: string; i
           {title}
         </Typography>
       )}
-      {items.filter(i => open || isCurrent(i, current)).map(i => {
+      {items.filter(() => open).map(i => {
         const on = isCurrent(i, current);
         const Icon = (i.icon && APP_ICONS[i.icon]) || (i.external ? LaunchIcon : NAV_ICONS[i.to] ?? NAV_ICONS[i.to.replace('/console/manage/', '/console/')]);
         const link = (
