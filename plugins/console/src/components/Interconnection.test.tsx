@@ -272,3 +272,121 @@ describe('Interconnection in the Platform console', () => {
     expect(arch.querySelectorAll('[data-node]')).toHaveLength(2);
   });
 });
+
+describe('The five networks of a programme in the Platform console', () => {
+  beforeEach(() => {
+    zoneAnswer = interView;
+    policyAnswer = interPolicy;
+    posts.length = 0;
+  });
+
+  const natoNet = (suffix: string, role: string, octet: number) => ({ name: `nato-sirtap-${suffix}`, role, cidr: `10.102.${octet}.0/24`, vlan: 2000 + octet, exists: true, leases: 1, drift: [] });
+  const twoNets = [natoNet('pub', 'public', 1), natoNet('priv', 'private', 101)];
+  const fiveNets = [natoNet('pub', 'public', 1), natoNet('common', 'common', 51), natoNet('priv', 'private', 101), natoNet('admin', 'admin', 151), natoNet('backup', 'backup', 201)];
+  const master = (networks: string[]) => ({ id: '21', name: 'master-0', state: 'ACTIVE', role: 'master', ips: ['10.102.101.17'], nics: networks.map(network => ({ network, ip: '10.102.101.17' })) });
+  /** The fixture with the networks and the node of nato/sirtap as the host would publish them, and the VLAN base of nato. */
+  const withSirtap = (networks: typeof twoNets, nics: string[]): InfraView => ({
+    ...interView,
+    catalog: interView.catalog!.map(c => (c.name === 'nato' ? { ...c, vlanBase: 2000 } : c)),
+    zones: interView.zones.map(z => ({ ...z, programs: z.programs.map(p => (p.name === 'sirtap' ? { ...p, networks, vms: [master(nics)] } : p)) })),
+  });
+  const states = (box: Element) => Array.from(box.querySelectorAll('[data-net]')).map(n => [n.getAttribute('data-net'), n.getAttribute('data-state')]);
+
+  it('Marketplace › Segregations: lists the five networks a programme gets, and the two of the common created with it', async () => {
+    zoneAnswer = { ...interView, catalog: interView.catalog!.filter(c => c.name === 'diflim').map(c => ({ ...c, vlanBase: 3300 })) };
+    await wrap(<MarketplacePage />);
+    fireEvent.change(await screen.findByLabelText(/Programme/), { target: { value: 'efa' } });
+    const preview = screen.getByTestId('networks-preview');
+    expect(within(preview).getByText(/diflim\/efa is programme 2 of its zone and gets five networks/)).toBeInTheDocument();
+    expect(within(preview).getAllByRole('row')).toHaveLength(8); // the head, five of the programme, two of diflim/common
+    for (const [name, cidr, vlan] of [['diflim-efa-pub', '10.104.2.0/24', '3302'], ['diflim-efa-common', '10.104.52.0/24', '3352'], ['diflim-efa-priv', '10.104.102.0/24', '3402'], ['diflim-efa-admin', '10.104.152.0/24', '3452'], ['diflim-efa-backup', '10.104.202.0/24', '3502'], ['diflim-common-pub', '10.104.1.0/24', '3301'], ['diflim-common-priv', '10.104.101.0/24', '3401']]) {
+      const row = within(preview).getByText(name).closest('tr') as HTMLElement;
+      expect(row).toHaveTextContent(cidr);
+      expect(row).toHaveTextContent(vlan);
+    }
+    expect(within(preview).getByText('diflim-efa-backup').closest('tr')).toHaveTextContent('no (isolated)');
+    expect(within(preview).getByText('diflim-efa-priv').closest('tr')).toHaveTextContent('no (behind the cluster VNF)');
+    expect(within(preview).getByText('diflim-efa-admin').closest('tr')).toHaveTextContent('Administrative DMZ');
+    expect(within(preview).getByText(/will have three interfaces: eth0 private/)).toBeInTheDocument();
+    expect(within(preview).getByText(/A zone holds at most 50 programmes/)).toBeInTheDocument();
+  });
+
+  it('Marketplace › Segregations: a landing zone gets two networks', async () => {
+    zoneAnswer = { ...interView, catalog: interView.catalog!.filter(c => c.name === 'diflim') };
+    await wrap(<MarketplacePage />);
+    // programme is chosen: the buttons left are the landing zone and the integration zone
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Create this segregation' }))[0]);
+    const preview = screen.getByTestId('networks-preview');
+    expect(within(preview).getByText(/diflim\/landing gets two networks, public and private/)).toBeInTheDocument();
+    expect(within(preview).getAllByRole('row')).toHaveLength(5); // the head, two of the landing zone, two of diflim/common
+    expect(within(preview).getByText('diflim-landing-priv').closest('tr')).toHaveTextContent('10.104.102.0/24');
+    expect(within(preview).queryByText('diflim-landing-admin')).toBeNull();
+    expect(within(preview).queryByText(/three interfaces/)).toBeNull();
+  });
+
+  it('Marketplace › Segregations: refuses programme 51 of a zone', async () => {
+    zoneAnswer = { ...interView, catalog: interView.catalog!.map(c => (c.name === 'nato' ? { ...c, programs: [...c.programs, { name: 'last', n: 50, kind: 'programme', declared: true, ok: true }] } : c)) };
+    await wrap(<MarketplacePage />);
+    fireEvent.change(await screen.findByLabelText(/Programme/), { target: { value: 'efa' } });
+    expect(screen.getByText('Zone nato has no programme numbers left: a zone holds at most 50')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open the pull request' })).toBeDisabled();
+  });
+
+  it('Zones and segregations: how many networks a programme has and how many wait for the host', async () => {
+    zoneAnswer = withSirtap(twoNets, ['nato-sirtap-priv']);
+    await wrap(<PlatformPage />);
+    expect(await screen.findByTestId('nets-nato/sirtap')).toHaveTextContent('2 of 5 networks · 3 at the next apply of the host');
+    expect(screen.getByTestId('nets-nato/a400m')).toHaveTextContent('5 networks: public · common · private · admin · backup');
+    expect(screen.getByTestId('nets-nato/common')).toHaveTextContent('2 networks: public · private');
+  });
+
+  it('Architecture: a programme the host knows with two networks shows the other three as pending, and its nodes with one interface', async () => {
+    zoneAnswer = withSirtap(twoNets, ['nato-sirtap-priv']);
+    await wrap(<PlatformOverviewPage />, '/?tab=architecture');
+    const arch = await screen.findByRole('group', { name: 'Architecture of the platform' });
+    const sirtap = arch.querySelector('[data-seg="nato/sirtap"]') as HTMLElement;
+    // the order of the design picture: public, private, backup, admin, common
+    expect(states(sirtap)).toEqual([['public', 'created'], ['private', 'created'], ['backup', 'pending'], ['admin', 'pending'], ['common', 'pending']]);
+    expect(sirtap.querySelector('[data-net="backup"]')).toHaveTextContent('10.102.201.0/24');
+    expect(sirtap.querySelector('[data-net="common"]')).toHaveAttribute('title', 'nato-sirtap-common · VLAN 2051 · At the next apply of the host');
+    expect(within(sirtap).getByText('3 at the next apply of the host')).toBeInTheDocument();
+    // only the lines of networks that exist can move
+    expect(sirtap.querySelector('[data-net="public"] [data-flow="moving"]')).not.toBeNull();
+    expect(sirtap.querySelector('[data-net="admin"] [data-flow]')).toBeNull();
+    expect(sirtap.querySelector('[data-ifaces]')).toHaveAttribute('data-ifaces', 'one');
+    expect(sirtap.querySelector('[data-iface="eth0"]')).not.toHaveAttribute('data-dashed');
+    expect(sirtap.querySelector('[data-iface="eth1"]')).toHaveAttribute('data-dashed', 'true');
+    expect(sirtap.querySelector('[data-iface="eth2"]')).toHaveTextContent('eth2admin');
+    expect(within(sirtap).getByText('one today · three when the cluster is recreated')).toBeInTheDocument();
+    // the servers that will go on the new networks do not exist: planned
+    const planned = sirtap.querySelector('[data-planned]') as HTMLElement;
+    for (const title of ['Backup server', 'Harbor · Keycloak', 'Jump server']) expect(within(planned).getByText(title).closest('[data-dashed]')).not.toBeNull();
+    expect(within(planned).getByText('planned · on backup + common')).toBeInTheDocument();
+    expect(within(planned).getByText('planned · on admin')).toBeInTheDocument();
+    // a programme without cluster has its networks and no interfaces; a landing zone and common have neither
+    const a400m = arch.querySelector('[data-seg="nato/a400m"]') as HTMLElement;
+    expect(states(a400m).map(x => x[1])).toEqual(['pending', 'pending', 'pending', 'pending', 'pending']);
+    expect(a400m.querySelector('[data-ifaces]')).toBeNull();
+    expect(a400m.querySelector('[data-planned]')).not.toBeNull();
+    expect(arch.querySelector('[data-seg="nato/landing"] [data-nets]')).toBeNull();
+    expect(arch.querySelector('[data-seg="nato/common"] [data-planned]')).toBeNull();
+    expect(arch.querySelector('[data-legend="networks"]')).toHaveTextContent('networks of a programme:publicprivatebackupadmincommon');
+  });
+
+  it('Architecture: the five networks and the three interfaces once the host publishes them', async () => {
+    zoneAnswer = withSirtap(fiveNets, ['nato-sirtap-priv', 'nato-sirtap-backup', 'nato-sirtap-admin']);
+    await wrap(<PlatformOverviewPage />, '/?tab=architecture');
+    const arch = await screen.findByRole('group', { name: 'Architecture of the platform' });
+    const sirtap = arch.querySelector('[data-seg="nato/sirtap"]') as HTMLElement;
+    expect(states(sirtap).map(x => x[1])).toEqual(['created', 'created', 'created', 'created', 'created']);
+    expect(within(sirtap).queryByText(/at the next apply of the host/)).toBeNull();
+    // the backup network is isolated: a still line
+    expect(sirtap.querySelector('[data-net="backup"] [data-flow]')).toBeNull();
+    expect(sirtap.querySelector('[data-net="common"] [data-flow="moving"]')).not.toBeNull();
+    expect(sirtap.querySelector('[data-ifaces]')).toHaveAttribute('data-ifaces', 'three');
+    expect(sirtap.querySelectorAll('[data-iface][data-dashed]')).toHaveLength(0);
+    expect(within(sirtap).getByText('three interfaces per node')).toBeInTheDocument();
+    // still planned: nothing says the servers exist
+    expect(within(sirtap).getByText('Jump server').closest('[data-dashed]')).not.toBeNull();
+  });
+});

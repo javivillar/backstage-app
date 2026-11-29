@@ -1,6 +1,7 @@
 import { Link } from '@backstage/core-components';
 import type { SvgIconComponent } from '@mui/icons-material';
 import AccountTreeIcon from '@mui/icons-material/AccountTree';
+import BackupIcon from '@mui/icons-material/Backup';
 import CloudIcon from '@mui/icons-material/Cloud';
 import CodeIcon from '@mui/icons-material/Code';
 import ComputerIcon from '@mui/icons-material/Computer';
@@ -15,12 +16,14 @@ import RouterIcon from '@mui/icons-material/Router';
 import ShieldIcon from '@mui/icons-material/Shield';
 import StorageIcon from '@mui/icons-material/Storage';
 import SyncIcon from '@mui/icons-material/Sync';
+import TerminalIcon from '@mui/icons-material/Terminal';
 import VpnLockIcon from '@mui/icons-material/VpnLock';
 import Box from '@mui/material/Box';
 import { alpha, useTheme } from '@mui/material/styles';
 import type { ReactNode } from 'react';
 import { useI18n } from '../i18n';
 import { componentTitle, type InterZone, type Seg, type SiteRole, type SlotState } from '../interconnection';
+import { type Addressing, NET_PICTURE_ORDER, type NetRole, NODE_IFACES, nodeInterfaces, type ProgrammeNet, programmeNetworks } from '../programmeNetworks';
 import { MONO, type RqTokens, useRq } from '../theme/consoleTheme';
 import type { CatalogZone, InfraView, Zone } from '../zone';
 import { choose } from './ui';
@@ -31,13 +34,23 @@ import { choose } from './ui';
  * landing or integration zone, common), and the other site of the interconnection as a placeholder: it is another
  * OpenNebula this console does not read. Every colour comes from the theme of the console (day and night); dashed is
  * planned or missing; the lines that move are the routes of a router that exists (still with prefers-reduced-motion).
+ *
+ * A programme shows its five networks (public, private, backup, admin, common), each in its colour: the ones with a leg
+ * on the zone router move with it, the private one with the cluster VNF, the backup one is isolated and never moves,
+ * and one the host has not created yet is dashed. Under its cluster, the three interfaces of every node, and the
+ * servers that will go on the new networks (backup server, Harbor and Keycloak, jump server), dashed: planned.
  */
 
 /** One hue per zone, in the order of the catalog; lighter on the night theme. */
 const ZONE_HUES = { light: ['#1f6fd0', '#1d8a4a', '#6b55a8', '#b7791f', '#0e7c86', '#b0447a'], dark: ['#6aa6f0', '#4cc488', '#a996e6', '#f0b35a', '#5ccfd9', '#f08cc0'] };
 const REMOTE_HUE = { light: '#c8751a', dark: '#f0b35a' };
+/** One hue per network of a programme, the ones of the design picture; lighter on the night theme. */
+const NET_HUES: Record<'light' | 'dark', Record<NetRole, string>> = {
+  light: { public: '#0c4595', private: '#0f763c', backup: '#8a5a00', admin: '#a3264b', common: '#5b3fa8' },
+  dark: { public: '#6ea8ff', private: '#5fd08a', backup: '#e0b04a', admin: '#ff8fae', common: '#b79cff' },
+};
 
-export type ArchColours = { dark: boolean; rq: RqTokens; hue: (i: number) => string; remote: string; wash: (c: string) => string; line: (c: string) => string };
+export type ArchColours = { dark: boolean; rq: RqTokens; hue: (i: number) => string; net: (role: NetRole) => string; remote: string; wash: (c: string) => string; line: (c: string) => string };
 
 /** The colours of the architecture diagrams, from the mode of the console theme. */
 export function useArchColours(): ArchColours {
@@ -48,6 +61,7 @@ export function useArchColours(): ArchColours {
     dark,
     rq,
     hue: i => hues[i % hues.length],
+    net: role => (dark ? NET_HUES.dark : NET_HUES.light)[role],
     remote: dark ? REMOTE_HUE.dark : REMOTE_HUE.light,
     wash: c => alpha(c, dark ? 0.12 : 0.07),
     line: c => alpha(c, dark ? 0.55 : 0.45),
@@ -115,10 +129,134 @@ const Cap = ({ children, colour }: { children: ReactNode; colour: string }) => (
   </Box>
 );
 
+/** A small round mark in the colour of a network. */
+const NetDot = ({ net: role }: { net: NetRole }) => {
+  const c = useArchColours();
+  return <Box component="span" aria-hidden data-net-dot={role} sx={{ display: 'inline-block', width: 7, height: 7, borderRadius: '50%', bgcolor: c.net(role), flex: 'none' }} />;
+};
+
+/** The line of a network: moving when its router or VNF runs, solid when isolated, dashed while the host has not created it. */
+const Rail = ({ net, moving }: { net: ProgrammeNet; moving: boolean }) => {
+  const c = useArchColours();
+  if (net.state !== 'created') return <Box aria-hidden sx={{ height: 0, borderTop: `2px dashed ${c.rq.control}` }} />;
+  if (net.role === 'backup') return <Box aria-hidden sx={{ height: 2, bgcolor: c.net(net.role) }} />;
+  return <FlowLine colour={c.net(net.role)} moving={moving} />;
+};
+
+/** The networks of a programme as a small bus: one line per network, in the order of the design picture. */
+const NetRails = ({ nets, routerUp, vnfUp }: { nets: ProgrammeNet[]; routerUp: boolean; vnfUp: boolean }) => {
+  const c = useArchColours();
+  const { t } = useI18n();
+  const pending = nets.filter(x => x.state === 'pending').length;
+  return (
+    <Box data-nets sx={{ display: 'grid', gap: 0.5, minWidth: 0 }}>
+      <Cap colour={c.rq.muted}>{t('net.arch.networks')}</Cap>
+      {NET_PICTURE_ORDER.flatMap(role => nets.filter(x => x.role === role)).map(x => {
+        const made = x.state === 'created';
+        const moving = made && (x.onRouter ? routerUp : x.role === 'private' && vnfUp);
+        return (
+          <Box
+            key={x.role}
+            data-net={x.role}
+            data-state={x.state}
+            title={`${x.name}${x.vlan !== undefined && x.vlan !== '' ? ` · VLAN ${x.vlan}` : ''} · ${t(`net.state.${x.state}`)}`}
+            sx={{ display: 'grid', gridTemplateColumns: '20px minmax(0, 1fr)', columnGap: 0.75, alignItems: 'center' }}
+          >
+            <Box sx={{ display: 'grid', alignContent: 'center', height: 12 }}>
+              <Rail net={x} moving={moving} />
+            </Box>
+            <Box sx={{ display: 'flex', columnGap: 0.75, alignItems: 'baseline', flexWrap: 'wrap', minWidth: 0 }}>
+              <Box component="span" sx={{ fontSize: 11, fontWeight: 600, color: made ? c.net(x.role) : c.rq.muted }}>
+                {t(`net.role.${x.role}`)}
+              </Box>
+              {x.cidr && (
+                <Box component="span" sx={{ fontFamily: MONO, fontSize: 10.5, color: c.rq.muted, overflowWrap: 'anywhere' }}>
+                  {x.cidr}
+                </Box>
+              )}
+            </Box>
+          </Box>
+        );
+      })}
+      {pending > 0 && (
+        <Box component="span" sx={{ fontSize: 10.5, lineHeight: '14px', color: c.rq.muted }}>
+          {t('net.arch.pending', { n: pending })}
+        </Box>
+      )}
+    </Box>
+  );
+};
+
+/** The interfaces of every node of a cluster: solid the ones its nodes have, dashed the ones they get when recreated. */
+const NodeIfaces = ({ seg }: { seg: Seg }) => {
+  const c = useArchColours();
+  const { t } = useI18n();
+  const ifaces = nodeInterfaces(seg.live?.vms ?? [], seg.live?.networks ?? []);
+  // eth0 is the interface a node always had; the other two only count when the host publishes them
+  const has = (role: 'private' | 'backup' | 'admin') => (ifaces.known ? ifaces.has[role] : role === 'private');
+  const state = choose<'three' | 'one' | 'design'>([[!ifaces.known, 'design'], [ifaces.three, 'three']], 'one');
+  return (
+    <Box data-ifaces={state} sx={{ display: 'grid', gap: 0.5, minWidth: 0 }}>
+      <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
+        {NODE_IFACES.map(i => (
+          <Box
+            key={i.eth}
+            component="span"
+            data-iface={i.eth}
+            data-dashed={has(i.role) ? undefined : 'true'}
+            sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center', border: `1px ${has(i.role) ? 'solid' : 'dashed'} ${has(i.role) ? c.line(c.net(i.role)) : c.rq.control}`, borderRadius: '6px', px: 0.75, py: 0.25, fontSize: 10.5, lineHeight: '15px', color: has(i.role) ? c.rq.ink : c.rq.muted }}
+          >
+            <NetDot net={i.role} />
+            <Box component="span" sx={{ fontFamily: MONO }}>{i.eth}</Box>
+            {t(`net.iface.${i.role}`)}
+          </Box>
+        ))}
+      </Box>
+      <Box component="span" sx={{ fontSize: 10.5, lineHeight: '14px', color: c.rq.muted }}>
+        {t(`net.arch.ifaces.${state}`)}
+      </Box>
+    </Box>
+  );
+};
+
+/** The servers that will go on the new networks of a programme: they do not exist yet, so they are drawn as planned. */
+const PLANNED: Array<{ key: string; icon: SvgIconComponent; nets: NetRole[] }> = [
+  { key: 'backupServer', icon: BackupIcon, nets: ['backup', 'common'] },
+  { key: 'forge', icon: Inventory2Icon, nets: ['common'] },
+  { key: 'jump', icon: TerminalIcon, nets: ['admin'] },
+];
+
+const PlannedServers = ({ colour }: { colour: string }) => {
+  const c = useArchColours();
+  const { t } = useI18n();
+  return (
+    <Box data-planned sx={{ display: 'grid', gap: 0.75, minWidth: 0 }}>
+      <Cap colour={c.rq.muted}>{t('net.arch.planned')}</Cap>
+      {PLANNED.map(p => (
+        <Tile
+          key={p.key}
+          icon={p.icon}
+          title={t(`net.arch.${p.key}`)}
+          sub={
+            <Box component="span" sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center', flexWrap: 'wrap' }}>
+              {p.nets.map(role => (
+                <NetDot key={role} net={role} />
+              ))}
+              {t('net.arch.on', { nets: p.nets.map(role => t(`net.role.${role}`)).join(' + ') })}
+            </Box>
+          }
+          colour={colour}
+          dashed
+        />
+      ))}
+    </Box>
+  );
+};
+
 const COMPONENT_ICON: Record<string, SvgIconComponent> = { apisix: ShieldIcon, sftpgo: FolderIcon, kafka: HubIcon, forge: CodeIcon };
 
 /** A segregation inside its zone lane: the cluster of a programme, the pieces of a landing or integration zone, common. */
-const SegBox = ({ seg, colour, inter }: { seg: Seg; colour: string; inter?: InterZone }) => {
+const SegBox = ({ seg, colour, inter, at, routerUp }: { seg: Seg; colour: string; inter?: InterZone; at: Addressing; routerUp: boolean }) => {
   const c = useArchColours();
   const { t } = useI18n();
   const cluster = seg.live?.cluster;
@@ -159,22 +297,27 @@ const SegBox = ({ seg, colour, inter }: { seg: Seg; colour: string; inter?: Inte
       </Box>
     );
   }
+  // nothing to derive the networks of a programme that is in OpenNebula and not in network.toml
+  const nets = seg.declared || seg.live?.networks.length ? programmeNetworks(seg.zone, seg.name, 'programme', seg.live?.networks ?? [], { n: seg.n, ...at }) : [];
   return (
     <Box data-seg={seg.id} data-kind="programme" sx={box}>
       {head}
+      {nets.length > 0 && <NetRails nets={nets} routerUp={routerUp} vnfUp={!!cluster && /RUNNING/.test(cluster.state)} />}
       {cluster ? (
         <>
-          <Tile icon={LanIcon} title="VNF · VIP" sub={`${cluster.vip ?? '—'} · ${cluster.name}`} dot={vmDot(cluster.state)} colour={colour} strong />
+          <Tile icon={LanIcon} title={<>VNF · VIP <NetDot net="public" /><NetDot net="private" /></>} sub={`${cluster.vip ?? '—'} · ${cluster.name}`} dot={vmDot(cluster.state)} colour={colour} strong />
           <FlowLine colour={colour} vertical length={10} moving={/RUNNING/.test(cluster.state)} />
           <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
             <Tile icon={AccountTreeIcon} title={t('ic.arch.masters', { n: count('master') })} colour={colour} />
             <Tile icon={MemoryIcon} title={t('ic.arch.workers', { n: count('worker') })} colour={colour} />
           </Box>
           <Tile icon={StorageIcon} title={count('storage') ? t('ic.arch.storage', { n: count('storage') }) : t('ic.arch.noStorage')} colour={colour} dashed={!count('storage')} />
+          <NodeIfaces seg={seg} />
         </>
       ) : (
         <Tile title={t('ic.zones.noCluster')} sub={<Link to="/console/infrastructure/marketplace?tab=clusters">{t('ic.arch.add')}</Link>} colour={colour} dashed />
       )}
+      <PlannedServers colour={colour} />
     </Box>
   );
 };
@@ -223,7 +366,7 @@ const ZoneLane = ({ z, live, segs, inter, colour }: { z: CatalogZone; live?: Zon
             {sorted.map(s => (
               <Box key={s.id} sx={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
                 <FlowLine colour={colour} vertical length={14} moving={routerUp} />
-                <SegBox seg={s} colour={colour} inter={inter.find(i => i.seg.id === s.id)} />
+                <SegBox seg={s} colour={colour} inter={inter.find(i => i.seg.id === s.id)} at={{ block: z.block ?? live?.block, vlanBase: z.vlanBase }} routerUp={routerUp} />
               </Box>
             ))}
           </Box>
@@ -256,6 +399,15 @@ export const PlatformArchitecture = ({ view, segs, inter, role }: { view: InfraV
         ))}
         <Box component="span" sx={{ display: 'inline-flex', gap: 0.75, alignItems: 'center' }}>
           <FlowLine colour={c.rq.ink} length={28} /> {t('ic.arch.legend.route')}
+        </Box>
+        <Box component="span" data-legend="networks" sx={{ display: 'inline-flex', gap: 0.75, alignItems: 'center', flexWrap: 'wrap' }}>
+          {t('net.arch.legend')}:
+          {NET_PICTURE_ORDER.map(net => (
+            <Box component="span" key={net} sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center' }}>
+              <NetDot net={net} />
+              {t(`net.role.${net}`)}
+            </Box>
+          ))}
         </Box>
         <Box component="span" sx={{ display: 'inline-flex', gap: 0.75, alignItems: 'center' }}>
           <Box component="span" aria-hidden sx={{ width: 22, height: 12, border: `1px dashed ${c.rq.control}`, borderRadius: '4px' }} /> {t('ic.arch.legend.dashed')}

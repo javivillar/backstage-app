@@ -3,6 +3,10 @@
  * the ConfigMap refresquito-topology of the Backstage namespace (opennebula configuration/topology.py, timer
  * one-topology-publish). Summarised here: the host, each zone with its router and transit, each programme with its
  * networks, security groups (and where they differ from network.toml), VMs and OneKE cluster.
+ *
+ * The networks of a programme are the list the host publishes (programs[].networks: name, role, cidr, vlan, exists):
+ * two (public, private) from a host before the five networks of a programme, five (public, common, private, admin,
+ * backup) after. Nothing is added here: the console derives the ones not published yet from the zone block and vlan_base.
  */
 
 type Raw = Record<string, any>;
@@ -63,7 +67,7 @@ export type DriftItem = { zone: string; program?: string; kind: 'network' | 'sec
 /** What vms-apply did with each VM requested from the console (configuration/vms.py of opennebula). */
 export type ConsoleVmStatus = { zone: string; program: string; name: string; size?: string; image?: string; component?: string; traffic?: string; wanted?: string; state: string; detail?: string; id?: string; requested_by?: string };
 /** Every zone of the catalog (reserved ones too) with its programmes: where a new segregation can go. */
-export type CatalogZone = { name: string; label?: string; status: string; enabled: boolean; block?: string; maxProgramN?: number; programs: Array<{ name: string; n?: number; kind?: string; declared: boolean; ok: boolean | null; cluster?: string; test?: boolean }> };
+export type CatalogZone = { name: string; label?: string; status: string; enabled: boolean; block?: string; /** base of the VLANs of the zone: the VLAN of a network is this + its third octet */ vlanBase?: number; maxProgramN?: number; programs: Array<{ name: string; n?: number; kind?: string; declared: boolean; ok: boolean | null; cluster?: string; test?: boolean }> };
 /** A programme of the catalogue (programmes.toml of the host): what a classification zone can hold. Reference data: nothing is created from it. */
 export type Programme = { zone: string; name: string; title: string; description: string; industry: string; customer: string; customerDetail?: string; nations: string[]; managingBody?: string; primeContractor?: string; spain: boolean; confidence: 'high' | 'verify' };
 export type ProgrammeCatalogue = { industries: string[]; programmes: Programme[] };
@@ -237,6 +241,7 @@ export function summariseZone(raw: Raw): ZoneView {
     status: str(z.status),
     enabled: !!z.enabled,
     block: z.block || undefined,
+    vlanBase: typeof z.vlan_base === 'number' ? z.vlan_base : undefined,
     maxProgramN: typeof z.max_program_n === 'number' ? z.max_program_n : undefined,
     programs: (z.programs ?? []).map((p: Raw) => ({ name: str(p.name), n: typeof p.n === 'number' ? p.n : undefined, kind: p.kind ? str(p.kind) : undefined, declared: p.declared !== false, ok: typeof p.ok === 'boolean' ? p.ok : null, cluster: p.cluster?.name || undefined, ...(p.test === true ? { test: true } : {}) })),
   }));

@@ -192,6 +192,40 @@ as the chart). The other site of the interconnection is another OpenNebula: noth
 placeholder and "no edge site connected yet" rather than data. The two diagrams take every colour from the console
 theme (`useArchColours`: day and night).
 
+## 1.6: five networks per programme, three interfaces per cluster VM
+
+Design 2026-11-29 (guide: `docs/programme-networks.md`). A segregation of kind **programme** has five networks; `common`,
+`landing` and `integration` keep two. The third octet of a network is its offset + n, its VLAN the `vlan_base` of the zone
++ that octet, so a zone holds at most **50** programmes (`MAX_PROGRAMMES`; `max_program_n` of the host still counts when
+it is lower).
+
+| Network | Name | Third octet | Leg on the zone router | What it is for |
+|---|---|---|---|---|
+| public | `<zone>-<programme>-pub` | n | yes | what the programme publishes: the VIP of its cluster |
+| common | `<zone>-<programme>-common` | 50 + n | yes | the servers of the programme itself: backup server, Harbor and Keycloak (later) |
+| private | `<zone>-<programme>-priv` | 100 + n | no (behind the cluster VNF) | the application network of the cluster nodes |
+| admin | `<zone>-<programme>-admin` | 150 + n | yes | administrative DMZ: a jump server (later) and the admin interface of every VM |
+| backup | `<zone>-<programme>-backup` | 200 + n | no (isolated) | backup traffic between the VMs and the backup server |
+
+The model is `src/programmeNetworks.ts` (frontend) and `clusterInfra.ts` (`segregationNetworks`, `programmeLimit`,
+`segregationPullText`: the pull request of a new segregation lists its networks). The console reads the networks of a
+programme from `GET /zone`: `zones[].programs[].networks[]` of `topology.json`, each `{ name, role, cidr, vlan, exists,
+leases, drift }`, with `role` one of `public`, `common`, `private`, `admin`, `backup` (`pub` and `priv` are read too, and
+the suffix of the name when there is no role). A host from before this design publishes two: the other three are derived
+from the formula (n of the catalog, `block` and `vlan_base` of the zone, or read back from the published public network)
+and shown as **created at the next apply of the host**, never as existing. What the host publishes always wins. The
+interfaces of the nodes come from `vms[].nics[].network` of the VMs with role master, worker or storage: three (private,
+backup, admin) only when every node has them.
+
+| Page | What it shows |
+|---|---|
+| Marketplace › 1 Segregations | the networks the pull request creates (name, subnet, VLAN, router leg, purpose), the two of `<zone>/common` with the first segregation of a zone; refuses programme 51 |
+| Marketplace › 2 Kubernetes clusters | the three interfaces of every VM of the new cluster, and when the backup and admin networks are not created yet |
+| Zones and segregations | per segregation, how many networks it has and how many wait for the host |
+| A programme | its five networks with their purpose and state; the interfaces its nodes have today |
+| Zone › Networks, Zone › Security groups | the networks by programme with their purpose, the pending ones too; what the network of a group is for |
+| Overview › Architecture | per programme its five networks in their colours, the three interfaces of the nodes and the planned servers (backup server, Harbor · Keycloak, jump server), dashed |
+
 ## Configuration
 
 ```yaml

@@ -15,7 +15,9 @@ import { OpsActions } from './OpsActions';
 import { vmRuns } from './ZonePages';
 import { useRq } from '../theme/consoleTheme';
 import { useI18n } from '../i18n';
-import { componentTitle } from '../interconnection';
+import { componentTitle, kindOf } from '../interconnection';
+import { networkCounts, nodeInterfaces, otherNetworks, programmeNetworks, purposeKey } from '../programmeNetworks';
+import { NetStateBadge, NodeIfacesNote } from './NetworkParts';
 import { Id, Kpis, TitleRow, choose } from './ui';
 import { ActionsMenu } from './ui-infra';
 
@@ -74,9 +76,17 @@ export const ProgrammePage = () => {
   const own = (infra.data?.admins ?? []).includes(id);
   const vms = (prog?.vms ?? []).filter(v => v.role !== 'zone router');
   const removable = !!infra.data?.allowed && !own && !prog?.cluster && vms.length === 0;
+  const { t } = useI18n();
+  // the networks of the design: the ones the host published and, for a programme with two, the three it creates at its next apply
+  const kind = kindOf(program, declared?.kind ?? prog?.kind);
+  const catalogZone = view?.catalog?.find(c => c.name === zoneName);
+  const nets = prog && declared?.declared !== false ? programmeNetworks(zoneName, program, kind, prog.networks, { n: declared?.n, block: catalogZone?.block ?? zone?.block, vlanBase: catalogZone?.vlanBase }) : [];
+  const others = prog ? otherNetworks(kind, prog.networks) : [];
+  const listed = prog && nets.length === 0 ? prog.networks : others;
+  const waiting = networkCounts(nets).pending;
   const mine = (p: { body?: string }) => {
-    const t = pullTarget(p as never);
-    return t.zone === zoneName && t.program === program;
+    const asked = pullTarget(p as never);
+    return asked.zone === zoneName && asked.program === program;
   };
   return (
     <Frame title={`Programme ${id}`} back={{ to: '/console/infrastructure/platform', label: 'Platform' }} sub={prog ? `${prog.status}${declared?.n ? ` · n=${declared.n}` : ''}` : undefined}>
@@ -99,17 +109,29 @@ export const ProgrammePage = () => {
               { label: 'Kubernetes', value: prog.cluster ? '1 cluster' : 'none', note: prog.cluster ? `${prog.cluster.name} · ${prog.cluster.state}` : undefined },
             ]}
           />
-          <Card title="Networks" sub="Created by the host from network.toml: the public network (its cluster VIP, published services) and the private one (nodes and VMs).">
+          <Card title="Networks" sub={`${t(kind === 'programme' ? 'net.sub.programme' : 'net.sub.other')}${waiting ? ` ${t('net.sub.pending', { n: waiting })}` : ''}`}>
             <Table
-              head={['Network', 'Role', 'Subnet', 'VLAN', 'Leases', 'State']}
-              rows={prog.networks.map(n => [
-                <b>{n.name}</b>,
-                n.role ?? '',
-                n.cidr,
-                String(n.vlan ?? ''),
-                String(n.leases),
-                n.exists ? <Badge label={n.drift.length ? n.drift.join('; ') : 'Created'} {...TONES[n.drift.length ? 'warn' : 'ok']} /> : <Badge label="Not in OpenNebula" {...TONES.bad} />,
-              ])}
+              head={['Network', 'Role', t('net.col.purpose'), 'Subnet', 'VLAN', 'Leases', 'State']}
+              rows={[
+                ...nets.map(n => [
+                  <b>{n.name}</b>,
+                  t(`net.role.${n.role}`),
+                  t(purposeKey(kind, n.role)),
+                  n.cidr ?? '—',
+                  String(n.vlan ?? ''),
+                  n.live ? String(n.live.leases) : '—',
+                  <NetStateBadge net={n} />,
+                ]),
+                ...listed.map(n => [
+                  <b>{n.name}</b>,
+                  n.role ?? '',
+                  '',
+                  n.cidr,
+                  String(n.vlan ?? ''),
+                  String(n.leases),
+                  n.exists ? <Badge label={n.drift.length ? n.drift.join('; ') : 'Created'} {...TONES[n.drift.length ? 'warn' : 'ok']} /> : <Badge label="Not in OpenNebula" {...TONES.bad} />,
+                ]),
+              ]}
             />
           </Card>
           <Card title="Security groups">
@@ -151,6 +173,7 @@ export const ProgrammePage = () => {
                 No cluster. <Link to="/console/infrastructure/marketplace">Create one from the Marketplace</Link>.
               </Typography>
             )}
+            {prog.cluster && kind === 'programme' && <NodeIfacesNote ifaces={nodeInterfaces(prog.vms, prog.networks)} />}
           </Card>
           <Card title="Virtual machines">
             {vms.length === 0 ? (

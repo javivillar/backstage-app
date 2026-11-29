@@ -1,11 +1,11 @@
 import type { Entity } from '@backstage/catalog-model';
 import { configApiRef, discoveryApiRef, fetchApiRef } from '@backstage/core-plugin-api';
 import { MockConfigApi, renderInTestApp, TestApiProvider } from '@backstage/test-utils';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { ServiceDataProvider, serviceAttention } from './ServiceData';
 import { ServiceHeader, ServiceOverview, vitals } from './ServiceViews';
-import { ZoneOverviewPage, ZoneVmsPage } from './ZonePages';
+import { ZoneNetworksPage, ZoneOverviewPage, ZoneSecurityGroupsPage, ZoneVmsPage } from './ZonePages';
 
 const entity: Entity = {
   apiVersion: 'backstage.io/v1alpha1',
@@ -147,5 +147,30 @@ describe('zone pages', () => {
     await waitFor(() => expect(posts.find(p => p.url.endsWith('/zone/vms'))?.body).toEqual({ zone: 'nato', program: 'sirtap', name: 'builder', image: 'ubuntu-22.04-cis', size: 'small' }));
     expect(await screen.findByText(/Pull request #12 opened for builder/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Review the pull request' })).toHaveAttribute('href', 'https://github.com/x/pull/12');
+  });
+
+  it('lists the networks by programme: the published ones and the ones of the design the host has not created yet', async () => {
+    await wrap(<ZoneNetworksPage />);
+    // what the host published is counted; the rest of the five of sirtap wait for the host
+    expect(await screen.findByText('2 networks')).toBeInTheDocument();
+    expect(screen.getByText(/4 more of the design are created at the next apply of the host\./)).toBeInTheDocument();
+    const rows = screen.getAllByRole('row').slice(1).map(r => within(r).getAllByRole('cell').map(c => c.textContent));
+    expect(rows.map(r => [r[0], r[1], r[2], r[4], r[7]])).toEqual([
+      ['nato-transit', 'zone', 'transit', '10.102.0.0/24', 'OK'],
+      ['nato-sirtap-pub', 'sirtap', 'public', '10.102.1.0/24', 'OK'],
+      ['nato-sirtap-common', 'sirtap', 'common', '10.102.51.0/24', 'At the next apply of the host'],
+      ['nato-sirtap-priv', 'sirtap', 'private', '10.102.101.0/24', 'At the next apply of the host'],
+      ['nato-sirtap-admin', 'sirtap', 'admin', '10.102.151.0/24', 'At the next apply of the host'],
+      ['nato-sirtap-backup', 'sirtap', 'backup', '10.102.201.0/24', 'At the next apply of the host'],
+    ]);
+    expect(rows[5][3]).toBe('Backup traffic between the VMs and the backup server, nothing else');
+    // the published network has no VLAN in this topology: none is made up for the others
+    expect(rows.map(r => r[5])).toEqual(['—', '—', '—', '—', '—', '—']);
+  });
+
+  it('says what the network of each security group is for', async () => {
+    await wrap(<ZoneSecurityGroupsPage />);
+    expect(await screen.findByText('sg-pub')).toBeInTheDocument();
+    expect(screen.getByText(/What the programme publishes: the VIP of its cluster/)).toBeInTheDocument();
   });
 });

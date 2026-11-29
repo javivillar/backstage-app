@@ -5,6 +5,7 @@ import Typography from '@mui/material/Typography';
 import { type ReactNode, useState } from 'react';
 import { useClusterPost } from '../post';
 import { kindCounts, removalBlock, type Seg, type SegKind, segregations, siteRole, type Why } from '../interconnection';
+import { networkCounts, programmeNetworks } from '../programmeNetworks';
 import { type ClusterProfile, type InfraView, pullTarget, type ReconcileStatus, useInfra, useVmRequests, useZone } from '../zone';
 import { Badge } from './Badge';
 import { TONES, type Tone } from './Flow';
@@ -162,6 +163,14 @@ export const PlatformPage = () => {
           );
           return `n=${s.n ?? '?'} · ${what}`;
         };
+        // the networks of the design and how many of them wait for the next apply of the host
+        const networks = (s: Seg) => {
+          const z = catalog.find(c => c.name === s.zone);
+          const nets = programmeNetworks(s.zone, s.name, s.kind, s.live?.networks ?? [], { n: s.n, block: z?.block, vlanBase: z?.vlanBase });
+          const count = networkCounts(nets);
+          if (s.live?.networks.length && count.pending > 0) return t('net.card.pending', { have: count.all - count.pending, n: count.all, more: count.pending });
+          return t('net.card.all', { n: count.all, roles: nets.map(x => t(`net.role.${x.role}`)).join(' · ') });
+        };
         return (
           <>
             <Kpis
@@ -220,6 +229,11 @@ export const PlatformPage = () => {
                               <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
                                 {sub(s)}
                               </Typography>
+                              {s.declared && (
+                                <Typography data-testid={`nets-${s.id}`} variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+                                  {networks(s)}
+                                </Typography>
+                              )}
                               <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap' }}>
                                 <KindPill kind={s.kind} />
                                 <Pill tone={PILL_TONE[tone]}>{state}</Pill>

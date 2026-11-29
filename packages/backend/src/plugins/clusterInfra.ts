@@ -73,6 +73,47 @@ export type TomlException = { from: string; to: string; protocol: 'TCP' | 'UDP';
 const CLAMAV = { protocol: 'TCP' as const, ports: '3310' };
 const HTTPS = { protocol: 'TCP' as const, ports: '443' };
 
+/**
+ * The networks of a segregation (design 2026-11-29). A programme has five; common, a landing zone and an integration
+ * zone keep the public and the private one. The third octet of a network is its offset + n and its VLAN the base of
+ * the zone + that octet, so five ranges of 50 fit one zone block: 1-50, 51-100, 101-150, 151-200, 201-250.
+ */
+export const MAX_PROGRAMMES = 50;
+export type NetworkRole = 'pub' | 'common' | 'priv' | 'admin' | 'backup';
+export type NetworkSpec = { role: NetworkRole; offset: number; onRouter: boolean; purpose: string };
+/** In the order of the third octet. onRouter: the network has a leg on the zone router. */
+export const PROGRAMME_NETWORKS: readonly NetworkSpec[] = [
+  { role: 'pub', offset: 0, onRouter: true, purpose: 'what the programme publishes: the VIP of its cluster' },
+  { role: 'common', offset: 50, onRouter: true, purpose: 'the servers of the programme itself: backup server, Harbor and Keycloak (deployed later)' },
+  { role: 'priv', offset: 100, onRouter: false, purpose: 'the application network of the cluster nodes, behind the cluster VNF' },
+  { role: 'admin', offset: 150, onRouter: true, purpose: 'administrative DMZ: a jump server (later) and the admin interface of every VM' },
+  { role: 'backup', offset: 200, onRouter: false, purpose: 'isolated: backup traffic between the VMs and the backup server' },
+];
+/** The two networks of a segregation that is not a programme. */
+const OTHER_NETWORKS: readonly NetworkSpec[] = [
+  { role: 'pub', offset: 0, onRouter: true, purpose: 'what the segregation publishes' },
+  { role: 'priv', offset: 100, onRouter: false, purpose: 'its private network' },
+];
+/** Where the networks of a zone are: its block (10.102.0.0/16) and the base of its VLANs, as the host publishes them. */
+export type ZoneAddressing = { block?: string; vlanBase?: number };
+export type PlannedNetwork = { role: NetworkRole; name: string; cidr?: string; vlan?: number; onRouter: boolean; purpose: string };
+
+/** The networks the host creates for segregation n of a zone: name, and subnet and VLAN when the zone says where. */
+export function segregationNetworks(zone: string, name: string, n: number, kind: SegregationKind, at: ZoneAddressing = {}): PlannedNetwork[] {
+  const prefix = at.block?.match(/^(\d{1,3}\.\d{1,3})\.\d{1,3}\.\d{1,3}\/16$/)?.[1];
+  return (kind === 'programme' ? PROGRAMME_NETWORKS : OTHER_NETWORKS).map(spec => ({
+    role: spec.role,
+    name: `${zone}-${name}-${spec.role}`,
+    ...(prefix ? { cidr: `${prefix}.${spec.offset + n}.0/24` } : {}),
+    ...(typeof at.vlanBase === 'number' ? { vlan: at.vlanBase + spec.offset + n } : {}),
+    onRouter: spec.onRouter,
+    purpose: spec.purpose,
+  }));
+}
+
+/** How many segregation numbers a zone has: what the host says, never more than the 50 the five networks leave. */
+export const programmeLimit = (z: { maxProgramN?: number }): number => Math.min(z.maxProgramN ?? MAX_PROGRAMMES, MAX_PROGRAMMES);
+
 const programBlock = (zone: string, n: number, name: string, kind: SegregationKind, test = false) => `[[program]]\nzone = "${zone}"\nn = ${n}\nname = "${name}"\n${kind === 'programme' ? '' : `kind = "${kind}"\n`}${test ? 'test = true\n' : ''}`;
 const exceptionBlock = (e: TomlException) => `[[exception]]\nfrom = "${e.from}"\nto = "${e.to}"\nprotocol = "${e.protocol}"\nports = "${e.ports}"\nreason = "${e.reason}"\n`;
 
@@ -118,8 +159,8 @@ export type AddedSegregation = {
  * network.toml with a new segregation in a zone of the catalog, enabling the zone when it is reserved. kind: a
  * programme (default), or the landing zone (core site) or integration zone (edge site) of the zone, whose name is the
  * kind. The first segregation of a zone brings its common, and each one the exceptions of segregationExceptions.
- * n: the highest used in network.toml or OpenNebula + 1, never reused (configuration.add_program). Returns the new
- * text and what it added, or the reason it cannot be done.
+ * n: the highest used in network.toml or OpenNebula + 1, never reused (configuration.add_program), up to the 50 a zone
+ * holds. Returns the new text and what it added, or the reason it cannot be done.
  */
 export function addSegregation(text: string, view: ZoneView, zone: string, program: string, kind: string = 'programme', test = false): AddedSegregation | string {
   if (!(ASKED_KINDS as readonly string[]).includes(kind)) return `The kind is one of ${ASKED_KINDS.join(', ')}.`;
@@ -144,7 +185,7 @@ export function addSegregation(text: string, view: ZoneView, zone: string, progr
   const first = declared.length === 0 && z.programs.length === 0;
   const next = Math.max(0, ...used) + 1;
   const n = first ? next + 1 : next;
-  if (n > (z.maxProgramN ?? 99)) return `No free programme numbers left in zone ${zone}.`;
+  if (n > programmeLimit(z)) return `No free programme numbers left in zone ${zone}: a zone holds at most ${programmeLimit(z)}.`;
   let out = text;
   const enabled = !z.enabled;
   if (enabled) out = enableZone(out, zone);
@@ -165,6 +206,34 @@ export function addSegregation(text: string, view: ZoneView, zone: string, progr
     ...(exceptions.some(e => e.ports === HTTPS.ports) ? [`${exceptions.filter(e => e.ports === HTTPS.ports).length} exception(s) to the edge proxy`] : []),
   ];
   return { text: out, program: name, kind: k, n, enabled, ...(isTest ? { test: true } : {}), ...(first ? { common: next } : {}), exceptions, also };
+}
+
+const networkTable = (nets: PlannedNetwork[]): string =>
+  ['| Network | Subnet | VLAN | Leg on the zone router | What it is for |', '|---|---|---|---|---|', ...nets.map(x => `| \`${x.name}\` | ${x.cidr ?? '—'} | ${x.vlan ?? '—'} | ${x.onRouter ? 'yes' : 'no'} | ${x.purpose} |`)].join('\n');
+
+/**
+ * What the pull request of a new segregation says after its fields: what the host does once it is merged and the
+ * networks it creates, five for a programme (with the three interfaces of its future cluster VMs) and two for the rest.
+ */
+export function segregationPullText(zone: string, out: Pick<AddedSegregation, 'program' | 'kind' | 'n' | 'common'>, at: ZoneAddressing = {}): string {
+  const id = `${zone}/${out.program}`;
+  const nets = segregationNetworks(zone, out.program, out.n, out.kind, at);
+  const lines = [
+    `Once merged, the host applies network.toml within 5 minutes (configuration.py reconcile): networks, security groups, router, group, VDC and console user${out.common !== undefined ? `, also for ${zone}/common (the services shared by the zone, created with its first segregation)` : ''}.`,
+    '',
+    out.kind === 'programme'
+      ? `${id} is programme ${out.n} of zone ${zone}: it gets five networks (third octet and VLAN: n, 50 + n, 100 + n, 150 + n, 200 + n).`
+      : `${id} is the ${out.kind} zone of ${zone} (n=${out.n}): it gets two networks, public and private.`,
+    '',
+    networkTable(nets),
+  ];
+  if (out.kind === 'programme') {
+    lines.push('', 'Every VM of the Kubernetes cluster of this programme (masters, workers, storage) gets three interfaces: eth0 on the private network (everything Kubernetes), eth1 on the backup network and eth2 on the admin network. The cluster VNF keeps public + private.');
+  }
+  if (out.common !== undefined) {
+    lines.push('', `${zone}/common (n=${out.common}) keeps two networks:`, '', networkTable(segregationNetworks(zone, 'common', out.common, 'common', at)));
+  }
+  return `${lines.join('\n')}\n`;
 }
 
 /** The [[table]] blocks of a TOML text: head line, and the end of its keys (comments and blank lines after them stay). */

@@ -121,3 +121,31 @@ describe('the programme catalogue in the zone view', () => {
     expect(summariseZone({ zones: [] }).programmeCatalogue).toBeUndefined();
   });
 });
+
+describe('the five networks of a programme in the zone view', () => {
+  const programme = (networks: Array<Record<string, unknown>>) => ({
+    ...raw,
+    zones: [{ name: 'nato', enabled: true, status: 'complete', block: '10.102.0.0/16', vlan_base: 2000, max_program_n: 50, programs: [{ name: 'sirtap', n: 1, id: 'nato-sirtap', status: 'complete', ok: true, networks }] }],
+  });
+  const net = (suffix: string, role: string, octet: number, exists = true) => ({ name: `nato-sirtap-${suffix}`, role, cidr: `10.102.${octet}.0/24`, vlan: 2000 + octet, exists, leases: [], drift: [] });
+
+  it('passes the VLAN base of a zone, so the console can derive the networks the host has not published', () => {
+    const z = summariseZone(programme([net('pub', 'public', 1), net('priv', 'private', 101)]));
+    expect(z.catalog![0]).toMatchObject({ name: 'nato', block: '10.102.0.0/16', vlanBase: 2000, maxProgramN: 50 });
+    expect(z.zones[0].programs[0].networks.map(n => n.role)).toEqual(['public', 'private']);
+    expect(summariseZone(raw).catalog![0].vlanBase).toBeUndefined();
+  });
+
+  it('keeps the five networks as the host publishes them, with their role', () => {
+    const z = summariseZone(programme([net('pub', 'public', 1), net('common', 'common', 51), net('priv', 'private', 101), net('admin', 'admin', 151, false), net('backup', 'backup', 201)]));
+    expect(z.zones[0].programs[0].networks.map(n => [n.name, n.role, n.cidr, n.vlan, n.exists])).toEqual([
+      ['nato-sirtap-pub', 'public', '10.102.1.0/24', 2001, true],
+      ['nato-sirtap-common', 'common', '10.102.51.0/24', 2051, true],
+      ['nato-sirtap-priv', 'private', '10.102.101.0/24', 2101, true],
+      ['nato-sirtap-admin', 'admin', '10.102.151.0/24', 2151, false],
+      ['nato-sirtap-backup', 'backup', '10.102.201.0/24', 2201, true],
+    ]);
+    // a network declared and not created yet is a difference with the design, as before
+    expect(z.drift).toContainEqual({ zone: 'nato', program: 'sirtap', kind: 'network', name: 'nato-sirtap-admin', detail: 'declared in network.toml, not in OpenNebula' });
+  });
+});
