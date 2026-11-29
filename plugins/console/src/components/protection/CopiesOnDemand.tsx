@@ -218,29 +218,57 @@ const AskCopyDialog = ({ app, data, requests, first, actions, onClose, onDone }:
   );
 };
 
-const RecoverDialog = ({ app, requests, first, actions, onClose, onDone }: { app: App; requests: Requests; first?: string; actions: OnDemandActions; onClose: () => void; onDone: (a: RequestAnswer) => void }) => {
+/** What a recovery starts from: a backup of the application, or (in place only) a snapshot taken on demand. */
+type RecoverFrom = { backup?: string; snapshot?: Copy };
+
+const RecoverDialog = ({ app, requests, first, actions, onClose, onDone }: { app: App; requests: Requests; first: RecoverFrom; actions: OnDemandActions; onClose: () => void; onDone: (a: RequestAnswer) => void }) => {
   const { t, lang } = useI18n();
   const rq = useRq();
   const backups = recoverable(app);
-  const [backup, setBackup] = useState(first && backups.some(b => b.name === first) ? first : backups[0]?.name ?? '');
+  const snapshot = first.snapshot;
+  const [backup, setBackup] = useState(first.backup && backups.some(b => b.name === first.backup) ? first.backup : backups[0]?.name ?? '');
+  // a snapshot lives inside its volume: it can only be brought back in place
+  const [place, setPlace] = useState<'copy' | 'here'>(snapshot ? 'here' : 'copy');
+  const [confirm, setConfirm] = useState('');
   const [reason, setReason] = useState('');
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const chosen = backups.find(b => b.name === backup);
+  const here = place === 'here';
+  const confirmed = !here || confirm.trim() === app.app;
+  const moment = snapshot ? snapshot.taken ?? snapshot.asked : chosen?.completed ?? chosen?.started;
   const open = async () => {
     setTried(true);
-    if (!reason.trim() || !chosen) return;
+    if (!reason.trim() || !(snapshot || chosen) || !confirmed) return;
     setBusy(true);
     setError(undefined);
     try {
-      onDone(await actions.askRecovery(app.app, { backup: chosen.name, reason: reason.trim() }));
+      const from = snapshot ? { snapshot: snapshot.id } : { backup: chosen?.name };
+      onDone(await actions.askRecovery(app.app, { place, ...from, reason: reason.trim(), confirm: here ? confirm.trim() : undefined }));
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   };
+  const rows: Array<[string, ReactNode]> = here
+    ? [
+        [t('dp.od.will.pull'), t('dp.od.will.pull.here', { app: app.app })],
+        [t('dp.od.will.starts'), t('dp.od.will.accepted')],
+        [t('dp.od.will.service'), t('dp.od.will.service.text')],
+        [t('dp.od.will.back'), when(moment, t, lang)],
+        [t('dp.od.will.lost'), t('dp.od.will.lost.text')],
+        [t('dp.od.will.before'), t('dp.od.will.before.text', { days: days(requests.recoveredDays, t) })],
+      ]
+    : [
+        [t('dp.od.will.pull'), t('dp.od.will.pull.recover', { app: app.app })],
+        [t('dp.od.will.starts'), t('dp.od.will.accepted')],
+        [t('dp.od.will.created'), t('dp.od.will.created.text')],
+        [t('dp.od.will.inUse'), t('dp.od.will.untouched')],
+        [t('dp.od.will.address'), t('dp.od.will.address.none')],
+        [t('dp.od.will.deleted'), t('dp.od.will.after', { days: days(requests.recoveredDays, t) })],
+      ];
   return (
     <Dialog open onClose={busy ? undefined : onClose} fullWidth maxWidth="md" aria-labelledby="dp-od-recover-title">
       <DialogTitle id="dp-od-recover-title">
@@ -249,45 +277,69 @@ const RecoverDialog = ({ app, requests, first, actions, onClose, onDone }: { app
       </DialogTitle>
       <DialogContent sx={twoColumns}>
         <Box sx={{ display: 'grid', gap: 2.25, minWidth: 0 }}>
-          <Box sx={{ display: 'grid', gap: 0.5 }}>
-            <Typography component="label" htmlFor="dp-od-recover-backup" sx={{ fontWeight: 500 }}>
-              {t('dp.od.recover.from')}
-            </Typography>
-            <Box
-              component="select"
-              id="dp-od-recover-backup"
-              value={backup}
-              disabled={busy}
-              onChange={(e: { target: { value: string } }) => setBackup(e.target.value)}
-              sx={{ font: 'inherit', px: 1, py: 0.75, borderRadius: '6px', border: `1px solid ${rq.control}`, bgcolor: rq.sheet, color: 'inherit', minWidth: 0, maxWidth: '100%' }}
-            >
-              {backups.map(b => (
-                <option key={b.name} value={b.name}>
-                  {backupLabel(b, app.copies ?? [], t, lang)}
-                </option>
-              ))}
+          {snapshot ? (
+            <Box sx={{ display: 'grid', gap: 0.5 }}>
+              <Box sx={{ fontWeight: 500 }}>{t('dp.od.recover.fromSnapshot')}</Box>
+              <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+                <Mark kind="snapshot" />
+                {when(moment, t, lang)} · {snapshot.reason}
+              </Box>
+              <Caption>{t('dp.od.recover.snapshotOnly')}</Caption>
             </Box>
-            {chosen && (
-              <Caption>
-                <Id>{chosen.name}</Id> · {size(chosen.bytes, lang)}
-              </Caption>
-            )}
-          </Box>
+          ) : (
+            <Box sx={{ display: 'grid', gap: 0.5 }}>
+              <Typography component="label" htmlFor="dp-od-recover-backup" sx={{ fontWeight: 500 }}>
+                {t('dp.od.recover.from')}
+              </Typography>
+              <Box
+                component="select"
+                id="dp-od-recover-backup"
+                value={backup}
+                disabled={busy}
+                onChange={(e: { target: { value: string } }) => setBackup(e.target.value)}
+                sx={{ font: 'inherit', px: 1, py: 0.75, borderRadius: '6px', border: `1px solid ${rq.control}`, bgcolor: rq.sheet, color: 'inherit', minWidth: 0, maxWidth: '100%' }}
+              >
+                {backups.map(b => (
+                  <option key={b.name} value={b.name}>
+                    {backupLabel(b, app.copies ?? [], t, lang)}
+                  </option>
+                ))}
+              </Box>
+              {chosen && (
+                <Caption>
+                  <Id>{chosen.name}</Id> · {size(chosen.bytes, lang)}
+                </Caption>
+              )}
+            </Box>
+          )}
+          {!snapshot && (
+            <Box sx={{ display: 'grid', gap: 0.75, justifyItems: 'start' }}>
+              <Seg label={t('dp.od.recover.where')} items={[['copy', t('dp.od.place.copy')], ['here', t('dp.od.place.here')]] as Array<['copy' | 'here', string]>} value={place} onChange={setPlace} />
+              <Caption>{t(here ? 'dp.od.place.here.text' : 'dp.od.recover.what')}</Caption>
+            </Box>
+          )}
           <Reason id="dp-od-recover-reason" value={reason} onChange={setReason} missing={tried && !reason.trim()} placeholder={t('dp.od.reason.recover')} />
-          <Caption>{t('dp.od.recover.inPlace')}</Caption>
+          {here && (
+            <>
+              <Tinted tone="warn" role="note">
+                {t('dp.od.here.warn')}
+              </Tinted>
+              <TextField
+                id="dp-od-recover-confirm"
+                size="small"
+                fullWidth
+                required
+                label={t('dp.od.confirm')}
+                value={confirm}
+                error={tried && !confirmed}
+                helperText={t('dp.od.confirm.help', { app: app.app })}
+                onChange={e => setConfirm(e.target.value)}
+              />
+            </>
+          )}
         </Box>
-        <Summary
-          title={t('dp.od.will')}
-          rows={[
-            [t('dp.od.will.pull'), t('dp.od.will.pull.recover', { app: app.app })],
-            [t('dp.od.will.starts'), t('dp.od.will.accepted')],
-            [t('dp.od.will.created'), t('dp.od.will.created.text')],
-            [t('dp.od.will.inUse'), t('dp.od.will.untouched')],
-            [t('dp.od.will.address'), t('dp.od.will.address.none')],
-            [t('dp.od.will.deleted'), t('dp.od.will.after', { days: days(requests.recoveredDays, t) })],
-          ]}
-        >
-          <Caption>{t('dp.od.recover.what')}</Caption>
+        <Summary title={t('dp.od.will')} rows={rows}>
+          <Caption>{t(here ? 'dp.od.here.undo' : 'dp.od.recover.what')}</Caption>
         </Summary>
         {error && (
           <Typography color="error" role="alert" sx={{ gridColumn: '1 / -1' }}>
@@ -299,7 +351,7 @@ const RecoverDialog = ({ app, requests, first, actions, onClose, onDone }: { app
         <Button onClick={onClose} disabled={busy}>
           {t('dp.od.cancel')}
         </Button>
-        <Button variant="contained" disableElevation disabled={busy || !chosen} onClick={open}>
+        <Button variant="contained" disableElevation color={here ? 'error' : 'primary'} disabled={busy || !(snapshot || chosen)} onClick={open}>
           {t(busy ? 'dp.plans.opening' : 'dp.plans.open')}
         </Button>
       </DialogActions>
@@ -310,7 +362,7 @@ const RecoverDialog = ({ app, requests, first, actions, onClose, onDone }: { app
 // ============================================================================================================ Cards
 
 /** Delete on a copy: asks first, then opens the pull request that removes its request. */
-const DeleteCopy = ({ copy, disabled, onDelete }: { copy: Copy; disabled: boolean; onDelete: () => Promise<void> }) => {
+const DeleteCopy = ({ copy, disabled, onDelete }: { copy: Pick<Copy, 'reason'>; disabled: boolean; onDelete: () => Promise<void> }) => {
   const { t } = useI18n();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -369,6 +421,11 @@ const StateCell = ({ item }: { item: { state: Copy['state']; message?: string; k
   );
 };
 const By = ({ by }: { by?: string }) => <>{by ?? '—'}</>;
+/** where a recovery in place stands: its step while the chart runs it */
+function hereState(r: Pick<Recovery, 'state' | 'step'>, t: T): string {
+  if (r.state === 'running') return r.step ? `${t('dp.od.state.running.recover')}: ${t(`dp.od.step.${r.step}`)}` : t('dp.od.state.running.recover');
+  return r.state === 'ready' ? t('dp.od.state.ready.here') : t(`dp.od.state.${r.state}`);
+}
 
 /**
  * The cards of the copies on demand of an application. `top` goes right after its protection (what each kind of copy
@@ -379,7 +436,7 @@ export function useCopiesOnDemand(app: App, data: Protection, actions: OnDemandA
   const { t, lang } = useI18n();
   const rq = useRq();
   const [asking, setAsking] = useState<CopyKind>();
-  const [recovering, setRecovering] = useState<{ backup?: string }>();
+  const [recovering, setRecovering] = useState<RecoverFrom>();
   const [refresh, setRefresh] = useState(0);
   const [done, setDone] = useState<{ answer: RequestAnswer; what: 'copy' | 'recovery' | 'delete' }>();
   const requests = data.requests;
@@ -455,7 +512,7 @@ export function useCopiesOnDemand(app: App, data: Protection, actions: OnDemandA
       )}
       <PendingChanges plugin="protection" path="/copies/pulls" match={`console/datacopy-${app.app}--`} refresh={refresh} always applies={t('dp.od.applies')} />
       {asking && <AskCopyDialog app={app} data={data} requests={requests} first={asking} actions={actions} onClose={() => setAsking(undefined)} onDone={finished('copy')} />}
-      {recovering && <RecoverDialog app={app} requests={requests} first={recovering.backup} actions={actions} onClose={() => setRecovering(undefined)} onDone={finished('recovery')} />}
+      {recovering && <RecoverDialog app={app} requests={requests} first={recovering} actions={actions} onClose={() => setRecovering(undefined)} onDone={finished('recovery')} />}
     </>
   );
 
@@ -486,6 +543,11 @@ export function useCopiesOnDemand(app: App, data: Protection, actions: OnDemandA
                     {t('dp.od.recover')}
                   </Button>
                 )}
+                {c.kind === 'snapshot' && c.state === 'ready' && (
+                  <Button size="small" variant="outlined" disabled={!data.may} onClick={() => setRecovering({ snapshot: c })} aria-label={t('dp.od.recover.ofSnapshot', { reason: c.reason })}>
+                    {t('dp.od.recover')}
+                  </Button>
+                )}
                 <DeleteCopy copy={c} disabled={!data.may} onDelete={async () => finished('delete')(await actions.deleteCopy(app.app, c.id))} />
               </Box>,
             ])}
@@ -504,24 +566,40 @@ export function useCopiesOnDemand(app: App, data: Protection, actions: OnDemandA
         </Box>
         {recoveries.length ? (
           <Table
-            head={[t('dp.od.col.from'), t('dp.od.col.where'), t('dp.od.reason'), t('dp.od.col.by'), t('dp.col.state')]}
+            head={[t('dp.od.col.from'), t('dp.od.col.where'), t('dp.od.reason'), t('dp.od.col.by'), t('dp.col.state'), t('dp.od.col.actions')]}
             rows={recoveries.map((r: Recovery) => [
               <Box key="f" sx={{ display: 'grid', gap: 0.25 }}>
                 <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', fontWeight: 600 }}>
-                  <Mark kind="backup" />
-                  {t('dp.od.kind.backup')}
+                  <Mark kind={r.snapshot ? 'snapshot' : 'backup'} />
+                  {t(r.snapshot ? 'dp.od.kind.snapshot' : 'dp.od.kind.backup')}
                 </Box>
                 <Caption>{r.from ? when(r.from, t, lang) : r.backup}</Caption>
               </Box>,
-              <Box key="w" sx={{ display: 'grid', gap: 0.25 }}>
-                <Id>{r.target}</Id>
-                <Caption>{t('dp.od.where.copy', { date: date(r.expires, lang) })}</Caption>
-              </Box>,
+              r.place === 'here' ? (
+                <Box key="w" sx={{ display: 'grid', gap: 0.25 }}>
+                  <Box sx={{ fontWeight: 500 }}>{t('dp.od.where.here')}</Box>
+                  <Caption>{r.expires ? t('dp.od.where.here.text', { date: date(r.expires, lang) }) : t('dp.od.where.here.itself')}</Caption>
+                </Box>
+              ) : (
+                <Box key="w" sx={{ display: 'grid', gap: 0.25 }}>
+                  <Id>{r.target}</Id>
+                  <Caption>{t('dp.od.where.copy', { date: date(r.expires, lang) })}</Caption>
+                </Box>
+              ),
               <Box key="r" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                 {r.reason}
               </Box>,
               <By key="b" by={r.by} />,
-              <StateCell key="s" item={{ ...r, kind: 'recover' }} />,
+              r.place === 'here' ? (
+                <Box key="s" sx={{ display: 'grid', gap: 0.25, justifyItems: 'start' }}>
+                  <Pill tone={COPY_TONE[r.state]}>{hereState(r, t)}</Pill>
+                  {r.message && r.state === 'failed' && <Caption>{r.message}</Caption>}
+                </Box>
+              ) : (
+                <StateCell key="s" item={{ ...r, kind: 'recover' }} />
+              ),
+              // a recovery that has ended (or was refused) can be removed: a copy next to the application is deleted with it
+              r.state === 'ready' || r.state === 'failed' ? <DeleteCopy key="a" copy={r} disabled={!data.may} onDelete={async () => finished('delete')(await actions.deleteCopy(app.app, r.id))} /> : '',
             ])}
           />
         ) : (

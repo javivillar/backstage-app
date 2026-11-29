@@ -8,7 +8,7 @@
  *   GET  /api/protection/pulls    {pulls}: the pull requests of the plans and their state (consolePulls.ts)
  *   POST   /api/protection/apps/:app/copies      {kind, reason, keepDays, databaseDump} -> a pull request with the request
  *   DELETE /api/protection/apps/:app/copies/:id  -> a pull request that removes it (a copy or a recovery)
- *   POST   /api/protection/apps/:app/recoveries  {backup, reason} -> a pull request with the request
+ *   POST   /api/protection/apps/:app/recoveries  {place: copy | here, backup | snapshot, reason, confirm} -> a pull request
  *   GET  /api/protection/copies/pulls            {pulls}: the pull requests of the copies and recoveries
  *
  * Reads, with the service account of Backstage: the ConfigMap protection-plans and the Velero objects (Backups,
@@ -247,14 +247,21 @@ export default createBackendPlugin({
           try {
             const a = await asked(req, res);
             if (!a) return;
-            const ask = readRecoveryAsk(req.body);
-            const backup = a.app.backups.find(b => b.name === ask.backup);
-            if (!backup || backup.phase !== 'Completed' || !backup.withVolumes) throw new ProtectionError(`${ask.backup} is not a completed backup of ${a.app.app} with its volumes.`);
-            if (a.app.recoveries.some(r => r.state !== 'failed')) throw new ProtectionError(`${a.app.app} already has a recovered copy, or one on its way: delete it first.`);
+            const ask = readRecoveryAsk(req.body, a.app.app);
+            if (ask.snapshot) {
+              const copy = a.app.copies.find(c => c.id === ask.snapshot);
+              if (!copy || copy.kind !== 'snapshot' || copy.state !== 'ready') throw new ProtectionError(`${ask.snapshot} is not a snapshot on demand of ${a.app.app} that is ready.`);
+            } else {
+              const backup = a.app.backups.find(b => b.name === ask.backup);
+              if (!backup || backup.phase !== 'Completed' || !backup.withVolumes) throw new ProtectionError(`${ask.backup} is not a completed backup of ${a.app.app} with its volumes.`);
+            }
+            // one recovery at a time; a copy next to the application has to be deleted before another one
+            if (a.app.recoveries.some(r => r.state === 'waiting' || r.state === 'running')) throw new ProtectionError(`A recovery of ${a.app.app} is on its way: wait for it to end.`);
+            if (ask.place === 'copy' && a.app.recoveries.some(r => r.place === 'copy' && r.state === 'ready')) throw new ProtectionError(`${a.app.app} already has a recovered copy: delete it first.`);
             const now = new Date();
-            const request: Request = { id: requestId(a.app.app, 'recover', now), kind: 'recover', app: a.app.app, reason: ask.reason, askedBy: a.w.user, asked: now.toISOString(), backup: ask.backup };
+            const request: Request = { id: requestId(a.app.app, 'recover', now), kind: 'recover', app: a.app.app, reason: ask.reason, askedBy: a.w.user, asked: now.toISOString(), place: ask.place, backup: ask.backup, snapshot: ask.snapshot };
             const pull = await open(a.app.app, requestChange(request, requestsPath, [], a.requests));
-            logger.info(`protection: recovery of ${a.app.app} from ${ask.backup} asked for by ${a.w.user}: pull request #${pull.number}`);
+            logger.info(`protection: recovery of ${a.app.app} (${ask.place}) from ${ask.backup ?? ask.snapshot} asked for by ${a.w.user}: pull request #${pull.number}`);
             res.json({ pull, id: request.id });
           } catch (e) {
             failed(res, e);

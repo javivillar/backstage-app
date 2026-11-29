@@ -61,11 +61,13 @@ export type Copy = {
   backup?: string;
 };
 /** A backup brought back as a copy next to the application, in the namespace `target`. */
-export type Recovery = { id: string; backup: string; from?: string; target: string; reason: string; by?: string; asked: string; expires?: string; state: CopyState; message?: string };
+/** place: a copy next to the application, or the application itself (`step` while it runs: before, stop, data, start) */
+export type Recovery = { id: string; place?: 'copy' | 'here'; backup: string; snapshot?: string; from?: string; target: string; reason: string; by?: string; asked: string; expires?: string; state: CopyState; step?: string; message?: string };
 /** What the chart allows of copies on demand; absent when protection-oneke of the cluster does not take them yet. */
 export type Requests = { limit: number; keep: { snapshot: number[]; backup: number[] }; recoveredDays: number; path: string };
 export type CopyAsk = { kind: CopyKind; reason: string; keepDays: number; databaseDump: boolean };
-export type RecoveryAsk = { backup: string; reason: string };
+/** in place (`here`) from a backup or from the request of a snapshot; `confirm` is the name of the application */
+export type RecoveryAsk = { place: 'copy' | 'here'; backup?: string; snapshot?: string; reason: string; confirm?: string };
 export type RequestAnswer = { pull: { number: number; url: string }; id?: string };
 /** What a page needs to ask for copies and recoveries: each one opens a pull request. */
 export type OnDemandActions = {

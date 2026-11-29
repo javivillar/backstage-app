@@ -182,10 +182,22 @@ describe('copies and recoveries on demand', () => {
     const requests = [ask('r', 'recover', { backup: 'nightly-1' })];
     const view = (restores: Array<{ name: string; phase: string }>, statuses = { r: done({ target: 'p-shop-recovered' }) }) =>
       appView('shop-oneke', undefined, 'p-shop-oneke', PLANS, [pvc('p-shop-oneke', 'db')], [], [backup('nightly-1', 'p-shop-oneke', 'Completed', '2026-11-15T02:00:00Z')], NOW, { requests, statuses, restores }).recoveries[0];
-    expect(view([], {} as never)).toMatchObject({ state: 'waiting', backup: 'nightly-1', from: '2026-11-15T02:00:00Z', target: '' });
+    expect(view([], {} as never)).toMatchObject({ state: 'waiting', place: 'copy', backup: 'nightly-1', from: '2026-11-15T02:00:00Z', target: '' });
     expect(view([{ name: 'recover-r', phase: 'InProgress' }])).toMatchObject({ state: 'running', target: 'p-shop-recovered' });
     expect(view([{ name: 'recover-r', phase: 'Completed' }]).state).toBe('ready');
     expect(view([{ name: 'recover-r', phase: 'PartiallyFailed' }])).toMatchObject({ state: 'failed', message: 'PartiallyFailed' });
+  });
+
+  it('follows a recovery in place through the steps the chart writes', () => {
+    const requests = [ask('r', 'recover', { place: 'here', snapshot: 's' })];
+    const view = (status?: object) =>
+      appView('shop-oneke', undefined, 'p-shop-oneke', PLANS, [pvc('p-shop-oneke', 'db')], [{ ...snap('db', '2026-11-15T08:00:05Z'), request: 's' }], [], NOW, { requests, statuses: status ? { r: status as never } : {}, restores: [] }).recoveries[0];
+    expect(view()).toMatchObject({ state: 'waiting', place: 'here', snapshot: 's', from: '2026-11-15T08:00:05Z', backup: '' });
+    expect(view({ state: 'running', step: 'data', at: '2026-11-15T09:00:00Z' })).toMatchObject({ state: 'running', step: 'data' });
+    expect(view({ state: 'done', step: 'start', expires: '2026-11-22T09:00:00Z' })).toMatchObject({ state: 'ready', expires: '2026-11-22T09:00:00Z' });
+    expect(view({ state: 'failed', message: 'the restore did not complete' })).toMatchObject({ state: 'failed', message: 'the restore did not complete' });
+    expect(requestChange({ ...requests[0], id: 'r' }, 'd', [], REQUESTS)).toMatchObject({ title: 'Recover shop-oneke in place: Before 1.5' });
+    expect(requestOf({ metadata: { labels: { 'refresquito.io/protection-request': 'r' } }, data: { 'request.json': JSON.stringify(requests[0]) } })).toMatchObject({ place: 'here', snapshot: 's' });
   });
 
   it('checks what the forms send', () => {
@@ -194,8 +206,13 @@ describe('copies and recoveries on demand', () => {
     expect(() => readCopyAsk({ kind: 'snapshot', reason: 'x', keepDays: 30 }, REQUESTS)).toThrow('1, 7, 14');
     expect(() => readCopyAsk({ kind: 'backup', reason: ' ', keepDays: 30 }, REQUESTS)).toThrow(ProtectionError);
     expect(() => readCopyAsk({ kind: 'format', reason: 'x', keepDays: 7 }, REQUESTS)).toThrow(ProtectionError);
-    expect(readRecoveryAsk({ backup: 'shop-oneke-20261115020000', reason: 'look' })).toEqual({ backup: 'shop-oneke-20261115020000', reason: 'look' });
-    expect(() => readRecoveryAsk({ backup: '../x', reason: 'look' })).toThrow(ProtectionError);
+    expect(readRecoveryAsk({ backup: 'shop-oneke-20261115020000', reason: 'look' }, 'shop-oneke')).toEqual({ place: 'copy', backup: 'shop-oneke-20261115020000', reason: 'look' });
+    expect(() => readRecoveryAsk({ backup: '../x', reason: 'look' }, 'shop-oneke')).toThrow(ProtectionError);
+    expect(readRecoveryAsk({ place: 'here', snapshot: 's1', reason: 'undo', confirm: 'shop-oneke' }, 'shop-oneke')).toEqual({ place: 'here', snapshot: 's1', reason: 'undo' });
+    expect(readRecoveryAsk({ place: 'here', backup: 'b1', reason: 'undo', confirm: 'shop-oneke' }, 'shop-oneke')).toEqual({ place: 'here', backup: 'b1', reason: 'undo' });
+    expect(() => readRecoveryAsk({ place: 'here', snapshot: 's1', reason: 'undo', confirm: 'shop' }, 'shop-oneke')).toThrow('Write shop-oneke');
+    expect(() => readRecoveryAsk({ place: 'here', snapshot: 's1', backup: 'b1', reason: 'undo', confirm: 'shop-oneke' }, 'shop-oneke')).toThrow('one thing');
+    expect(() => readRecoveryAsk({ place: 'moon', backup: 'b1', reason: 'x' }, 'shop-oneke')).toThrow(ProtectionError);
     expect(() => readRequestId('a/b')).toThrow(ProtectionError);
   });
 

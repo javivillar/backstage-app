@@ -227,11 +227,27 @@ describe('Copies on demand', () => {
     expect(within(dialog).getByLabelText('From which backup')).toHaveValue('ondemand-b1');
     fireEvent.change(within(dialog).getByRole('textbox', { name: /Reason/ }), { target: { value: 'Check the orders of Friday' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Open the pull request' }));
-    await waitFor(() => expect(calls).toEqual([{ method: 'POST', path: '/apps/petstore-oneke/recoveries', body: { backup: 'ondemand-b1', reason: 'Check the orders of Friday' } }]));
+    await waitFor(() => expect(calls).toEqual([{ method: 'POST', path: '/apps/petstore-oneke/recoveries', body: { place: 'copy', backup: 'ondemand-b1', reason: 'Check the orders of Friday' } }]));
     calls.length = 0;
     fireEvent.click(await screen.findByRole('button', { name: 'Delete the copy: Before release s1' }));
     fireEvent.click(screen.getByRole('button', { name: 'Yes, open the pull request' }));
     await waitFor(() => expect(calls).toEqual([{ method: 'DELETE', path: '/apps/petstore-oneke/copies/s1', body: undefined }]));
+  });
+
+  it('brings the application itself back to a snapshot, after writing its name', async () => {
+    const b = withCopies() as { apps: Array<{ copies: unknown[] }> };
+    b.apps[0].copies[1] = copy('s1', 'snapshot');
+    answer = { status: 200, body: b };
+    await tab();
+    fireEvent.click(await screen.findByRole('button', { name: /^Recover from the snapshot/ }));
+    const dialog = await screen.findByRole('dialog', { name: /Recover petstore-oneke/ });
+    expect(within(dialog).getByText(/What was written after that moment is lost/)).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Reason/ }), { target: { value: 'Undo the bad load' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open the pull request' }));
+    expect(calls).toHaveLength(0);
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Name of the application/ }), { target: { value: 'petstore-oneke' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open the pull request' }));
+    await waitFor(() => expect(calls).toEqual([{ method: 'POST', path: '/apps/petstore-oneke/recoveries', body: { place: 'here', snapshot: 's1', reason: 'Undo the bad load', confirm: 'petstore-oneke' } }]));
   });
 
   it('lets nobody ask who may not, and asks for nothing more once the limit is reached', async () => {

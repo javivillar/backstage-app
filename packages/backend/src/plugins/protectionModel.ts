@@ -316,16 +316,19 @@ export function planChange(files: PriceFiles, changes: Record<string, string>, o
 
 export type Requests = { limit: number; keep: { snapshot: number[]; backup: number[] }; recoveredDays: number };
 export type CopyKind = 'snapshot' | 'backup';
-export type Request = { id: string; kind: CopyKind | 'recover'; app: string; reason: string; askedBy?: string; asked?: string; keepDays?: number; databaseDump?: boolean; backup?: string };
-export type RequestStatus = { kind?: string; app?: string; state: 'done' | 'failed' | 'expired' | 'deleted'; at?: string; expires?: string; message?: string; objects?: string[]; target?: string };
+export type Request = { id: string; kind: CopyKind | 'recover'; app: string; reason: string; askedBy?: string; asked?: string; keepDays?: number; databaseDump?: boolean; backup?: string; /** recover: as a copy next to the application (default) or the application itself */ place?: Place; /** recover in place: the request of the snapshot to go back to */ snapshot?: string };
+export type Place = 'copy' | 'here';
+export type RequestStatus = { kind?: string; app?: string; state: 'running' | 'done' | 'failed' | 'expired' | 'deleted'; at?: string; expires?: string; message?: string; objects?: string[]; target?: string; /** a recovery in place: before, stop, data, start */ step?: string };
 export type Restore = { name: string; backup?: string; phase: string; completed?: string };
 /** waiting: accepted, the platform has not started it yet */
 export type CopyState = 'waiting' | 'running' | 'ready' | 'failed';
 export type Copy = { id: string; kind: CopyKind; reason: string; by?: string; asked: string; taken?: string; expires?: string; keepDays: number; databaseDump: boolean; bytes: number; state: CopyState; message?: string; backup?: string };
-export type Recovery = { id: string; backup: string; from?: string; target: string; reason: string; by?: string; asked: string; expires?: string; state: CopyState; message?: string };
+export type Recovery = { id: string; place: Place; backup: string; snapshot?: string; from?: string; target: string; reason: string; by?: string; asked: string; expires?: string; state: CopyState; step?: string; message?: string };
 
 const REQUEST_ID = /^[a-z0-9]([a-z0-9-]{0,48}[a-z0-9])?$/;
 const BACKUP_NAME = /^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$/;
+
+const placeOf = (place: unknown): Place => (place === 'here' ? 'here' : 'copy');
 
 /** The request of a ConfigMap of the cluster (label refresquito.io/protection-request); undefined when it is not one. */
 export function requestOf(o: any): Request | undefined {
@@ -334,7 +337,7 @@ export function requestOf(o: any): Request | undefined {
   try {
     const r = JSON.parse(o?.data?.['request.json'] ?? '');
     if (r?.id !== id || !['snapshot', 'backup', 'recover'].includes(r.kind) || typeof r.app !== 'string') return undefined;
-    return { id, kind: r.kind, app: r.app, reason: String(r.reason ?? ''), askedBy: r.askedBy, asked: r.asked, keepDays: Number(r.keepDays) || undefined, databaseDump: r.databaseDump === true, backup: r.backup };
+    return { id, kind: r.kind, app: r.app, reason: String(r.reason ?? ''), askedBy: r.askedBy, asked: r.asked, keepDays: Number(r.keepDays) || undefined, databaseDump: r.databaseDump === true, backup: r.backup, place: r.kind === 'recover' ? placeOf(r.place) : undefined, snapshot: r.snapshot };
   } catch {
     return undefined;
   }
@@ -381,8 +384,12 @@ export function onDemandOf(
     if (s) state = s.state === 'failed' ? 'failed' : 'running';
     let message = s?.state === 'failed' ? s.message : undefined;
     if (r.kind === 'recover') {
+      const place: Place = r.place ?? 'copy';
       const restore = restores.find(x => x.name === `recover-${r.id}`);
-      if (s?.state === 'done' && restore) {
+      if (place === 'here') {
+        // the chart moves it step by step and says when it is done
+        if (s?.state === 'done') state = 'ready';
+      } else if (s?.state === 'done' && restore) {
         if (restore.phase === 'Completed') state = 'ready';
         else if (FAILED.has(restore.phase)) {
           state = 'failed';
@@ -390,7 +397,8 @@ export function onDemandOf(
         }
       }
       const source = backups.find(b => b.name === r.backup);
-      recoveries.push({ ...base, backup: r.backup ?? '', from: source?.completed ?? source?.started, target: s?.target ?? '', expires: s?.expires, state, message });
+      const from = r.snapshot ? newest(snapshots.filter(x => x.request === r.snapshot).map(x => x.created)) : source?.completed ?? source?.started;
+      recoveries.push({ ...base, place, backup: r.backup ?? '', snapshot: r.snapshot, from, target: s?.target ?? '', expires: s?.expires, state, step: s?.state === 'running' ? s.step : undefined, message });
       continue;
     }
     const copy: Copy = { ...base, kind: r.kind, keepDays: r.keepDays ?? 0, databaseDump: Boolean(r.databaseDump), bytes: 0, expires: s?.expires, state, message };
@@ -446,11 +454,21 @@ export function readCopyAsk(body: unknown, requests: Requests): { kind: CopyKind
   return { kind, reason: reasonOf(b), keepDays: b.keepDays, databaseDump: kind === 'backup' && b.databaseDump === true };
 }
 
-/** What the form of a recovery sends: the backup to bring back and why. */
-export function readRecoveryAsk(body: unknown): { backup: string; reason: string } {
+/**
+ * What the form of a recovery sends: where (a copy next to the application, or the application itself), from what
+ * (a backup; in place also a snapshot taken on demand) and why. In place asks for the name of the application.
+ */
+export function readRecoveryAsk(body: unknown, app: string): { place: Place; backup?: string; snapshot?: string; reason: string } {
   const b = (body ?? {}) as any;
-  if (typeof b.backup !== 'string' || !BACKUP_NAME.test(b.backup)) throw new ProtectionError('Choose the backup to recover.');
-  return { backup: b.backup, reason: reasonOf(b) };
+  const place = placeOf(b.place);
+  if (b.place !== undefined && b.place !== 'here' && b.place !== 'copy') throw new ProtectionError('Recover as a copy or in place.');
+  if (place === 'here' && b.confirm !== app) throw new ProtectionError(`Write ${app} to confirm that its data go back.`);
+  if (place === 'here' && b.snapshot !== undefined) {
+    if (b.backup !== undefined) throw new ProtectionError('Choose one thing to recover from.');
+    return { place, snapshot: readRequestId(b.snapshot), reason: reasonOf(b) };
+  }
+  if (typeof b.backup !== 'string' || !BACKUP_NAME.test(b.backup)) throw new ProtectionError(place === 'here' ? 'Choose the backup or the snapshot to go back to.' : 'Choose the backup to recover.');
+  return { place, backup: b.backup, reason: reasonOf(b) };
 }
 
 export function readRequestId(id: unknown): string {
@@ -482,15 +500,21 @@ const KIND_TITLE: Record<Request['kind'], string> = { snapshot: 'Snapshot', back
 
 /** The pull request that asks for a copy or a recovery: its file, and the expired files of the application it removes. */
 export function requestChange(r: Request, dir: string, expired: string[], requests: Requests) {
+  const inPlace = [
+    `**The application itself goes back** to ${r.snapshot ? `the snapshot taken on demand \`${r.snapshot}\`` : `the backup \`${r.backup}\``}: what was written after that moment is lost.`,
+    `It is stopped for a few minutes (its Argo CD application is paused meanwhile) and started again. A copy of the data of now is taken first and kept ${requests.recoveredDays} days.`,
+  ];
+  const asCopy = [`Brings the backup \`${r.backup}\` back as a copy next to the application (\`…-recovered\`): the application in use is not touched.`, `The copy has no public address and is deleted after ${requests.recoveredDays} days.`];
+  const recovery = r.place === 'here' ? inPlace : asCopy;
   const lines =
     r.kind === 'recover'
-      ? [`Brings the backup \`${r.backup}\` back as a copy next to the application (\`…-recovered\`): the application in use is not touched.`, `The copy has no public address and is deleted after ${requests.recoveredDays} days.`]
+      ? recovery
       : [
           r.kind === 'snapshot' ? 'A Longhorn snapshot of each of its volumes, on the disk of the cluster.' : `A Velero backup of its volumes and definitions, in the backup store${r.databaseDump ? ', with a dump of each PostgreSQL written just before' : ''}.`,
           `Kept ${r.keepDays} days, then deleted on its own.`,
         ];
   return {
-    title: r.kind === 'recover' ? `Recover ${r.app} as a copy: ${r.reason}` : `${KIND_TITLE[r.kind]} of ${r.app}: ${r.reason}`,
+    title: r.kind === 'recover' ? `Recover ${r.app} ${r.place === 'here' ? 'in place' : 'as a copy'}: ${r.reason}` : `${KIND_TITLE[r.kind]} of ${r.app}: ${r.reason}`,
     body: [
       `Asked for from the console (Data continuity of the application) by ${r.askedBy ?? 'a user of the console'}.`,
       '',
@@ -507,7 +531,8 @@ const DELETED: Record<Request['kind'], string> = { snapshot: 'its snapshots are 
 
 /** The pull request that deletes a copy or a recovered copy: its file leaves the repository. */
 export function deleteChange(r: Request, dir: string, by: string) {
-  const what = r.kind === 'recover' ? `the recovered copy of ${r.app}` : `the ${r.kind} on demand of ${r.app}`;
+  const recovered = r.place === 'here' ? `the record of the recovery in place of ${r.app}` : `the recovered copy of ${r.app}`;
+  const what = r.kind === 'recover' ? recovered : `the ${r.kind} on demand of ${r.app}`;
   return {
     title: `Delete ${what}: ${r.reason}`,
     body: [`Asked for from the console (Data continuity of the application) by ${by}.`, '', `Removes the request \`${r.id}\`. Once merged, ${DELETED[r.kind]}.`].join('\n'),
