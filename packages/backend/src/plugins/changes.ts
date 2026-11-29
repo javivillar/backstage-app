@@ -82,7 +82,6 @@ export default createBackendPlugin({
           const asked = Number(req.query.days);
           const days = Number.isInteger(asked) && asked > 0 ? Math.min(asked, MAX_DAYS) : DEFAULT_DAYS;
           const fresh = !!req.query.fresh;
-          if (fresh) reader.forget();
 
           const state: Array<{ repo: string; ok: boolean; error?: string }> = [];
           const reads: RepoRead[] = [];
@@ -90,7 +89,7 @@ export default createBackendPlugin({
             READS[scope].map(async role => {
               const { repo, branch } = repos[role];
               try {
-                reads.push({ repo: repo.split('/').pop()!, role, ...(await reader.read(repo, branch, days)) });
+                reads.push({ repo: repo.split('/').pop()!, role, ...(await reader.read(repo, branch, days, fresh)) });
                 state.push({ repo, ok: true });
               } catch (e) {
                 logger.warn(`changes: ${repo}: ${(e as Error).message}`);
@@ -105,6 +104,10 @@ export default createBackendPlugin({
           res.json({ scope, days, readAt: new Date().toISOString(), cluster: own, argo: !!live, repos: state.sort((a, b) => a.repo.localeCompare(b.repo)), changes });
         });
         httpRouter.use(router);
+        // the first reading takes several seconds: done once at start, so that nobody waits for it on the page
+        setTimeout(() => {
+          for (const { repo, branch } of Object.values(repos)) reader.read(repo, branch, DEFAULT_DAYS).catch(e => logger.warn(`changes: ${repo}: ${(e as Error).message}`));
+        }, 30_000).unref();
         logger.info(`changes: the register reads ${Object.values(repos).map(r => r.repo).join(', ')}`);
       },
     });

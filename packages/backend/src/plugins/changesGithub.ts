@@ -3,8 +3,9 @@
  * merged and reviewed each, their checks and files, and the commits of its main branch.
  *
  * One GraphQL request for a page of 50 pull requests and one for the commits, whatever the number of pull requests
- * (the REST API needs three requests for each one). What is read is kept two minutes: the limit of the token of
- * Backstage is shared by the whole portal.
+ * (the REST API needs three requests for each one). Reading a busy repository takes several seconds, so what was read
+ * is always answered at once: when it is older than two minutes it is read again behind, for the next one who asks.
+ * Only Refresh waits for GitHub.
  */
 import type { RawCommit, RawPull } from './changesModel';
 
@@ -39,6 +40,7 @@ const MAX_PAGES = 4;
 
 export class ChangeReader {
   private kept = new Map<string, { at: number; value: { pulls: RawPull[]; commits: RawCommit[] } }>();
+  private reading = new Map<string, Promise<{ pulls: RawPull[]; commits: RawCommit[] }>>();
 
   constructor(
     private readonly token: string | undefined,
@@ -63,10 +65,28 @@ export class ChangeReader {
    * The pull requests of `repo` (owner/name) against `branch` that moved in the last `days` days, with every one
    * still open among the 200 last updated, and the commits of the branch of those days.
    */
-  async read(repo: string, branch: string, days: number): Promise<{ pulls: RawPull[]; commits: RawCommit[] }> {
+  async read(repo: string, branch: string, days: number, fresh = false): Promise<{ pulls: RawPull[]; commits: RawCommit[] }> {
     const key = `${repo} ${branch} ${days}`;
     const hit = this.kept.get(key);
-    if (hit && this.now() - hit.at < TTL_MS) return hit.value;
+    if (hit && !fresh) {
+      // old: answered as it is, and read again for the next request (a failure keeps what there was)
+      if (this.now() - hit.at >= TTL_MS) this.once(key, repo, branch, days).catch(() => undefined);
+      return hit.value;
+    }
+    return this.once(key, repo, branch, days);
+  }
+
+  /** One reading at a time for a repository: who asks meanwhile waits for the same one. */
+  private once(key: string, repo: string, branch: string, days: number) {
+    let p = this.reading.get(key);
+    if (!p) {
+      p = this.fetchAll(key, repo, branch, days).finally(() => this.reading.delete(key));
+      this.reading.set(key, p);
+    }
+    return p;
+  }
+
+  private async fetchAll(key: string, repo: string, branch: string, days: number): Promise<{ pulls: RawPull[]; commits: RawCommit[] }> {
     const [owner, name] = repo.split('/');
     const since = this.now() - days * 86_400_000;
     const pulls: RawPull[] = [];
@@ -87,10 +107,5 @@ export class ChangeReader {
     const value = { pulls, commits };
     this.kept.set(key, { at: this.now(), value });
     return value;
-  }
-
-  /** Forget what is kept (the Refresh button). */
-  forget() {
-    this.kept.clear();
   }
 }

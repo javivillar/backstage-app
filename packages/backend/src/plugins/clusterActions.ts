@@ -80,8 +80,8 @@ export class ArgoClient {
 
   /** Every application: where it reads from (repository and path) and where it is (sync state and revision). Read only. */
   async list(): Promise<Array<{ name: string; repo?: string; path?: string; sync?: string; revision?: string; finishedAt?: string }>> {
-    const fields = 'items.metadata.name,items.spec.source,items.status.sync.status,items.status.sync.revision,items.status.operationState.finishedAt';
-    const res = await this.fetchFn(`${this.instance.url}/api/v1/applications?fields=${encodeURIComponent(fields)}`, { headers: { Authorization: `Bearer ${await this.bearer()}` } });
+    // the whole list: asked for some fields only (?fields=), Argo CD leaves out the source and the revision
+    const res = await this.fetchFn(`${this.instance.url}/api/v1/applications`, { headers: { Authorization: `Bearer ${await this.bearer()}` } });
     if (!res.ok) throw new Error(`Argo CD answered ${res.status}`);
     const body = (await res.json()) as { items?: ArgoAppRaw[] | null };
     return (body.items ?? []).map(a => ({
