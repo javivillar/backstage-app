@@ -758,11 +758,13 @@ const OwnSecrets = ({ declaring: d, app, declare, onPull }: { declaring: Declari
         ]}
       />
       <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, alignItems: 'center' }}>
-        <Box component="span" title={d.mayDeclare ? undefined : t('sx.own.denied')}>
-          <Button variant="contained" disableElevation size="small" disabled={!d.mayDeclare || open} onClick={start}>
-            {t('sx.own.declare')}
-          </Button>
-        </Box>
+        {!open && (
+          <Box component="span" title={d.mayDeclare ? undefined : t('sx.own.denied')}>
+            <Button variant="contained" disableElevation size="small" disabled={!d.mayDeclare} onClick={start}>
+              {t('sx.own.declare')}
+            </Button>
+          </Box>
+        )}
         {!d.mayDeclare && hint(t('sx.own.denied'))}
         {pull && !open && (
           <Typography variant="caption" role="status">
