@@ -15,7 +15,8 @@ This repository contains code for the [Backstage](https://backstage.io) images u
 - [Changes asked for](docs/pending-changes.md): the pull requests a page of the console opened, their state, Refresh,
   the link to accept them and Cancel, on every page that changes something by pull request.
 - [Secrets of an application](docs/app-secrets.md): the tab Secrets of a business application — which secrets it has,
-  where they come from, who reads them, and seeing one value with a reason and a record.
+  where they come from, who reads them, and seeing one value with a reason and a record; and the secrets the
+  application declares itself: declared by pull request, their value set from the tab in each stage.
 - [Changes](docs/changes.md): the register of changes of each console (platform, cluster, portal) — every pull
   request, who asked for it, who approved it and whether it is in service.
 

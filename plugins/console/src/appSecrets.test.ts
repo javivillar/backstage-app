@@ -1,4 +1,4 @@
-import { type AppSecret, figures, filterSecrets, groupUses, person } from './appSecrets';
+import { type AppSecret, declareFault, figures, filterSecrets, groupUses, keyName, person } from './appSecrets';
 
 const secret = (name: string, over: Partial<AppSecret> = {}): AppSecret => ({ name, type: 'Opaque', origin: 'generated', keys: [{ name: 'PASSWORD', uses: [] }], usedBy: [{ workload: 'petstore-api', kind: 'Deployment' }], days: 10, state: 'ok', shows: 'owners', ...over });
 const SECRETS = [
@@ -24,9 +24,9 @@ describe('the secrets shown', () => {
 
 describe('the figures', () => {
   it('count secrets, values, the ones in use and the ones that need attention', () => {
-    const views = [{ result: 'shown' }, { result: 'refused' }, { result: 'shown' }].map(v => ({ at: '', user: '', namespace: '', secret: '', key: '', reason: '', ...v })) as never;
+    const views = [{ result: 'done' }, { result: 'refused' }, { result: 'done', action: 'set' }, { result: 'failed', action: 'set' }].map(v => ({ at: '', user: '', namespace: '', secret: '', key: '', reason: '', action: 'shown', ...v })) as never;
     const f = figures({ secrets: SECRETS, views });
-    expect(f).toMatchObject({ secrets: 4, values: 5, used: 3, bad: 2, generated: 1, shown: 2 });
+    expect(f).toMatchObject({ secrets: 4, values: 5, used: 3, bad: 2, generated: 1, declared: 0, shown: 2 });
     expect(f.oldest?.name).toBe('petstore-alerts');
     expect(figures({ secrets: [], views: [] }).oldest).toBeUndefined();
   });
@@ -47,5 +47,32 @@ describe('the uses of a value', () => {
   });
   it('names a person without the ref', () => {
     expect(person('user:default/javi')).toBe('javi');
+  });
+});
+
+describe('a secret the application declares', () => {
+  const own = secret('petstore-oneke-maps', { origin: 'declared', state: 'waiting', keys: [{ name: 'MAPS_API_KEY', uses: [], set: false }] });
+  it('is counted, filtered and needs attention while it waits for a value', () => {
+    expect(figures({ secrets: [...SECRETS, own], views: [] })).toMatchObject({ declared: 1, bad: 3 });
+    expect(filterSecrets([...SECRETS, own], 'declared', '').map(s => s.name)).toEqual(['petstore-oneke-maps']);
+    expect(filterSecrets([...SECRETS, own], 'bad', '').map(s => s.name)).toContain('petstore-oneke-maps');
+  });
+  it('has value names written as environment variables', () => {
+    expect(keyName(' maps api-key ')).toBe('MAPS_API_KEY');
+    expect(keyName('Token')).toBe('TOKEN');
+  });
+  it('is checked before it is asked for', () => {
+    const d = { reserved: ['s3'], names: ['payments'], reservedKeyPrefixes: ['DB_', 'SERVER_PORT'] };
+    const ask = { name: 'maps', description: 'Map tiles', keys: ['MAPS_API_KEY'], workloads: ['api'] };
+    expect(declareFault(ask, d)).toBeUndefined();
+    expect(declareFault({ ...ask, name: 'Maps' }, d)).toBe('sx.own.fault.name');
+    expect(declareFault({ ...ask, name: 'maps-' }, d)).toBe('sx.own.fault.name');
+    expect(declareFault({ ...ask, keys: ['DB_PASSWORD'] }, d)).toBe('sx.own.fault.prefix');
+    expect(declareFault({ ...ask, name: 's3' }, d)).toBe('sx.own.fault.reserved');
+    expect(declareFault({ ...ask, name: 'payments' }, d)).toBe('sx.own.fault.taken');
+    expect(declareFault({ ...ask, description: ' ' }, d)).toBe('sx.own.fault.what');
+    expect(declareFault({ ...ask, keys: [] }, d)).toBe('sx.own.fault.keys');
+    expect(declareFault({ ...ask, keys: ['1A'] }, d)).toBe('sx.own.fault.key');
+    expect(declareFault({ ...ask, workloads: [] }, d)).toBe('sx.own.fault.workloads');
   });
 });
