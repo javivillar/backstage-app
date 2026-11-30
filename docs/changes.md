@@ -63,6 +63,10 @@ person" is not detected for the changes asked from the console.
 | Cancelled | closed without merging |
 | No pull request | a commit of the main branch that belongs to no pull request |
 
+The copy of the documents that the operations assistant answers from (`charts/opsassistant-oneke/files/docs/`,
+written by `gen-techdocs.py` in almost every pull request) does not count: a change is not held as "not applied"
+because the assistant has not taken its documents yet.
+
 ### Applied on the host
 
 A change of the repository of the host (`console.infra.repo`) is applied by the host, which follows the main branch
