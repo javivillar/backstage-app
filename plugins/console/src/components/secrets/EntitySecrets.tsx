@@ -285,14 +285,18 @@ const SecretDetail = ({ secret: s, data, actions, onShown, onPull }: { secret: A
   // the value hides itself, and the page forgets it
   useEffect(() => {
     if (!open) return undefined;
-    setLeft(open.seconds);
+    // the countdown lives in the timer: a second effect on `left` would still see the 0 of before the value came,
+    // and hide it at once
+    let seconds = open.seconds;
+    setLeft(seconds);
     setCopied(false);
-    const timer = setInterval(() => setLeft(n => n - 1), 1000);
+    const timer = setInterval(() => {
+      seconds -= 1;
+      setLeft(seconds);
+      if (seconds <= 0) setOpen(undefined);
+    }, 1000);
     return () => clearInterval(timer);
   }, [open]);
-  useEffect(() => {
-    if (open && left <= 0) setOpen(undefined);
-  }, [open, left]);
 
   const platform = s.shows === 'admins';
   const mayShow = data.may && data.recorded && (!platform || data.admin);
