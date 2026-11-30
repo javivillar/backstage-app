@@ -72,15 +72,25 @@ describe('whether Argo CD has a merged change', () => {
   it('is applied when every application that reads it is synced at a revision with the merge', () => {
     expect(appliedOf(merged(), 'r', [app(), app({ name: 'other', path: 'charts/other' })], dateOf)).toEqual({ state: 'applied', apps: ['cnoe-oneke'], at: '2026-11-21T10:05:00Z' });
   });
-  it('is pending while Argo CD is at an older revision, or at one that was not read', () => {
+  it('is pending while Argo CD is at an older revision', () => {
     expect(appliedOf(merged(), 'r', [app({ revision: 'old' })], dateOf)?.state).toBe('pending');
-    expect(appliedOf(merged(), 'r', [app({ revision: 'gone' })], dateOf)?.state).toBe('pending');
+  });
+  it('says nothing when Argo CD is at a revision that was not read: it may be newer than what was read', () => {
+    expect(appliedOf(merged(), 'r', [app({ revision: 'gone' })], dateOf)).toBeUndefined();
+    expect(appliedOf(merged(), 'r', [app({ revision: undefined })], dateOf)).toBeUndefined();
   });
   it('is not applied when the application differs from Git', () => {
     expect(appliedOf(merged(), 'r', [app({ sync: 'OutOfSync' })], dateOf)).toEqual({ state: 'unapplied', apps: ['cnoe-oneke'] });
     // an application that differs in something else, synchronised with success after the merge, has the change
     expect(appliedOf(merged(), 'r', [app({ sync: 'OutOfSync', phase: 'Succeeded' })], dateOf)?.state).toBe('applied');
     expect(appliedOf(merged(), 'r', [app({ sync: 'OutOfSync', phase: 'Succeeded', finishedAt: '2026-11-20T00:00:00Z' })], dateOf)?.state).toBe('unapplied');
+  });
+  it('does not wait for the assistant to take the generated copy of the documents', () => {
+    const ops = app({ name: 'opsassistant-oneke', path: 'charts/opsassistant-oneke', sync: 'OutOfSync', finishedAt: '2026-11-08T00:00:00Z' });
+    const bump = merged({ paths: ['charts/cnoe-oneke/Chart.yaml', 'charts/opsassistant-oneke/files/docs/cnoe-oneke/CONSOLE.md'] });
+    expect(appliedOf(bump, 'r', [app(), ops], dateOf)).toMatchObject({ state: 'applied', apps: ['cnoe-oneke'] });
+    // a change of the assistant itself still does
+    expect(appliedOf(merged({ paths: ['charts/opsassistant-oneke/values.yaml'] }), 'r', [app(), ops], dateOf)).toEqual({ state: 'unapplied', apps: ['opsassistant-oneke'] });
   });
   it('says nothing when no application reads what it touches, or for another repository', () => {
     expect(appliedOf(merged({ paths: ['catalog/a.yaml'] }), 'r', [app()], dateOf)).toBeUndefined();

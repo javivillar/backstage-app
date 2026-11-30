@@ -4,8 +4,9 @@
  *
  * One GraphQL request for a page of 50 pull requests and one for the commits, whatever the number of pull requests
  * (the REST API needs three requests for each one). Reading a busy repository takes several seconds, so what was read
- * is always answered at once: when it is older than two minutes it is read again behind, for the next one who asks.
- * Only Refresh waits for GitHub.
+ * is answered at once: when it is older than two minutes it is read again behind, for the next one who asks. Refresh
+ * waits for GitHub, and so does a request that finds what was read older than ten minutes (the plugin reads again
+ * every five, so that does not happen while GitHub answers).
  */
 import type { RawCommit, RawPull } from './changesModel';
 
@@ -35,6 +36,8 @@ type PullsData = { repository?: { pullRequests?: { pageInfo: { hasNextPage: bool
 type CommitsData = { repository?: { ref?: { target?: { history?: { nodes: RawCommit[] } } } } };
 
 const TTL_MS = 120_000;
+/** what was read is never answered when older than this: the request waits for GitHub instead */
+const MAX_STALE_MS = 600_000;
 /** pages of 50 pull requests read at most for a repository */
 const MAX_PAGES = 4;
 
@@ -68,9 +71,10 @@ export class ChangeReader {
   async read(repo: string, branch: string, days: number, fresh = false): Promise<{ pulls: RawPull[]; commits: RawCommit[] }> {
     const key = `${repo} ${branch} ${days}`;
     const hit = this.kept.get(key);
-    if (hit && !fresh) {
-      // old: answered as it is, and read again for the next request (a failure keeps what there was)
-      if (this.now() - hit.at >= TTL_MS) this.once(key, repo, branch, days).catch(() => undefined);
+    const age = hit ? this.now() - hit.at : Infinity;
+    if (hit && !fresh && age < MAX_STALE_MS) {
+      // a little old: answered as it is, and read again for the next request (a failure keeps what there was)
+      if (age >= TTL_MS) this.once(key, repo, branch, days).catch(() => undefined);
       return hit.value;
     }
     return this.once(key, repo, branch, days);
