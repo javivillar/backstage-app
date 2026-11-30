@@ -147,9 +147,12 @@ export default createBackendPlugin({
         });
         httpRouter.use(router);
         // the first reading takes several seconds: done once at start, so that nobody waits for it on the page
-        setTimeout(() => {
-          for (const { repo, branch } of Object.values(repos)) reader.read(repo, branch, DEFAULT_DAYS).catch(e => logger.warn(`changes: ${repo}: ${(e as Error).message}`));
-        }, 30_000).unref();
+        // and again every five minutes: what the page shows is never older than that, and never waited for
+        const readAll = () => {
+          for (const { repo, branch } of Object.values(repos)) reader.read(repo, branch, DEFAULT_DAYS, true).catch(e => logger.warn(`changes: ${repo}: ${(e as Error).message}`));
+        };
+        setTimeout(readAll, 30_000).unref();
+        setInterval(readAll, 300_000).unref();
         logger.info(`changes: the register reads ${Object.values(repos).map(r => r.repo).join(', ')}`);
       },
     });

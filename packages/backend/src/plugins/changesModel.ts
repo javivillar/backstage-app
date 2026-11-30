@@ -239,8 +239,9 @@ export const checksOf = (p: RawPull): Change['checks'] => ROLLUP[p.commits?.node
  * Whether Argo CD has a merged pull request: from the applications that read a path it touches. They all must be at
  * a revision not older than the merge, and either Synced or synchronised with success after the merge (an application
  * that always differs from Git in something else has still applied the change). Undefined when it touches no
- * application (nothing for Argo CD to do).
- * `dateOf`: the date of a commit of the main branch, undefined when it is older than what was read.
+ * application (nothing for Argo CD to do), and when the revision of one of them is not among the commits read (it is
+ * newer than what was read, or older than all of it: nothing can be said).
+ * `dateOf`: the date of a commit of the main branch, undefined when it was not read.
  */
 export function appliedOf(p: RawPull, repo: string, apps: ArgoApp[], dateOf: (sha: string) => string | undefined): { state: 'applied' | 'pending' | 'unapplied'; apps: string[]; at?: string } | undefined {
   if (!p.mergedAt) return undefined;
@@ -249,10 +250,9 @@ export function appliedOf(p: RawPull, repo: string, apps: ArgoApp[], dateOf: (sh
   const mine = apps.filter(a => a.path && (a.repo ?? '').toLowerCase().replace(/\.git$/, '').endsWith(name) && files.some(f => f.startsWith(`${a.path!.replace(/\/+$/, '')}/`)));
   if (!mine.length) return undefined;
   const merged = Date.parse(p.mergedAt);
-  const has = (a: ArgoApp) => {
-    const at = a.revision ? dateOf(a.revision) : undefined;
-    return !!at && Date.parse(at) >= merged;
-  };
+  const revisionAt = (a: ArgoApp) => (a.revision ? dateOf(a.revision) : undefined);
+  if (mine.some(a => !revisionAt(a))) return undefined;
+  const has = (a: ArgoApp) => Date.parse(revisionAt(a)!) >= merged;
   const names = mine.map(a => a.name).sort();
   const behind = mine.filter(a => !has(a));
   if (behind.length) return { state: 'pending', apps: behind.map(a => a.name).sort() };
