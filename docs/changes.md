@@ -33,7 +33,8 @@ cluster). No existing screen is changed.
   request, people, what it affects). **Export the register** saves what is listed as CSV.
 - **One change** (select a row): its path in five steps — asked, checks, reviewed, approved, in service — with who and
   when, a warning when a step was skipped, the files it changes and the link to GitHub.
-- **Refresh** reads GitHub and Argo CD again; otherwise what was read is kept two minutes.
+- **Refresh** reads GitHub, Argo CD and the host again. Otherwise the backend reads GitHub on its own every five
+  minutes, so the page opens at once with what was last read (never older than ten minutes).
 
 ## Who asked and who approved
 
@@ -55,7 +56,7 @@ person" is not detected for the changes asked from the console.
 |---|---|
 | Waiting for approval | open; nothing against merging it |
 | Waiting · checks running / checks fail / conflict | open; why it cannot be approved yet |
-| Approved | merged; nothing says more (a change no Argo CD application reads, the repository of the images, or a host that does not say where it is) |
+| Approved | merged; nothing says more (a change no Argo CD application reads, an application at a revision that was not read, the repository of the images, or a host that does not say where it is) |
 | Applied | merged, and every Argo CD application that reads a path it touches is at a revision with the merge, and Synced or synchronised with success after it |
 | Approved, not applied yet | merged; one of those applications is still at an older revision |
 | Approved, not applied | merged; the Argo CD application has the revision but is OutOfSync and has not synchronised with success since; or the host failed to apply it |

@@ -72,9 +72,12 @@ describe('whether Argo CD has a merged change', () => {
   it('is applied when every application that reads it is synced at a revision with the merge', () => {
     expect(appliedOf(merged(), 'r', [app(), app({ name: 'other', path: 'charts/other' })], dateOf)).toEqual({ state: 'applied', apps: ['cnoe-oneke'], at: '2026-11-21T10:05:00Z' });
   });
-  it('is pending while Argo CD is at an older revision, or at one that was not read', () => {
+  it('is pending while Argo CD is at an older revision', () => {
     expect(appliedOf(merged(), 'r', [app({ revision: 'old' })], dateOf)?.state).toBe('pending');
-    expect(appliedOf(merged(), 'r', [app({ revision: 'gone' })], dateOf)?.state).toBe('pending');
+  });
+  it('says nothing when Argo CD is at a revision that was not read: it may be newer than what was read', () => {
+    expect(appliedOf(merged(), 'r', [app({ revision: 'gone' })], dateOf)).toBeUndefined();
+    expect(appliedOf(merged(), 'r', [app({ revision: undefined })], dateOf)).toBeUndefined();
   });
   it('is not applied when the application differs from Git', () => {
     expect(appliedOf(merged(), 'r', [app({ sync: 'OutOfSync' })], dateOf)).toEqual({ state: 'unapplied', apps: ['cnoe-oneke'] });
