@@ -149,3 +149,44 @@ describe('the five networks of a programme in the zone view', () => {
     expect(z.drift).toContainEqual({ zone: 'nato', program: 'sirtap', kind: 'network', name: 'nato-sirtap-admin', detail: 'declared in network.toml, not in OpenNebula' });
   });
 });
+
+describe('the cluster servers in the zone view', () => {
+  const backup = {
+    name: 'vm-nato-sirtap-backup-0', kind: 'backup', id: '41', state: 'RUNNING', image: 'refresquito-backup-ubuntu2404-0.1.0', cpu: 2, memory_mb: 4096,
+    disks: [{ name: 'vm-nato-sirtap-backup-0-data', gb: 200, kind: 'data' }],
+    addresses: { common: '10.102.51.6', backup: '10.102.201.6', admin: '10.102.151.6' },
+    aliases: ['backup.nato.sirtap.iaas.refresquito.io'],
+    checks: [{ id: 'ca', label: 'Certificate authority', ok: true, detail: '' }, { id: 'openbao', label: 'Secret store', ok: null, detail: 'not read' }],
+  };
+  const withServers = {
+    ...raw,
+    servers: { policy: {
+      core: { image: 'refresquito-core-ubuntu2404-0.1.0', registered: true, cpu: [2, 4], memory_mb: [4096, 6144, 8192], data_gb: [20, 40, 80], address: 5, aliases: ['keycloak', 'ca', 'secrets'] },
+      backup: { image: 'refresquito-backup-ubuntu2404-0.1.0', registered: false, cpu: [2, 4], memory_mb: [2048, 4096], data_gb: [100, 200, 500], address: 6, aliases: ['backup'], vault: ['folder'] },
+    } },
+    zones: [{ ...raw.zones[1], programs: [{ ...raw.zones[1].programs[0], kind: 'programme', vm_ca: false, servers: { core: null, backup }, kept_disks: [{ name: 'vm-nato-sirtap-core-0-data', gb: 40, kind: 'data', server: 'core' }] }] }],
+    reconcile: { clusters: [], servers: [{ file: 'nato-sirtap-core.json', zone: 'nato', program: 'sirtap', kind: 'core', action: 'server-create', state: 'refused', detail: 'no VM CA' }] },
+  };
+
+  it('passes the policy, the servers of a programme, its kept disks and what the host did', () => {
+    const z = summariseZone(withServers);
+    expect(z.servers?.policy.core).toEqual({ image: 'refresquito-core-ubuntu2404-0.1.0', registered: true, cpu: [2, 4], memoryMb: [4096, 6144, 8192], dataGb: [20, 40, 80], address: 5, aliases: ['keycloak', 'ca', 'secrets'] });
+    expect(z.servers?.policy.backup).toMatchObject({ registered: false, vault: ['folder'], address: 6 });
+    const p = z.zones[0].programs[0];
+    expect(p.vmCa).toBe(false);
+    expect(p.servers?.core).toBeUndefined();
+    expect(p.servers?.backup).toMatchObject({ name: 'vm-nato-sirtap-backup-0', kind: 'backup', id: '41', state: 'RUNNING', cpu: 2, memoryMb: 4096, disks: [{ name: 'vm-nato-sirtap-backup-0-data', gb: 200, kind: 'data' }], addresses: { common: '10.102.51.6', backup: '10.102.201.6', admin: '10.102.151.6' }, aliases: ['backup.nato.sirtap.iaas.refresquito.io'] });
+    // a check the host cannot tell stays null: not known, never "failed"
+    expect(p.servers?.backup?.checks.map(c => [c.id, c.ok])).toEqual([['ca', true], ['openbao', null]]);
+    expect(p.keptDisks).toEqual([{ name: 'vm-nato-sirtap-core-0-data', gb: 40, kind: 'data', server: 'core' }]);
+    expect(z.reconcile?.servers).toEqual([{ file: 'nato-sirtap-core.json', zone: 'nato', program: 'sirtap', kind: 'core', action: 'server-create', state: 'refused', detail: 'no VM CA' }]);
+  });
+
+  it('adds nothing for a host older than the cluster servers', () => {
+    const z = summariseZone({ ...raw, reconcile: { clusters: [] } });
+    expect(z.servers).toBeUndefined();
+    const p = z.zones[0].programs[0];
+    expect('servers' in p || 'vmCa' in p || 'keptDisks' in p).toBe(false);
+    expect(z.reconcile && 'servers' in z.reconcile).toBe(false);
+  });
+});

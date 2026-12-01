@@ -41,6 +41,15 @@ export type ZoneVm = {
 };
 export type ZoneNetwork = { name: string; role?: string; cidr: string; vlan?: number | string; exists: boolean; state?: string; leases: number; drift: string[] };
 export type ZoneSecurityGroup = { name: string; role?: string; exists: boolean; source?: string; rules: string[]; extra: string[]; missing: string[] };
+/** A cluster server of a programme (design 2026-12-01): the core server or the backup server, a VM outside Kubernetes. */
+export type ServerKind = 'core' | 'backup';
+/** What a server may be ([servers.<kind>] of network.toml) and whether its image is registered in OpenNebula. */
+export type ServerPolicy = { image: string; registered: boolean; cpu: number[]; memoryMb: number[]; dataGb: number[]; /** host octet on common, backup and admin */ address?: number; aliases: string[]; /** backup: where the protected copies may go now */ vault?: string[] };
+/** kind: data | vault; server: on a kept disk, the kind of server it belonged to */
+export type ServerDisk = { name: string; gb: number; kind: string; server?: string };
+/** What the host sees of a service of the server without credentials. ok null: not known. */
+export type ServerCheck = { id: string; label: string; ok: boolean | null; detail?: string };
+export type ClusterServer = { name: string; kind: string; id?: string; state: string; image?: string; cpu?: number; memoryMb?: number; disks: ServerDisk[]; addresses: { common?: string; backup?: string; admin?: string }; aliases: string[]; checks: ServerCheck[] };
 export type ZoneProgram = {
   name: string;
   id: string;
@@ -53,6 +62,12 @@ export type ZoneProgram = {
   networks: ZoneNetwork[];
   securityGroups: ZoneSecurityGroup[];
   vms: ZoneVm[];
+  /** false: the programme has no VM certificate authority on the host yet (vm-pki); missing from an older host */
+  vmCa?: boolean;
+  /** its cluster servers; missing from a host older than the cluster servers, or on a segregation that is not a programme */
+  servers?: { core?: ClusterServer; backup?: ClusterServer };
+  /** data disks kept after a server was deleted */
+  keptDisks?: ServerDisk[];
 };
 export type Zone = {
   name: string;
@@ -87,10 +102,10 @@ export type ClusterProfile = {
 };
 /** A node image a new cluster may choose ([kubernetes] node_images of network.toml): its OS and the Kubernetes it carries. */
 export type NodeImage = { name: string; os?: string; kubernetes?: string; default: boolean };
-export type ReconcileStep = { file?: string; zone?: string; program?: string; action: string; state: string; detail?: string; at?: string };
+export type ReconcileStep = { file?: string; zone?: string; program?: string; /** of a server step: core | backup */ kind?: string; action: string; state: string; detail?: string; at?: string };
 /** What the host did following main (configuration.py reconcile). */
 export type ActionResult = { file: string; kind: string; zone?: string; program?: string; vm?: string; requested_by?: string; state: string; detail?: string; at?: string };
-export type ReconcileStatus = { started?: string; finished?: string; error?: string | null; segregation?: { state: string; detail?: string; at?: string } | null; clusters: ReconcileStep[]; actions?: ActionResult[] };
+export type ReconcileStatus = { started?: string; finished?: string; error?: string | null; segregation?: { state: string; detail?: string; at?: string } | null; clusters: ReconcileStep[]; /** the cluster servers; missing from an older host */ servers?: ReconcileStep[]; actions?: ActionResult[] };
 /** Read-only copy of the Templates and Storage sections of OpenNebula (topology.py inventory_view; secrets already hidden). */
 export type Inventory = {
   vmTemplates: Array<{ id: string; name: string; owner?: string; group?: string; registered?: string; vrouter: boolean; cpu?: string; vcpu?: string; memoryMb: number; disks: string[]; networks: string[]; instances: string[]; text: string }>;
@@ -114,6 +129,8 @@ export type ZoneView = {
   kubernetes?: { profiles: ClusterProfile[]; defaultProfile?: string; template?: string; nodeImages?: NodeImage[] };
   capacity?: { freeMemoryMb?: number; reservedMemoryMb?: number; schedulableMemoryMb?: number };
   reconcile?: ReconcileStatus;
+  /** what a cluster server may be; missing when the host is older than the cluster servers */
+  servers?: { policy: Partial<Record<ServerKind, ServerPolicy>> };
   consoleVms?: { applied?: string; vms: ConsoleVmStatus[] };
   inventory?: Inventory;
   warnings: string[];
@@ -173,6 +190,44 @@ const when = (v: unknown) => (typeof v === 'number' && v > 0 ? new Date(v * 1000
 const strs = (v: unknown) => (Array.isArray(v) ? v.map(str) : []);
 const list = (v: unknown): Raw[] => (Array.isArray(v) ? v : []);
 
+const nums = (v: unknown): number[] => (Array.isArray(v) ? v.map(Number).filter(Number.isFinite) : []);
+const disk = (d: Raw): ServerDisk => ({ name: str(d.name), gb: Number(d.gb ?? 0), kind: str(d.kind) || 'data', ...(d.server ? { server: str(d.server) } : {}) });
+
+/** A cluster server as the host publishes it (servers.view of the host), or undefined when the programme has none. */
+function server(x: Raw | null | undefined): ClusterServer | undefined {
+  if (!x || typeof x !== 'object') return undefined;
+  const a = x.addresses && typeof x.addresses === 'object' ? x.addresses : {};
+  return {
+    name: str(x.name),
+    kind: str(x.kind),
+    id: x.id !== undefined && x.id !== null && x.id !== '' ? str(x.id) : undefined,
+    state: str(x.state) || '?',
+    image: x.image ? str(x.image) : undefined,
+    cpu: typeof x.cpu === 'number' ? x.cpu : undefined,
+    memoryMb: typeof x.memory_mb === 'number' ? x.memory_mb : undefined,
+    disks: list(x.disks).map(disk),
+    addresses: { common: a.common ? str(a.common) : undefined, backup: a.backup ? str(a.backup) : undefined, admin: a.admin ? str(a.admin) : undefined },
+    aliases: strs(x.aliases),
+    checks: list(x.checks).map(c => ({ id: str(c.id), label: str(c.label) || str(c.id), ok: typeof c.ok === 'boolean' ? c.ok : null, detail: c.detail ? str(c.detail) : undefined })),
+  };
+}
+
+/** The policy of the cluster servers ([servers] of network.toml through the host view), or undefined from an older host. */
+function serversPolicy(raw: Raw | undefined | null): ZoneView['servers'] {
+  const p = raw?.policy;
+  if (!p || typeof p !== 'object') return undefined;
+  const policy: Partial<Record<ServerKind, ServerPolicy>> = {};
+  for (const kind of ['core', 'backup'] as const) {
+    const x = p[kind];
+    if (!x || typeof x !== 'object') continue;
+    policy[kind] = {
+      image: str(x.image), registered: x.registered === true, cpu: nums(x.cpu), memoryMb: nums(x.memory_mb), dataGb: nums(x.data_gb),
+      address: typeof x.address === 'number' ? x.address : undefined, aliases: strs(x.aliases), ...(Array.isArray(x.vault) ? { vault: strs(x.vault) } : {}),
+    };
+  }
+  return { policy };
+}
+
 /** The inventory of topology.json in the shape of the console (undefined when the host did not read OpenNebula). */
 export function inventory(raw: Raw | undefined | null): Inventory | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
@@ -229,7 +284,12 @@ export function summariseZone(raw: Raw): ZoneView {
         const c = p.cluster;
         const cluster = c ? { name: str(c.name), state: str(c.state), vip: c.vip || undefined, roles: c.roles ?? {}, fqdn: c.fqdn || undefined } : undefined;
         if (cluster && /not read|failed|error/i.test(cluster.state)) drift.push({ zone, program, kind: 'cluster', name: cluster.name, detail: `OneFlow says: ${cluster.state}` });
-        return { name: program, id: str(p.id), status: str(p.status), ok: typeof p.ok === 'boolean' ? p.ok : null, kind: p.kind ? str(p.kind) : undefined, fqdn: p.fqdn || undefined, cluster, networks, securityGroups, vms: (p.vms ?? []).map(vm) };
+        return { name: program, id: str(p.id), status: str(p.status), ok: typeof p.ok === 'boolean' ? p.ok : null, kind: p.kind ? str(p.kind) : undefined, fqdn: p.fqdn || undefined, cluster, networks, securityGroups, vms: (p.vms ?? []).map(vm),
+          // the cluster servers (only what a newer host publishes: nothing is added for an older one)
+          ...(typeof p.vm_ca === 'boolean' ? { vmCa: p.vm_ca } : {}),
+          ...(p.servers && typeof p.servers === 'object' ? { servers: { core: server(p.servers.core), backup: server(p.servers.backup) } } : {}),
+          ...(Array.isArray(p.kept_disks) ? { keptDisks: p.kept_disks.map(disk) } : {}),
+        };
       });
       return { name: zone, label: z.label || undefined, status: str(z.status), block: z.block || undefined, router, transit, programs };
     });
@@ -290,7 +350,8 @@ export function summariseZone(raw: Raw): ZoneView {
         }
       : undefined,
     capacity: raw.capacity ? { freeMemoryMb: raw.capacity.schedulable_memory_mb ?? raw.capacity.free_memory_mb ?? undefined, reservedMemoryMb: raw.capacity.reserved_memory_mb ?? undefined, schedulableMemoryMb: raw.capacity.schedulable_memory_mb ?? undefined } : undefined,
-    reconcile: rc ? { started: rc.started, finished: rc.finished, error: rc.error ?? null, segregation: rc.segregation ?? null, clusters: Array.isArray(rc.clusters) ? rc.clusters : [], actions: Array.isArray(rc.actions) ? rc.actions : [] } : undefined,
+    reconcile: rc ? { started: rc.started, finished: rc.finished, error: rc.error ?? null, segregation: rc.segregation ?? null, clusters: Array.isArray(rc.clusters) ? rc.clusters : [], ...(Array.isArray(rc.servers) ? { servers: rc.servers } : {}), actions: Array.isArray(rc.actions) ? rc.actions : [] } : undefined,
+    servers: serversPolicy(raw.servers),
     consoleVms: cv && Array.isArray(cv.vms) ? { applied: cv.applied ? str(cv.applied) : undefined, vms: cv.vms as ConsoleVmStatus[] } : undefined,
     inventory: inventory(raw.inventory),
     warnings: (raw.warnings ?? []).map(str),

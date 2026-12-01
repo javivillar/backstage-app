@@ -107,6 +107,19 @@ describe('infrastructure as code from the console', () => {
     expect(removeSegregation(TOML, v, [{ zone: 'nato', program: 'cistest', delete: true }], 0, [], 'nato', 'cistest')).toHaveProperty('text');
   });
 
+  it('keeps a segregation that has a cluster server or a data disk kept from one', () => {
+    const withServer = (more: Record<string, unknown>): ZoneView => {
+      const v = view();
+      v.zones[0].programs.push({ name: 'cistest', id: 'nato-cistest', status: '', ok: true, networks: [], securityGroups: [], vms: [], ...more } as ZoneView['zones'][number]['programs'][number]);
+      return v;
+    };
+    const core = { name: 'vm-nato-cistest-core-0', kind: 'core', state: 'RUNNING', disks: [], addresses: {}, aliases: [], checks: [] };
+    expect(removeSegregation(TOML, withServer({ servers: { core } }), [], 0, [], 'nato', 'cistest')).toMatch(/has the core server vm-nato-cistest-core-0: delete the server first.*must not inherit its identity and secrets/);
+    const kept = removeSegregation(TOML, withServer({ servers: {}, keptDisks: [{ name: 'vm-nato-cistest-core-0-data', gb: 40, kind: 'data', server: 'core' }] }), [], 0, [], 'nato', 'cistest');
+    expect(kept).toMatch(/keeps the data disk vm-nato-cistest-core-0-data: purge its data disk on the host first \(sudo \.\/configuration\.py server-destroy nato cistest core --purge-data\)/);
+    expect(removeSegregation(TOML, withServer({ servers: {}, keptDisks: [] }), [], 0, [], 'nato', 'cistest')).toHaveProperty('text');
+  });
+
   it('deletes a cluster, never the one of the console', () => {
     expect(deleteCluster(view(), undefined, ['nato/sirtap'], 'nato', 'sirtap', 'u')).toMatch(/this console/);
     expect(deleteCluster(view(), undefined, [], 'nato', 'sirtap', 'u')).toMatchObject({ zone: 'nato', program: 'sirtap', delete: true });

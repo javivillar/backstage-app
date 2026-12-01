@@ -10,6 +10,7 @@ import { summariseZone, type ZoneView } from './clusterZone';
 import { cancelHandler, PullReader, pullsHandler } from './consolePulls';
 import { type ComponentRequest, componentName, type ConsolePull, GitHubFiles, refuse, refuseComponent, type VmPolicy, type VmRequest, vmFileName, workspaceState } from './clusterVms';
 import { actionRequest, addSegregation, type ClusterFile, clusterFileName, deleteCluster, refuseCluster, removeSegregation, scaleCluster, segregationNetworks, segregationPullText } from './clusterInfra';
+import { deleteServer, refuseServer, type ServerFile, serverDeletePullText, serverFileName, serverPullText, serverSlug, serverVmName } from './clusterServers';
 import { type ClusterOverview, prometheusQuery, type Query, readOverview } from './clusterOverview';
 import { NAMESPACE_NAME, type NamespaceLive, readNamespace } from './clusterNamespace';
 import { type K8sEvent, type K8sWorkload, type NamespaceWorkloads, summariseWorkloads } from './clusterWorkloads';
@@ -120,12 +121,14 @@ async function readNetwork(kc: KubeConfig, query?: Query): Promise<ClusterNetwor
  *   POST /api/cluster/zone/vms/delete  { zone, program, name }               pull request that deletes it
  *        One file per VM in console.vms.chart/vms of console.vms.repo: merged, Argo CD syncs console-vms-oneke and
  *        Crossplane (provider-terraform) creates the VM in OpenNebula; its Workspace says how it goes.
- *   GET  /api/cluster/infra            { allowed, pulls, clusters }: open PRs of segregations/clusters, cluster files
+ *   GET  /api/cluster/infra            { allowed, pulls, clusters, servers }: open PRs of segregations/clusters/servers, cluster and server files
  *   POST /api/cluster/infra/segregations    { zone, program, kind?, test? }         PR adding the programme to network.toml (test: a laboratory programme)
  *   POST /api/cluster/infra/clusters        { zone, program, profile, workers? }    PR adding clusters/<zone>-<program>.json
  *   POST /api/cluster/infra/clusters/scale  { zone, program, workers, storage, masters? }  committed directly to main
  *   POST /api/cluster/infra/segregations/delete  { zone, program }                  PR removing the programme (host: destroy)
  *   POST /api/cluster/infra/clusters/delete      { zone, program }                  PR with delete: true (host: cluster-destroy)
+ *   POST /api/cluster/infra/servers         { zone, program, kind, cpu, memory_mb, data_gb, vault? }  PR adding servers/<zone>-<program>-<kind>.json
+ *   POST /api/cluster/infra/servers/delete  { zone, program, kind }                 PR with delete: true (host: server-destroy, the data disk is kept)
  *   POST /api/cluster/infra/actions  { kind, zone, program, vm? }  one-off: vm-poweroff|resume|reboot, cluster-stop|start|restart
  *                                     (file of configuration/actions committed to main; the host runs it once)
  *        In console.infra.repo (javivillar/opennebula), console.infra.dir (configuration): the host follows main
@@ -251,6 +254,11 @@ export default createBackendPlugin({
         const readClusterFiles = async (): Promise<Array<ClusterFile & { file: string; sha: string }>> => {
           const files = (await infraRepo.list(`${infraDir}/clusters`)).filter(f => f.name.endsWith('.json'));
           return Promise.all(files.map(async f => ({ ...(JSON.parse((await infraRepo.get(f.path)).text) as ClusterFile), file: f.path, sha: f.sha })));
+        };
+        // the cluster servers (core, backup) asked for: servers/<zone>-<program>-<kind>.json; no folder yet = none
+        const readServerFiles = async (): Promise<Array<ServerFile & { file: string; sha: string }>> => {
+          const files = (await infraRepo.list(`${infraDir}/servers`)).filter(f => f.name.endsWith('.json'));
+          return Promise.all(files.map(async f => ({ ...(JSON.parse((await infraRepo.get(f.path)).text) as ServerFile), file: f.path, sha: f.sha })));
         };
         const pullsOf = (repo: GitHubFiles) => repo.openPulls().catch(() => [] as ConsolePull[]);
         const mergedOf = (repo: GitHubFiles) => repo.mergedPulls().catch(() => [] as ConsolePull[]);
@@ -574,8 +582,8 @@ export default createBackendPlugin({
         router.get('/infra', async (req, res) => {
           try {
             const { admin } = await actor(req);
-            const [pulls, merged, clusters] = await Promise.all([pullsOf(infraRepo), mergedOf(infraRepo), readClusterFiles().catch(() => [])]);
-            res.json({ allowed: admin, admins, repo: config.getOptionalString('console.infra.repo') ?? 'javivillar/opennebula', pulls, merged, clusters: clusters.map(({ sha: _s, file: _f, ...c }) => c) });
+            const [pulls, merged, clusters, servers] = await Promise.all([pullsOf(infraRepo), mergedOf(infraRepo), readClusterFiles().catch(() => []), readServerFiles().catch(() => [])]);
+            res.json({ allowed: admin, admins, repo: config.getOptionalString('console.infra.repo') ?? 'javivillar/opennebula', pulls, merged, clusters: clusters.map(({ sha: _s, file: _f, ...c }) => c), servers: servers.map(({ sha: _s, file: _f, ...c }) => c) });
           } catch (e) {
             res.status(502).json({ error: (e as Error).message });
           }
@@ -720,6 +728,36 @@ export default createBackendPlugin({
           const message = `console: new cluster in ${b.zone}/${b.program} (profile ${b.profile}${nodeImage ? `, image ${nodeImage}` : ''})`;
           const pull = await infraRepo.pullRequest(slug, message, `${body(file, user)}\nOnce merged, the host creates it within 5 minutes (configuration.py reconcile → cluster-create).\n`,
             [{ path: `${infraDir}/clusters/${clusterFileName(b.zone, b.program)}`, text: `${JSON.stringify(file, null, 2)}\n` }]);
+          return { message, pull };
+        });
+
+        adminAction('/infra/servers', 'create cluster servers', async (b, user) => {
+          const view = await readZone();
+          if (!view) return 'The host has not published the topology yet.';
+          const [files, pulls] = await Promise.all([readServerFiles(), pullsOf(infraRepo)]);
+          // adminAction hands every field as text: the sizes are numbers in the file
+          const vault = typeof b.vault === 'string' && b.vault ? b.vault : undefined;
+          const req = { zone: b.zone, program: b.program, kind: b.kind, cpu: Number(b.cpu), memory_mb: Number(b.memory_mb), data_gb: Number(b.data_gb), ...(vault ? { vault } : {}) };
+          const no = refuseServer(view, files, pulls, req);
+          if (no) return no;
+          const file: ServerFile = { ...req, kind: req.kind as ServerFile['kind'], requested_by: user, requested_at: new Date().toISOString() };
+          const message = `console: new ${file.kind} server of ${file.zone}/${file.program} (${serverVmName(file.zone, file.program, file.kind)}, ${file.cpu} vCPU, ${file.memory_mb} MB, ${file.data_gb} GB data)`;
+          const pull = await infraRepo.pullRequest(serverSlug(file.zone, file.program, file.kind), message, `${body(file, user)}\n${serverPullText(view, file)}`,
+            [{ path: `${infraDir}/servers/${serverFileName(file.zone, file.program, file.kind)}`, text: `${JSON.stringify(file, null, 2)}\n` }]);
+          return { message, pull };
+        });
+
+        adminAction('/infra/servers/delete', 'delete cluster servers', async (b, user) => {
+          const view = await readZone();
+          if (!view) return 'The host has not published the topology yet.';
+          const [files, clusters, pulls] = await Promise.all([readServerFiles(), readClusterFiles(), pullsOf(infraRepo)]);
+          const current = files.find(f => f.zone === b.zone && f.program === b.program && f.kind === b.kind);
+          const out = deleteServer(view, current, b.zone, b.program, b.kind, user, clusters, pulls);
+          if (typeof out === 'string') return out;
+          const { file: _f, sha: _s, ...clean } = out as ServerFile & { file?: string; sha?: string };
+          const message = `console: delete the ${clean.kind} server of ${b.zone}/${b.program} (${serverVmName(b.zone, b.program, clean.kind)}; its data disk is kept)`;
+          const pull = await infraRepo.pullRequest(serverSlug(b.zone, b.program, clean.kind, true), message, `${body(clean, user)}\n${serverDeletePullText(clean)}`,
+            [{ path: `${infraDir}/servers/${serverFileName(b.zone, b.program, clean.kind)}`, text: `${JSON.stringify(clean, null, 2)}\n` }]);
           return { message, pull };
         });
 
