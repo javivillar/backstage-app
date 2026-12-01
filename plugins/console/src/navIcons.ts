@@ -14,6 +14,7 @@ import ComputerIcon from '@mui/icons-material/Computer';
 import DashboardIcon from '@mui/icons-material/Dashboard';
 import DatasetIcon from '@mui/icons-material/Dataset';
 import DescriptionIcon from '@mui/icons-material/Description';
+import DnsIcon from '@mui/icons-material/Dns';
 import EngineeringIcon from '@mui/icons-material/Engineering';
 import BackupIcon from '@mui/icons-material/Backup';
 import GridOnIcon from '@mui/icons-material/GridOn';
@@ -59,6 +60,7 @@ export const NAV_ICONS: Record<string, SvgIconComponent> = {
   '/console/infrastructure/platform': LanIcon,
   '/console/infrastructure/marketplace': StorefrontIcon,
   '/console/infrastructure/programmes': AssignmentIcon,
+  '/console/infrastructure/servers': DnsIcon,
   '/console/infrastructure/interconnection': SyncAltIcon,
   '/console/infrastructure/changes': HistoryIcon,
   '/console/cluster/changes': HistoryIcon,

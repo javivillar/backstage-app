@@ -30,6 +30,15 @@ export type ZoneVm = {
 };
 export type ZoneNetwork = { name: string; role?: string; cidr: string; vlan?: number | string; exists: boolean; state?: string; leases: number; drift: string[] };
 export type ZoneSecurityGroup = { name: string; role?: string; exists: boolean; source?: string; rules: string[]; extra: string[]; missing: string[] };
+/** A cluster server of a programme (design 2026-12-01): its core server or its backup server, a VM outside Kubernetes. */
+export type ServerKind = 'core' | 'backup';
+/** What a server may be ([servers.<kind>] of network.toml) and whether its image is registered in OpenNebula. */
+export type ServerPolicy = { image: string; registered: boolean; cpu: number[]; memoryMb: number[]; dataGb: number[]; /** host octet on common, backup and admin */ address?: number; aliases: string[]; /** backup: where the protected copies may go now */ vault?: string[] };
+/** kind: data | vault; server: on a kept disk, the kind of server it belonged to */
+export type ServerDisk = { name: string; gb: number; kind: string; server?: string };
+/** What the host sees of a service of the server without credentials. ok null: not known. */
+export type ServerCheck = { id: string; label: string; ok: boolean | null; detail?: string };
+export type ClusterServer = { name: string; kind: string; id?: string; state: string; image?: string; cpu?: number; memoryMb?: number; disks: ServerDisk[]; addresses: { common?: string; backup?: string; admin?: string }; aliases: string[]; checks: ServerCheck[] };
 export type ZoneProgram = {
   name: string;
   id: string;
@@ -42,6 +51,12 @@ export type ZoneProgram = {
   networks: ZoneNetwork[];
   securityGroups: ZoneSecurityGroup[];
   vms: ZoneVm[];
+  /** false: the programme has no VM certificate authority on the host yet; missing from an older host */
+  vmCa?: boolean;
+  /** its cluster servers; missing from a host older than the cluster servers, or on a segregation that is not a programme */
+  servers?: { core?: ClusterServer; backup?: ClusterServer };
+  /** data disks kept after a server was deleted */
+  keptDisks?: ServerDisk[];
 };
 export type Zone = {
   name: string;
@@ -158,9 +173,9 @@ export type ClusterProfile = {
 };
 /** A node image a new cluster may choose: its OS and the Kubernetes it carries. */
 export type NodeImage = { name: string; os?: string; kubernetes?: string; default: boolean };
-export type ReconcileStep = { file?: string; zone?: string; program?: string; action: string; state: string; detail?: string; at?: string; last?: { action?: string; state: string; detail?: string; at?: string } | null };
+export type ReconcileStep = { file?: string; zone?: string; program?: string; /** of a server step: core | backup */ kind?: string; action: string; state: string; detail?: string; at?: string; last?: { action?: string; state: string; detail?: string; at?: string } | null };
 export type ActionResult = { file: string; kind: string; zone?: string; program?: string; vm?: string; requested_by?: string; state: string; detail?: string; at?: string };
-export type ReconcileStatus = { started?: string; finished?: string; error?: string | null; main?: { commit?: string; at?: string }; segregation?: { state: string; detail?: string; at?: string } | null; clusters: ReconcileStep[]; actions?: ActionResult[] };
+export type ReconcileStatus = { started?: string; finished?: string; error?: string | null; main?: { commit?: string; at?: string }; segregation?: { state: string; detail?: string; at?: string } | null; clusters: ReconcileStep[]; /** the cluster servers; missing from an older host */ servers?: ReconcileStep[]; actions?: ActionResult[] };
 /** The parts of GET /zone the Infrastructure pages use (the host publishes them with topology.json). */
 export type InfraView = ZoneView & {
   catalog?: CatalogZone[];
@@ -169,13 +184,17 @@ export type InfraView = ZoneView & {
   kubernetes?: { profiles: ClusterProfile[]; defaultProfile?: string; template?: string; nodeImages?: NodeImage[] };
   capacity?: { freeMemoryMb?: number; reservedMemoryMb?: number; schedulableMemoryMb?: number };
   reconcile?: ReconcileStatus;
+  /** what a cluster server may be; missing when the host is older than the cluster servers */
+  servers?: { policy: Partial<Record<ServerKind, ServerPolicy>> };
 };
 
 /** An open pull request of the console (branch console/...). */
 export type ConsolePull = { number: number; title: string; url: string; branch: string; created: string; body?: string; merged?: string };
 export type ClusterFile = { zone: string; program: string; profile?: string; masters?: number; workers?: number; storage?: number; delete?: boolean; requested_by?: string; requested_at?: string };
-/** GET /api/cluster/infra: open pull requests of segregations and clusters, and the cluster files in git. */
-export const useInfra = () => useClusterGet<{ allowed: boolean; admins?: string[]; repo: string; pulls: ConsolePull[]; merged?: ConsolePull[]; clusters: ClusterFile[] }>('/infra', 60_000);
+/** A request file of a cluster server (configuration/servers/<zone>-<programme>-<kind>.json of the infra repository). */
+export type ServerFile = { zone: string; program: string; kind: ServerKind; cpu?: number; memory_mb?: number; data_gb?: number; vault?: string; delete?: boolean; requested_by?: string; requested_at?: string };
+/** GET /api/cluster/infra: open pull requests of segregations, clusters and cluster servers, and the cluster and server files in git. */
+export const useInfra = () => useClusterGet<{ allowed: boolean; admins?: string[]; repo: string; pulls: ConsolePull[]; merged?: ConsolePull[]; clusters: ClusterFile[]; /** missing from a backend older than the cluster servers */ servers?: ServerFile[] }>('/infra', 60_000);
 export const SCALE_LIMITS = { workers: 8, storage: 3, masters: 5 };
 
 /** What a pull request of the console asks, from its branch. */
@@ -187,6 +206,8 @@ export function pullKind(p: ConsolePull): string {
   if (b.startsWith('vm-del-')) return component ? 'Delete component' : 'Delete VM';
   if (b.startsWith('seg-')) return 'New segregation';
   if (b.startsWith('segdel-')) return 'Remove segregation';
+  if (b.startsWith('server-')) return 'New cluster server';
+  if (b.startsWith('serverdel-')) return 'Delete cluster server';
   if (b.startsWith('cluster-')) return 'New cluster';
   if (b.startsWith('clusterdel-')) return 'Delete cluster';
   return 'Change';
@@ -198,10 +219,10 @@ export function reconcileStep(r: ReconcileStatus | undefined, zone: string, prog
 }
 
 /** What a pull request of the console asked: the JSON block the backend writes in its description. */
-export function pullTarget(p: ConsolePull): { zone?: string; program?: string; name?: string } {
+export function pullTarget(p: ConsolePull): { zone?: string; program?: string; name?: string; kind?: string } {
   const m = p.body?.match(/```json\n([\s\S]*?)\n```/);
   try {
-    return m ? (JSON.parse(m[1]) as { zone?: string; program?: string; name?: string }) : {};
+    return m ? (JSON.parse(m[1]) as { zone?: string; program?: string; name?: string; kind?: string }) : {};
   } catch {
     return {};
   }
@@ -225,13 +246,17 @@ export function lifecycle(p: ConsolePull, r?: ReconcileStatus): Lifecycle {
     return { label: 'Merged · waiting for the host', tone: 'info', detail: 'the host applies network.toml within 5 minutes' };
   }
   const t = pullTarget(p);
-  const step = r?.clusters.find(c => c.zone === t.zone && c.program === t.program);
+  // a cluster server: the step of its own file (zone, programme and kind) in what the host did with the servers
+  const server = kind === 'New cluster server' || kind === 'Delete cluster server';
+  const step = server ? r?.servers?.find(c => c.zone === t.zone && c.program === t.program && c.kind === t.kind) : r?.clusters.find(c => c.zone === t.zone && c.program === t.program);
+  const settled = !!step && (step.state === 'ok' || step.state === 'deleted' || (server && step.state === 'done'));
   if (step?.last && after(step.last.at)) {
     if (step.last.state === 'failed') return { label: 'Failed', tone: 'bad', detail: (step.last.detail ?? '').split('\n').slice(-2).join(' ') };
-    if (step.state === 'ok' || step.state === 'deleted') return { label: 'Done', tone: 'ok', detail: `${step.last.action ?? ''} by the host` };
-    return { label: 'In progress', tone: 'info', detail: `${step.last.action ?? ''} started; OneFlow is getting there` };
+    if (settled) return { label: 'Done', tone: 'ok', detail: `${step.last.action ?? ''} by the host` };
+    return { label: 'In progress', tone: 'info', detail: server ? `${step.last.action ?? ''} started on the host` : `${step.last.action ?? ''} started; OneFlow is getting there` };
   }
-  if (step && (step.state === 'ok' || step.state === 'deleted') && after(r?.finished)) return { label: 'Done', tone: 'ok', detail: 'the cluster is as asked' };
+  if (server && step?.state === 'failed' && after(step.at)) return { label: 'Failed', tone: 'bad', detail: (step.detail ?? '').split('\n').slice(-2).join(' ') };
+  if (step && settled && after(r?.finished)) return { label: 'Done', tone: 'ok', detail: server ? 'the server is as asked' : 'the cluster is as asked' };
   if (step?.state === 'refused') return { label: 'Refused by the host', tone: 'bad', detail: step.detail ?? '' };
   return { label: 'Merged · waiting for the host', tone: 'info', detail: 'the host acts within 5 minutes' };
 }

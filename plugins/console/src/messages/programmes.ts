@@ -67,8 +67,8 @@ export const PROGRAMMES: Messages = {
   'prog.pick.free': { en: 'Not in the catalogue: type a name', es: 'No está en el catálogo: escribe un nombre' },
   'prog.pick.name': { en: 'Name', es: 'Nombre' },
   'prog.pick.testHint': {
-    en: 'A test programme is listed in Programmes with the label Test and can get a cluster in step 2, like any other.',
-    es: 'Un programa de test aparece en Programas con la etiqueta Test y puede tener clúster en el paso 2, como cualquier otro.',
+    en: 'A test programme is listed in Programmes with the label Test and can get a cluster in step 3, like any other.',
+    es: 'Un programa de test aparece en Programas con la etiqueta Test y puede tener clúster en el paso 3, como cualquier otro.',
   },
   'prog.pick.freeHint': { en: 'A programme outside the catalogue gets no description, customer or industry in the console.', es: 'Un programa fuera del catálogo no tiene descripción, cliente ni industria en la consola.' },
   'prog.pick.inCatalogue': { en: '{id} is a programme of the catalogue: choose it from the list.', es: '{id} es un programa del catálogo: elígelo en la lista.' },

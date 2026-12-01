@@ -26,6 +26,7 @@ import { OrganisationPage } from './businessMap/OrganisationPage';
 import { OwnershipPage } from './businessMap/OwnershipPage';
 import { PricesPage } from './PricesPage';
 import { ProgrammesPage } from './ProgrammesPage';
+import { ClusterServersPage } from './ClusterServersPage';
 import { PlatformOverviewPage } from './PlatformOverviewPage';
 import { InterconnectionPage } from './InterconnectionPage';
 import { ClusterScalePage } from './ClusterScalePage';
@@ -181,6 +182,7 @@ export const ConsoleRouter = ({ entityContent, pages = [], apiDefinition }: { en
         <Route path="/infrastructure/platform" element={<PlatformPage />} />
         <Route path="/infrastructure/marketplace" element={<MarketplacePage />} />
         <Route path="/infrastructure/programmes" element={<ProgrammesPage />} />
+        <Route path="/infrastructure/servers" element={<ClusterServersPage />} />
         <Route path="/infrastructure/interconnection" element={<InterconnectionPage />} />
         <Route path="/infrastructure/platform/:zone/:program" element={<ProgrammePage />} />
         <Route path="/infrastructure/clusters/:zone/:program" element={<ClusterScalePage />} />

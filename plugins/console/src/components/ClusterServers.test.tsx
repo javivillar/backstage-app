@@ -1,0 +1,259 @@
+import { configApiRef, discoveryApiRef, fetchApiRef } from '@backstage/core-plugin-api';
+import { MockConfigApi, renderInTestApp, TestApiProvider } from '@backstage/test-utils';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { olderView, serverFiles, serversView } from '../serversFixture';
+import type { ConsolePull, InfraView, ServerFile } from '../zone';
+import { ClusterServersPage } from './ClusterServersPage';
+import { MarketplacePage } from './MarketplacePage';
+
+/** What the backend answers; a test may change the zone view, the files in git or the open pull requests before rendering. */
+let zoneAnswer: InfraView = serversView;
+let filesAnswer: ServerFile[] = serverFiles;
+let pullsAnswer: ConsolePull[] = [];
+let allowed = true;
+const posts: Array<{ url: string; body: unknown }> = [];
+const fetchFake = async (url: RequestInfo | URL, init?: RequestInit) => {
+  const u = String(url);
+  if (init?.method === 'POST') {
+    posts.push({ url: u, body: JSON.parse(String(init.body)) });
+    return new Response('{"ok":true,"pull":{"number":9,"url":"https://github.com/x/pull/9"}}');
+  }
+  if (u.endsWith('/zone/vms')) return new Response(JSON.stringify({ policy: { images: {}, sizes: {}, limits: {} }, vms: [], allowed: true }));
+  if (u.endsWith('/infra')) return new Response(JSON.stringify({ allowed, admins: [], repo: 'javivillar/opennebula', clusters: [], servers: filesAnswer, pulls: pullsAnswer, merged: [] }));
+  if (u.endsWith('/zone')) return new Response(JSON.stringify(zoneAnswer));
+  if (u.includes('/pulls?repo=infra')) {
+    return new Response(JSON.stringify({ pulls: [
+      { number: 77, title: 'console: new core server of nato/cistest', url: 'https://github.com/x/pull/77', branch: 'console/server-nato-cistest-core-mc4a1b', created: '2026-12-01T08:00:00Z', by: 'javi', state: 'ready', cancel: true },
+      { number: 70, title: 'console: new cluster in nato/a400m', url: 'https://github.com/x/pull/70', branch: 'console/cluster-nato-a400m-mc4a1b', created: '2026-12-01T07:00:00Z', by: 'javi', state: 'open' },
+    ] }));
+  }
+  return new Response(JSON.stringify({ error: 'not in this test' }), { status: 503 });
+};
+const wrap = (children: ReactNode, route?: string) =>
+  renderInTestApp(
+    <TestApiProvider
+      apis={[
+        [configApiRef, new MockConfigApi({ console: { enabled: true, cluster: { id: 'nato-sirtap', kind: 'program', zone: 'nato', program: 'sirtap' } } })],
+        [discoveryApiRef, { getBaseUrl: async (id: string) => `http://b/api/${id}` }],
+        [fetchApiRef, { fetch: fetchFake }],
+      ]}
+    >
+      {children}
+    </TestApiProvider>,
+    route ? { routeEntries: [route] } : undefined,
+  );
+const posted = (path: string) => posts.find(p => p.url.endsWith(path))?.body;
+const card = (kind: string) => within(screen.getByTestId(`server-card-${kind}`));
+const pull = (branch: string, number: number): ConsolePull => ({ number, title: 'console: new server', url: `https://github.com/x/pull/${number}`, branch, created: '2026-12-01T08:00:00Z', body: '```json\n{"zone":"nato","program":"cistest","kind":"core"}\n```' });
+const CISTEST = '/?tab=servers&zone=nato&programme=cistest';
+
+beforeEach(() => {
+  zoneAnswer = serversView;
+  filesAnswer = serverFiles;
+  pullsAnswer = [];
+  allowed = true;
+  posts.length = 0;
+});
+
+describe('Marketplace › Cluster servers', () => {
+  it('is the second tab; the others keep their order', async () => {
+    await wrap(<MarketplacePage />, CISTEST);
+    await screen.findByTestId('server-card-core');
+    expect(screen.getAllByRole('tab').map(x => x.textContent)).toEqual(['1 · Segregations', '2 · Cluster servers', '3 · Kubernetes clusters', '4 · Interconnection components']);
+    expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('2 · Cluster servers');
+  });
+
+  it('offers the two servers of a programme, says where the chosen one lands and opens the pull request', async () => {
+    await wrap(<MarketplacePage />, CISTEST);
+    await screen.findByTestId('server-card-core');
+    expect(card('core').getByRole('heading', { name: 'Core server' })).toBeInTheDocument();
+    expect(card('core').getByText('refresquito-core-ubuntu2404-0.1.0')).toBeInTheDocument();
+    expect(card('backup').getByRole('heading', { name: 'Backup server' })).toBeInTheDocument();
+    expect(card('backup').getByRole('button', { name: 'Choose' })).toBeInTheDocument();
+    // what each one is for, never that the cluster depends on it already
+    expect(screen.queryByText(/needs it to start|create first/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'New core server in nato/cistest' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Image (fixed)')).toHaveValue('refresquito-core-ubuntu2404-0.1.0');
+    // the five networks of nato/cistest, with the fixed addresses .5 (core) and .6 (backup)
+    expect(screen.getByTestId('land-common-core')).toHaveTextContent('eth0 · 10.102.52.5 · 8443 9443 8200');
+    expect(screen.getByTestId('land-common-backup')).toHaveTextContent('eth0 · 10.102.52.6 · outbound only');
+    expect(screen.getByTestId('land-backup-core')).toHaveTextContent('eth1 · 10.102.202.5 · sends copies');
+    expect(screen.getByTestId('land-backup-backup')).toHaveTextContent('eth1 · 10.102.202.6 · S3 8333');
+    expect(screen.getByTestId('land-admin-core')).toHaveTextContent('eth2 · 10.102.152.5 · SSH');
+    expect(screen.getByTestId('land-public-core')).toHaveTextContent('');
+    expect(screen.getByTestId('land-common-core').querySelector('[data-chip]')).toHaveAttribute('data-chip', 'new');
+    expect(screen.getByTestId('land-common-backup').querySelector('[data-chip]')).toHaveAttribute('data-chip', 'planned');
+    expect(screen.getByText('10.102.102.0/24')).toBeInTheDocument();
+    // what the pull request creates, who reaches it, the steps by hand, the fit
+    expect(screen.getAllByText('vm-nato-cistest-core-0').length).toBeGreaterThan(0);
+    expect(screen.getByText('keycloak.nato.cistest.iaas.refresquito.io · ca.nato.cistest.iaas.refresquito.io · secrets.nato.cistest.iaas.refresquito.io')).toBeInTheDocument();
+    expect(screen.getByText('system + 40 GB data (core-data)')).toBeInTheDocument();
+    expect(screen.getByText(/The data disk vm-nato-cistest-core-0-data \(40 GB\) is kept from an earlier server/)).toBeInTheDocument();
+    expect(screen.getByText('SSH from the admin network 10.102.152.0/24 only')).toBeInTheDocument();
+    expect(screen.getByText('Sign the intermediate CA request of the server with the platform root, on the host, and install the result.')).toBeInTheDocument();
+    expect(screen.getByText('Initialise OpenBao and unseal it with the key shares.')).toBeInTheDocument();
+    expect(screen.getByTestId('server-fit')).toHaveTextContent('Name vm-nato-cistest-core-0 · fits: 6 GiB asked, 30 GB free on the host');
+    fireEvent.click(screen.getByRole('button', { name: 'Open the pull request' }));
+    await waitFor(() => expect(posted('/infra/servers')).toEqual({ zone: 'nato', program: 'cistest', kind: 'core', cpu: 2, memory_mb: 6144, data_gb: 40 }));
+    expect(await screen.findByText(/Pull request #9 opened for vm-nato-cistest-core-0/)).toBeInTheDocument();
+  });
+
+  it('asks a backup server with its size and where the protected copies go', async () => {
+    await wrap(<MarketplacePage />, CISTEST);
+    await screen.findByTestId('server-card-backup');
+    fireEvent.click(card('backup').getByRole('button', { name: 'Choose' }));
+    expect(screen.getByRole('heading', { name: 'New backup server in nato/cistest' })).toBeInTheDocument();
+    // one place offered by the host: said, not asked
+    expect(screen.getByTestId('server-vault')).toHaveTextContent('go to a folder of the data disk');
+    expect(screen.queryByLabelText(/Protected copies/)).not.toBeInTheDocument();
+    expect(screen.getByText('Hand each client key to the secret store.')).toBeInTheDocument();
+    expect(screen.getByText('S3 8333 from the backup network 10.102.202.0/24 only')).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByLabelText('Data disk (persistent)'));
+    fireEvent.click(screen.getByRole('option', { name: '200 GB' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open the pull request' }));
+    await waitFor(() => expect(posted('/infra/servers')).toEqual({ zone: 'nato', program: 'cistest', kind: 'backup', cpu: 2, memory_mb: 2048, data_gb: 200, vault: 'folder' }));
+  });
+
+  it('lets the place of the protected copies be chosen when the host offers two', async () => {
+    zoneAnswer = { ...serversView, servers: { policy: { ...serversView.servers!.policy, backup: { ...serversView.servers!.policy.backup!, vault: ['disk', 'folder'] } } } };
+    await wrap(<MarketplacePage />, CISTEST);
+    await screen.findByTestId('server-card-backup');
+    fireEvent.click(card('backup').getByRole('button', { name: 'Choose' }));
+    expect(screen.getByLabelText(/Protected copies/)).toHaveTextContent('Second disk on another datastore (recommended)');
+    expect(screen.getByText('system + 100 GB data (backup-data) + protected disk of 100 GB')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open the pull request' }));
+    await waitFor(() => expect(posted('/infra/servers')).toMatchObject({ kind: 'backup', vault: 'disk' }));
+  });
+
+  it('disables a card with its reason: the programme has that server', async () => {
+    await wrap(<MarketplacePage />, '/?tab=servers');
+    await screen.findByTestId('server-card-core');
+    // nato/sirtap is the first programme: it has both
+    expect(card('core').getByText('nato/sirtap already has one: vm-nato-sirtap-core-0')).toBeInTheDocument();
+    expect(card('backup').getByText('nato/sirtap already has one: vm-nato-sirtap-backup-0')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Choose/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Neither server can be asked for nato/sirtap now: each card says why.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open the pull request' })).not.toBeInTheDocument();
+    // another programme is picked from the list; one whose networks are not created cannot be
+    fireEvent.mouseDown(screen.getByLabelText('Create for the cluster of'));
+    expect(screen.getByRole('option', { name: /nato\/half/ })).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(screen.getByRole('option', { name: /nato\/cistest/ }));
+    expect(await screen.findByRole('heading', { name: 'New core server in nato/cistest' })).toBeInTheDocument();
+  });
+
+  it('disables a card with its reason: asked in git, or by an open pull request', async () => {
+    filesAnswer = [...serverFiles, { zone: 'nato', program: 'cistest', kind: 'core', cpu: 2, memory_mb: 6144, data_gb: 40 }];
+    pullsAnswer = [pull('console/server-nato-cistest-backup-mc4a1b', 77)];
+    await wrap(<MarketplacePage />, CISTEST);
+    await screen.findByTestId('server-card-core');
+    expect(await card('core').findByText('Already asked for nato/cistest: its file is in git and the host creates it within minutes')).toBeInTheDocument();
+    expect(card('backup').getByText('Already asked: pull request #77 is open')).toBeInTheDocument();
+    // the shared Requests table of the Marketplace lists it
+    expect(await screen.findByText('New cluster server')).toBeInTheDocument();
+  });
+
+  it('disables a card with its reason: its image is not registered', async () => {
+    zoneAnswer = { ...serversView, servers: { policy: { ...serversView.servers!.policy, backup: { ...serversView.servers!.policy.backup!, registered: false } } } };
+    await wrap(<MarketplacePage />, CISTEST);
+    await screen.findByTestId('server-card-backup');
+    expect(card('backup').getByText('Its image refresquito-backup-ubuntu2404-0.1.0 is not registered in OpenNebula yet')).toBeInTheDocument();
+    expect(card('core').getByRole('button', { name: 'Chosen: fill the form below' })).toBeInTheDocument();
+  });
+
+  it('disables both cards with the host command when the programme has no VM certificate authority', async () => {
+    await wrap(<MarketplacePage />, '/?tab=servers&zone=nato&programme=a400m');
+    await screen.findByTestId('server-card-core');
+    const why = 'nato/a400m has no VM certificate authority on the host yet. Run there: sudo ./configuration.py vm-pki nato a400m';
+    expect(card('core').getByText(why)).toBeInTheDocument();
+    expect(card('backup').getByText(why)).toBeInTheDocument();
+  });
+
+  it('says so, without crashing, when the host is older than the cluster servers', async () => {
+    zoneAnswer = olderView;
+    filesAnswer = [];
+    await wrap(<MarketplacePage />, '/?tab=servers');
+    expect(await screen.findByText('The host does not publish cluster servers yet')).toBeInTheDocument();
+    expect(screen.queryByTestId('server-card-core')).not.toBeInTheDocument();
+  });
+});
+
+describe('Platform › Cluster servers', () => {
+  it('lists the servers of each programme and raises attention only for a check that fails', async () => {
+    await wrap(<ClusterServersPage />);
+    const core = within(await screen.findByTestId('server-nato/sirtap-core'));
+    expect(screen.getAllByRole('link', { name: 'Create in the Marketplace' })[0]).toHaveAttribute('href', '/console/infrastructure/marketplace?tab=servers');
+    expect(core.getByText('vm-nato-sirtap-core-0')).toBeInTheDocument();
+    expect(core.getByText('Running')).toBeInTheDocument();
+    expect(core.getByText('1 step(s) open')).toBeInTheDocument();
+    expect(core.getByText('2 vCPU · 6 GiB · 40 GB data')).toBeInTheDocument();
+    expect(core.getByText('10.102.51.5')).toBeInTheDocument();
+    expect(core.getByText('10.102.201.5')).toBeInTheDocument();
+    expect(core.getByText('10.102.151.5')).toBeInTheDocument();
+    expect(core.getByText('vm-nato-sirtap-core-0-data (40 GB)')).toBeInTheDocument();
+    expect(core.getByText(/keycloak\.nato\.sirtap\.iaas\.refresquito\.io/)).toBeInTheDocument();
+    // the three checks: one answers, one is not known (neutral), one fails
+    expect(screen.getByTestId('check-nato/sirtap-core-ca')).toHaveTextContent('Certificate authorityAnswersintermediate installed');
+    expect(screen.getByTestId('check-nato/sirtap-core-keycloak')).toHaveTextContent('IdentityNot known');
+    expect(screen.getByTestId('check-nato/sirtap-core-openbao')).toHaveTextContent('Secret storeNot readysealed');
+    expect(screen.getByTestId('step-nato/sirtap-core-ca')).toHaveTextContent('Done');
+    expect(screen.getByTestId('step-nato/sirtap-core-openbao')).toHaveTextContent('Initialise OpenBao and unseal it with the key shares. Open');
+    // a step with no check behind it is a plain instruction
+    expect(screen.getByTestId('step-nato/sirtap-backup-plain')).toHaveTextContent(/^Hand each client key to the secret store\.\s*$/);
+    const attention = within(document.getElementById('servers-attention')!);
+    expect(attention.getAllByRole('listitem')).toHaveLength(2);
+    expect(attention.getByText('nato/sirtap · Core server: Secret store — sealed')).toBeInTheDocument();
+    expect(attention.getByText('nato/cistest: Kubernetes cluster oneke-nato-cistest and no backup server')).toBeInTheDocument();
+    expect(attention.queryByText(/Identity/)).not.toBeInTheDocument();
+    // a programme with a kept disk and no server says so; a segregation that is not a programme has no block
+    const none = within(screen.getByTestId('server-nato/cistest-core'));
+    expect(none.getByText(/Not created\./)).toBeInTheDocument();
+    expect(none.getByText('Its data disk vm-nato-cistest-core-0-data (40 GB) is kept from a deleted server: it is reused as it is if the server is created again.')).toBeInTheDocument();
+    expect(none.getByRole('link', { name: 'Create in the Marketplace' })).toHaveAttribute('href', '/console/infrastructure/marketplace?tab=servers&zone=nato&programme=cistest');
+    expect(screen.queryByTestId('server-nato/landing-core')).not.toBeInTheDocument();
+    // the changes asked for from this page: only the ones of cluster servers
+    expect(await screen.findByText('console: new core server of nato/cistest')).toBeInTheDocument();
+    expect(screen.queryByText('console: new cluster in nato/a400m')).not.toBeInTheDocument();
+  });
+
+  it('deletes a backup server by pull request after typing the name of the VM, keeping its data disk', async () => {
+    await wrap(<ClusterServersPage />);
+    await screen.findByTestId('server-nato/sirtap-backup');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Delete vm-nato-sirtap-backup-0' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Delete vm-nato-sirtap-backup-0' }));
+    const dialog = within(screen.getByRole('alertdialog', { name: 'Delete vm-nato-sirtap-backup-0' }));
+    expect(dialog.getByText(/Its data disk vm-nato-sirtap-backup-0-data is kept/)).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Open the pull request' })).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText('Type vm-nato-sirtap-backup-0 to confirm'), { target: { value: 'vm-nato-sirtap-backup' } });
+    expect(dialog.getByRole('button', { name: 'Open the pull request' })).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText('Type vm-nato-sirtap-backup-0 to confirm'), { target: { value: 'vm-nato-sirtap-backup-0' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Open the pull request' }));
+    await waitFor(() => expect(posted('/infra/servers/delete')).toEqual({ zone: 'nato', program: 'sirtap', kind: 'backup' }));
+    expect(await screen.findByText(/Pull request #9 opened: once merged, the host terminates vm-nato-sirtap-backup-0 and keeps its data disk/)).toBeInTheDocument();
+  });
+
+  it('never offers Delete for the core server of a programme with a cluster, and says why', async () => {
+    await wrap(<ClusterServersPage />);
+    const core = within(await screen.findByTestId('server-nato/sirtap-core'));
+    expect(core.getByRole('button', { name: 'Delete vm-nato-sirtap-core-0' })).toBeDisabled();
+    expect(core.getByText('nato/sirtap has the Kubernetes cluster oneke-nato-sirtap: its core server is not deleted while the programme has a cluster')).toBeInTheDocument();
+  });
+
+  it('shows a deletion that is already asked, and keeps Delete for backstage-admin', async () => {
+    filesAnswer = [serverFiles[0], { ...serverFiles[1], delete: true }];
+    allowed = false;
+    await wrap(<ClusterServersPage />);
+    const backup = within(await screen.findByTestId('server-nato/sirtap-backup'));
+    expect(await backup.findByText('Deletion asked')).toBeInTheDocument();
+    expect(backup.getByText('Its deletion is already asked in git')).toBeInTheDocument();
+    expect(backup.getByRole('button', { name: 'Delete vm-nato-sirtap-backup-0' })).toBeDisabled();
+  });
+
+  it('says so, without crashing, when the host is older than the cluster servers', async () => {
+    zoneAnswer = olderView;
+    filesAnswer = [];
+    await wrap(<ClusterServersPage />);
+    expect(await screen.findByText('The host does not publish cluster servers yet')).toBeInTheDocument();
+    expect(screen.queryByText('Needs attention')).not.toBeInTheDocument();
+  });
+});

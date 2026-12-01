@@ -278,7 +278,7 @@ export function withoutProgram(text: string, zone: string, program: string): str
 
 /**
  * Removing a segregation: never an admin programme (the console runs there), never one with a cluster (asked or
- * running) or VMs (they would be destroyed with its networks: the components of a landing or integration zone are
+ * running), a cluster server or a data disk kept from one, or VMs (they would be destroyed with its networks: the components of a landing or integration zone are
  * deleted first), and common goes last, when no other segregation of its zone is left. Returns the new network.toml
  * (without the exceptions that name it) or the reason.
  */
@@ -288,6 +288,12 @@ export function removeSegregation(text: string, view: ZoneView, files: ClusterFi
   const live = view.zones.find(z => z.name === zone)?.programs.find(p => p.name === program);
   if (live?.cluster) return `${id} has the cluster ${live.cluster.name}: delete the cluster first.`;
   if (files.some(f => f.zone === zone && f.program === program && !f.delete)) return `A cluster of ${id} is asked in git: delete it first.`;
+  // a programme created again under the same name must never inherit the identity and secrets of the old one
+  const again = 'a programme created again under the same name must not inherit its identity and secrets';
+  const server = live?.servers?.core ?? live?.servers?.backup;
+  if (server) return `${id} has the ${server.kind} server ${server.name}: delete the server first (${again}).`;
+  const kept = live?.keptDisks?.[0];
+  if (kept) return `${id} keeps the data disk ${kept.name}: purge its data disk on the host first (sudo ./configuration.py server-destroy ${zone} ${program} ${kept.server ?? '<kind>'} --purge-data): ${again}.`;
   const declared = tomlPrograms(text).filter(p => p.zone === zone);
   const kind = kindOf(program, declared.find(p => p.name === program)?.kind ?? live?.kind);
   const vms = (live?.vms ?? []).filter(v => v.role !== 'zone router').length + vmCount;
