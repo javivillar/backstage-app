@@ -101,7 +101,7 @@ describe('Interconnection in the Platform console', () => {
   it('Marketplace › Segregations: a zone that has its landing zone gets neither a second one nor an integration zone', async () => {
     await wrap(<MarketplacePage />);
     expect(await screen.findByText('Core site')).toBeInTheDocument();
-    expect(screen.getAllByRole('tab').map(x => x.textContent)).toEqual(['1 · Segregations', '2 · Kubernetes clusters', '3 · Interconnection components']);
+    expect(screen.getAllByRole('tab').map(x => x.textContent)).toEqual(['1 · Segregations', '2 · Cluster servers', '3 · Kubernetes clusters', '4 · Interconnection components']);
     // nato already has its landing zone: neither of the two is left to pick, each with its reason
     expect(screen.getByText('nato/landing already exists')).toBeInTheDocument();
     expect(screen.getByText('nato already has its landing zone: a zone holds a landing zone or an integration zone, never both')).toBeInTheDocument();

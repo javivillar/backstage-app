@@ -13,6 +13,7 @@ import { programmeLimit, programmeNetworks } from '../programmeNetworks';
 import { hasCatalogue, programmeOf, programmeRows, programmesOf, testProgramme } from '../programmes';
 import { type ConsolePull, type InfraView, type NodeImage, pullKind, SCALE_LIMITS, useInfra, useVmRequests, useZone } from '../zone';
 import { InfraFrame, ProfileCard, ReconcileCard, roomFinding } from './InfraPages';
+import { ClusterServersTab } from './ClusterServersTab';
 import { ChoiceCard, SitePill } from './InterParts';
 import { Card } from './NamespaceSections';
 import { NetworksPreview } from './NetworkParts';
@@ -24,7 +25,7 @@ import { PageTabs, useTab } from './ZoneInventoryPages';
 const gb = (mb?: number) => (typeof mb === 'number' ? `${Math.round(mb / 1024)} GB` : '—');
 const gib = (mb: number) => `${Math.round((mb / 1024) * 10) / 10} GiB`;
 const PROGRAM_NAME = /^[a-z0-9][a-z0-9-]{0,30}$/;
-const TABS = ['segregations', 'clusters', 'components'] as const;
+const TABS = ['segregations', 'servers', 'clusters', 'components'] as const;
 /** The programme picker of tab 1 beyond the catalogue: a laboratory programme, or a typed name. */
 const PICK_TEST = '*test';
 const PICK_FREE = '*';
@@ -33,8 +34,8 @@ type Wanted = { zone?: string; programme?: string };
 type Asked = 'programme' | 'landing' | 'integration';
 const ASKED: Asked[] = ['programme', 'landing', 'integration'];
 
-/** What the requests list of the marketplace covers: segregations, clusters and interconnection components. */
-export const isMarketRequest = (p: ConsolePull) => /^console\/(seg|segdel|cluster|clusterdel)-/.test(p.branch) || / component$/.test(pullKind(p));
+/** What the requests list of the marketplace covers: segregations, cluster servers, clusters and interconnection components. */
+export const isMarketRequest = (p: ConsolePull) => /^console\/(seg|segdel|server|serverdel|cluster|clusterdel)-/.test(p.branch) || / component$/.test(pullKind(p));
 
 /** Tab 1: a programme, or the landing zone or the integration zone of a zone (one or the other), by pull request. */
 const SegregationsTab = ({ view, allowed, wanted, onDone }: { view: InfraView; allowed: boolean; wanted: Wanted; onDone: () => void }) => {
@@ -511,6 +512,9 @@ export const MarketplacePage = () => {
         <>
           <PageTabs label={t('nav.marketplace')} tab={tab} onChange={setTab} tabs={TABS.map((k, i) => [k, `${i + 1} · ${t(`ic.market.tab.${k}`)}`])} />
           {tab === 'segregations' && <SegregationsTab key={`${wanted.zone}/${wanted.programme}`} view={view} allowed={!!infra.data?.allowed} wanted={wanted} onDone={reload} />}
+          {tab === 'servers' && (
+            <ClusterServersTab key={`${wanted.zone}/${wanted.programme}`} view={view} allowed={!!infra.data?.allowed} files={infra.data?.servers ?? []} pulls={infra.data?.pulls ?? []} wanted={wanted} onDone={reload} onSegregations={() => setTab('segregations')} />
+          )}
           {tab === 'clusters' && (
             <ClustersTab
               view={view}
