@@ -91,8 +91,10 @@ describe('Marketplace › Cluster servers', () => {
     expect(screen.getByText('system + 40 GB data (core-data)')).toBeInTheDocument();
     expect(screen.getByText(/The data disk vm-nato-cistest-core-0-data \(40 GB\) is kept from an earlier server/)).toBeInTheDocument();
     expect(screen.getByText('SSH from the admin network 10.102.152.0/24 only')).toBeInTheDocument();
-    expect(screen.getByText('Sign the intermediate CA request of the server with the platform root, on the host, and install the result.')).toBeInTheDocument();
-    expect(screen.getByText('Initialise OpenBao and unseal it with the key shares.')).toBeInTheDocument();
+    // the command of the host, with the zone and the programme chosen
+    expect(screen.getByText(/sudo \.\/configuration\.py core-pki nato cistest\./)).toBeInTheDocument();
+    expect(screen.getByText(/replace the temporary Keycloak administrator/)).toBeInTheDocument();
+    expect(screen.getByText(/initialise OpenBao once \(bao operator init\)/)).toBeInTheDocument();
     expect(screen.getByTestId('server-fit')).toHaveTextContent('Name vm-nato-cistest-core-0 · fits: 6 GiB asked, 30 GB free on the host');
     fireEvent.click(screen.getByRole('button', { name: 'Open the pull request' }));
     await waitFor(() => expect(posted('/infra/servers')).toEqual({ zone: 'nato', program: 'cistest', kind: 'core', cpu: 2, memory_mb: 6144, data_gb: 40 }));
@@ -197,7 +199,10 @@ describe('Platform › Cluster servers', () => {
     expect(screen.getByTestId('check-nato/sirtap-core-keycloak')).toHaveTextContent('IdentityNot known');
     expect(screen.getByTestId('check-nato/sirtap-core-openbao')).toHaveTextContent('Secret storeNot readysealed');
     expect(screen.getByTestId('step-nato/sirtap-core-ca')).toHaveTextContent('Done');
-    expect(screen.getByTestId('step-nato/sirtap-core-openbao')).toHaveTextContent('Initialise OpenBao and unseal it with the key shares. Open');
+    expect(screen.getByTestId('step-nato/sirtap-core-ca')).toHaveTextContent('core-pki nato sirtap');
+    expect(screen.getByTestId('step-nato/sirtap-core-openbao')).toHaveTextContent(/It is sealed again after every restart\. Open$/);
+    // the administrator of Keycloak: an instruction with no state (the host cannot see it)
+    expect(screen.getByTestId('step-nato/sirtap-core-plain')).toHaveTextContent(/that file\.\s*$/);
     // a step with no check behind it is a plain instruction
     expect(screen.getByTestId('step-nato/sirtap-backup-plain')).toHaveTextContent(/^Hand each client key to the secret store\.\s*$/);
     const attention = within(document.getElementById('servers-attention')!);

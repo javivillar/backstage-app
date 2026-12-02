@@ -310,7 +310,7 @@ export const ClusterServersTab = ({ view, allowed, files, pulls, wanted, onDone,
             <Card title={t('srv.steps.title')} sub={t(`srv.steps.auto.${kind}`)}>
               <Box component="ol" sx={{ m: 0, pl: 2.5, display: 'grid', gap: 0.5 }}>
                 {handSteps(kind).map(s => (
-                  <li key={s.key}>{t(s.key)}</li>
+                  <li key={s.key}>{t(s.key, { zone: p.zone, program: p.program })}</li>
                 ))}
               </Box>
               <Typography variant="caption" color="text.secondary">
