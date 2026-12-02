@@ -129,6 +129,8 @@ export type HandStep = { key: string; check?: string; state: StepState };
 const HAND_STEPS: Record<ServerKind, Array<{ key: string; check?: string }>> = {
   core: [
     { key: 'srv.step.core.ca', check: 'ca' },
+    // the host cannot see who the administrators of Keycloak are: an instruction, with no state
+    { key: 'srv.step.core.keycloak' },
     { key: 'srv.step.core.openbao', check: 'openbao' },
   ],
   backup: [{ key: 'srv.step.backup.keys' }],

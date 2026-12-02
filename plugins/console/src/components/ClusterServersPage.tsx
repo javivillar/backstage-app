@@ -142,7 +142,7 @@ const ServerCard = ({ view, p, kind, git, busy, onDelete }: { view: InfraView; p
         <Box component="ol" sx={{ m: 0, pl: 2.5, display: 'grid', gap: 0.5 }}>
           {steps.map(s => (
             <li key={s.key} data-testid={`step-${p.id}-${kind}-${s.check ?? 'plain'}`}>
-              {t(s.key)} {s.state !== 'plain' && <Pill tone={STEP_TONE[s.state]} plain={s.state === 'unknown'}>{t(`srv.step.state.${s.state}`)}</Pill>}
+              {t(s.key, { zone: p.zone, program: p.program })} {s.state !== 'plain' && <Pill tone={STEP_TONE[s.state]} plain={s.state === 'unknown'}>{t(`srv.step.state.${s.state}`)}</Pill>}
             </li>
           ))}
         </Box>

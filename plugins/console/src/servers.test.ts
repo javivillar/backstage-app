@@ -59,13 +59,13 @@ describe('the cluster servers of a programme', () => {
 
   it('reads the steps by hand from the checks: open only when a check says no', () => {
     const core = by('nato/sirtap').servers.core!;
-    expect(handSteps('core', core)).toEqual([{ key: 'srv.step.core.ca', check: 'ca', state: 'done' }, { key: 'srv.step.core.openbao', check: 'openbao', state: 'open' }]);
+    expect(handSteps('core', core)).toEqual([{ key: 'srv.step.core.ca', check: 'ca', state: 'done' }, { key: 'srv.step.core.keycloak', state: 'plain' }, { key: 'srv.step.core.openbao', check: 'openbao', state: 'open' }]);
     expect(openSteps(handSteps('core', core))).toBe(1);
     // a check the host cannot tell is not known: neither open nor done
-    expect(handSteps('core', { checks: [{ id: 'ca', label: 'CA', ok: null }] }).map(s => s.state)).toEqual(['unknown', 'unknown']);
+    expect(handSteps('core', { checks: [{ id: 'ca', label: 'CA', ok: null }] }).map(s => s.state)).toEqual(['unknown', 'plain', 'unknown']);
     // a step with no check behind it is a plain instruction, and so is every step before the server exists
     expect(handSteps('backup', by('nato/sirtap').servers.backup).map(s => s.state)).toEqual(['plain']);
-    expect(handSteps('core').map(s => s.state)).toEqual(['plain', 'plain']);
+    expect(handSteps('core').map(s => s.state)).toEqual(['plain', 'plain', 'plain']);
   });
 
   it('raises attention for a check that fails, a request the host refused, and a cluster without backup server', () => {

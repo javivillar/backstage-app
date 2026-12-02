@@ -145,10 +145,17 @@ export const SERVERS: Messages = {
   'srv.steps.auto.core': { en: 'The host creates the VM and its data disk by itself. Then, by hand:', es: 'El host crea la VM y su disco de datos por sí solo. Después, a mano:' },
   'srv.steps.auto.backup': { en: 'The host creates the VM and its disks by itself; the server creates one bucket and one key per client. Then, by hand:', es: 'El host crea la VM y sus discos por sí solo; el servidor crea un bucket y una clave por cliente. Después, a mano:' },
   'srv.step.core.ca': {
-    en: 'Sign the intermediate CA request of the server with the platform root, on the host, and install the result.',
-    es: 'Firma en el host la petición de CA intermedia del servidor con la raíz de la plataforma, e instala el resultado.',
+    en: 'On the host: make its CA an intermediate of the platform root (it asks for the root passphrase): sudo ./configuration.py core-pki {zone} {program}. The CA, Keycloak and OpenBao start then.',
+    es: 'En el host: convierte su CA en una intermedia de la raíz de la plataforma (pide la passphrase de la raíz): sudo ./configuration.py core-pki {zone} {program}. Entonces arrancan la CA, Keycloak y OpenBao.',
   },
-  'srv.step.core.openbao': { en: 'Initialise OpenBao and unseal it with the key shares.', es: 'Inicializa OpenBao y desprecíntalo con las partes de la clave.' },
+  'srv.step.core.keycloak': {
+    en: 'On the server: replace the temporary Keycloak administrator. Its password is in /srv/core/keycloak/bootstrap-admin; create your own administrator, then delete the user core-bootstrap and that file.',
+    es: 'En el servidor: sustituye el administrador temporal de Keycloak. Su contraseña está en /srv/core/keycloak/bootstrap-admin; crea tu propio administrador y borra después el usuario core-bootstrap y ese fichero.',
+  },
+  'srv.step.core.openbao': {
+    en: 'On the server: initialise OpenBao once (bao operator init) and unseal it with the key shares (bao operator unseal). It is sealed again after every restart.',
+    es: 'En el servidor: inicializa OpenBao una vez (bao operator init) y desprecíntalo con las partes de la clave (bao operator unseal). Vuelve a quedar precintado tras cada reinicio.',
+  },
   'srv.step.backup.keys': { en: 'Hand each client key to the secret store.', es: 'Entrega cada clave de cliente al almacén de secretos.' },
   'srv.steps.seePage': { en: 'The page Cluster servers shows which of these steps are still open.', es: 'La página Servidores del clúster muestra cuáles de estos pasos siguen abiertos.' },
   'srv.steps.order.core': {
