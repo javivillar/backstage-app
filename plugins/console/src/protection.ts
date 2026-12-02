@@ -14,7 +14,8 @@ export type Plan = {
   weekly?: { cron: string; ttl: string };
   volumes?: boolean;
 };
-export type Store = { kind: string; url: string; bucket: string; region?: string; inCluster: boolean; next?: { url?: string; bucket?: string }; phase?: string; validated?: string; message?: string };
+/** `second`: a second store next to the main one (empty when the cluster has one store); `next`: the same, as older charts say it */
+export type Store = { kind: string; url: string; bucket: string; region?: string; inCluster: boolean; second?: { kind?: string; url?: string; bucket?: string; region?: string; inCluster?: boolean; location?: string }; next?: { url?: string; bucket?: string }; phase?: string; validated?: string; message?: string };
 export type Backup = { name: string; schedule?: string; location?: string; phase: string; started?: string; completed?: string; expires?: string; errors: number; warnings: number; bytes: number; withVolumes: boolean; /** the request that asked for it, when it was taken on demand */ request?: string };
 export type Volume = { name: string; volume?: string; bytes: number; storageClass?: string; snapshots: number; snapshotBytes: number; lastSnapshot?: string };
 export type AppState = 'ok' | 'late' | 'failed' | 'never' | 'noplan' | 'store';
@@ -65,7 +66,7 @@ export type Copy = {
 export type Recovery = { id: string; place?: 'copy' | 'here'; backup: string; snapshot?: string; from?: string; target: string; reason: string; by?: string; asked: string; expires?: string; state: CopyState; step?: string; message?: string };
 /** What the chart allows of copies on demand; absent when protection-oneke of the cluster does not take them yet. */
 export type Requests = { limit: number; keep: { snapshot: number[]; backup: number[] }; recoveredDays: number; path: string };
-export type CopyAsk = { kind: CopyKind; reason: string; keepDays: number; databaseDump: boolean };
+export type CopyAsk = { kind: CopyKind; reason: string; keepDays: number; databaseDump: boolean; /** a backup: the store it goes to (the main one when absent) */ store?: 'main' | 'second' };
 /** in place (`here`) from a backup or from the request of a snapshot; `confirm` is the name of the application */
 export type RecoveryAsk = { place: 'copy' | 'here'; backup?: string; snapshot?: string; reason: string; confirm?: string };
 export type RequestAnswer = { pull: { number: number; url: string }; id?: string };

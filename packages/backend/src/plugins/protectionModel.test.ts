@@ -206,6 +206,12 @@ describe('copies and recoveries on demand', () => {
     expect(() => readCopyAsk({ kind: 'snapshot', reason: 'x', keepDays: 30 }, REQUESTS)).toThrow('1, 7, 14');
     expect(() => readCopyAsk({ kind: 'backup', reason: ' ', keepDays: 30 }, REQUESTS)).toThrow(ProtectionError);
     expect(() => readCopyAsk({ kind: 'format', reason: 'x', keepDays: 7 }, REQUESTS)).toThrow(ProtectionError);
+    expect(readCopyAsk({ kind: 'backup', reason: 'x', keepDays: 7, store: 'second' }, REQUESTS, true)).toEqual({ kind: 'backup', reason: 'x', keepDays: 7, databaseDump: false, store: 'second' });
+    expect(readCopyAsk({ kind: 'backup', reason: 'x', keepDays: 7, store: 'main' }, REQUESTS, true)).toEqual({ kind: 'backup', reason: 'x', keepDays: 7, databaseDump: false });
+    expect(readCopyAsk({ kind: 'backup', reason: 'x', keepDays: 7, store: 'main' }, REQUESTS)).not.toHaveProperty('store');
+    expect(() => readCopyAsk({ kind: 'backup', reason: 'x', keepDays: 7, store: 'second' }, REQUESTS)).toThrow('no second backup store');
+    expect(() => readCopyAsk({ kind: 'backup', reason: 'x', keepDays: 7, store: 'third' }, REQUESTS, true)).toThrow(ProtectionError);
+    expect(() => readCopyAsk({ kind: 'snapshot', reason: 'x', keepDays: 7, store: 'second' }, REQUESTS, true)).toThrow(ProtectionError);
     expect(readRecoveryAsk({ backup: 'shop-oneke-20261115020000', reason: 'look' }, 'shop-oneke')).toEqual({ place: 'copy', backup: 'shop-oneke-20261115020000', reason: 'look' });
     expect(() => readRecoveryAsk({ backup: '../x', reason: 'look' }, 'shop-oneke')).toThrow(ProtectionError);
     expect(readRecoveryAsk({ place: 'here', snapshot: 's1', reason: 'undo', confirm: 'shop-oneke' }, 'shop-oneke')).toEqual({ place: 'here', snapshot: 's1', reason: 'undo' });
@@ -230,6 +236,10 @@ describe('copies and recoveries on demand', () => {
     const cm = parse(change.files[0].text as string);
     expect(cm.metadata).toEqual({ name: `request-${id}`, labels: { 'refresquito.io/protection-request': id, 'refresquito.io/protection-app': 'shop-oneke' } });
     expect(requestOf(cm)).toMatchObject({ id, kind: 'backup', keepDays: 7, databaseDump: true });
+    expect(JSON.parse(cm.data['request.json'])).not.toHaveProperty('store');
+    const toSecond = requestChange({ ...request, store: 'second' as const }, 'd', [], REQUESTS);
+    expect(JSON.parse(parse(toSecond.files[0].text as string).data['request.json'])).toMatchObject({ kind: 'backup', store: 'second' });
+    expect(toSecond.body).toContain('in the second backup store');
     expect(deleteChange(request, 'd', 'user:default/ana')).toMatchObject({ files: [{ path: `d/${id}.yaml`, text: null }] });
     expect(requestChange({ ...request, kind: 'recover', backup: 'b1' }, 'd', [], REQUESTS).title).toBe('Recover shop-oneke as a copy: Before 1.5');
   });
