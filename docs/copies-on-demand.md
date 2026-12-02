@@ -21,7 +21,7 @@ form ──▶ POST /api/protection/apps/<app>/copies | recoveries        (DELET
 ```
 
 - A request is a ConfigMap with `request.json` (`id`, `kind` snapshot | backup | recover, `app`, `reason`, `askedBy`,
-  `keepDays`, `databaseDump`, `backup`, and for a recovery `place` copy | here and `snapshot`). The backend writes it (`protectionModel.ts`, `requestFile`); the chart
+  `keepDays`, `databaseDump`, `store` second (a backup that goes to the second store; no field for the main one), `backup`, and for a recovery `place` copy | here and `snapshot`). The backend writes it (`protectionModel.ts`, `requestFile`); the chart
   checks it again before doing anything.
 - The branch of a request is `console/datacopy-<app>--<time>`: `GET /api/protection/copies/pulls` lists them all and
   the card of each application shows its own.

@@ -535,7 +535,18 @@ export const ProtectionStorePage = () => {
             [t('dp.store.address'), <Id key="u">{s.url}</Id>],
             [t('dp.store.bucket'), <Id key="b">{s.bucket}</Id>],
             [t('dp.store.state'), s.phase ? t('dp.store.checked', { phase: s.phase, when: when(s.validated, t, lang) }) : t('dp.store.unknown')],
-            ...(s.next?.url ? [[t('dp.store.next'), <Id key="n">{`${s.next.url} · ${s.next.bucket ?? s.bucket}`}</Id>] as [string, ReactNode]] : []),
+            ...(s.second?.kind
+              ? [
+                  [
+                    t('dp.store.next'),
+                    <Box key="n" sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <Pill tone={s.second.inCluster ? 'warn' : 'pos'}>{t(s.second.inCluster ? 'dp.store.in' : 'dp.store.out')}</Pill>
+                      <Id>{`${s.second.url} · ${s.second.bucket}`}</Id>
+                    </Box>,
+                  ] as [string, ReactNode],
+                ]
+              : []),
+            ...(!s.second?.kind && s.next?.url ? [[t('dp.store.next'), <Id key="n">{`${s.next.url} · ${s.next.bucket ?? s.bucket}`}</Id>] as [string, ReactNode]] : []),
             [t('dp.store.encryption'), t('dp.store.encryption.text')],
             [t('dp.store.setting'), <Link key="l" to={data.url}>{`store · ${data.path}`}</Link>],
           ]}

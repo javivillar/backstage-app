@@ -127,10 +127,15 @@ const AskCopyDialog = ({ app, data, requests, first, actions, onClose, onDone }:
   const [kind, setKind] = useState<CopyKind>(first);
   const [keep, setKeep] = useState(() => defaultKeep(first, requests.keep[first] ?? []));
   const [dump, setDump] = useState(true);
+  const [store, setStore] = useState<'main' | 'second'>('main');
   const [reason, setReason] = useState('');
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  // a backup chooses its store only when the cluster has a second one
+  const second = data.store?.second?.kind ? data.store.second : undefined;
+  const toSecond = kind === 'backup' && Boolean(second) && store === 'second';
+  const storeInCluster = toSecond ? second?.inCluster : data.store?.inCluster;
   const kept = (app.copies ?? []).length;
   const full = kept >= requests.limit;
   const choices = requests.keep[kind] ?? [];
@@ -144,7 +149,7 @@ const AskCopyDialog = ({ app, data, requests, first, actions, onClose, onDone }:
     setBusy(true);
     setError(undefined);
     try {
-      onDone(await actions.askCopy(app.app, { kind, reason: reason.trim(), keepDays: keep, databaseDump: kind === 'backup' && dump }));
+      onDone(await actions.askCopy(app.app, { kind, reason: reason.trim(), keepDays: keep, databaseDump: kind === 'backup' && dump, ...(toSecond ? { store: 'second' as const } : {}) }));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -169,6 +174,11 @@ const AskCopyDialog = ({ app, data, requests, first, actions, onClose, onDone }:
               <Caption>{t('dp.od.dump.help')}</Caption>
             </Box>
           )}
+          {kind === 'backup' && second && (
+            <Box sx={{ display: 'grid', gap: 0.75, justifyItems: 'start' }}>
+              <Seg label={t('dp.od.store')} items={(['main', 'second'] as const).map(k => [k, t(`dp.od.store.${k}`)] as ['main' | 'second', string])} value={store} onChange={setStore} />
+            </Box>
+          )}
           <Reason id="dp-od-copy-reason" value={reason} onChange={setReason} missing={tried && !reason.trim()} placeholder={t('dp.od.reason.copy')} />
           <Box sx={{ display: 'grid', gap: 0.75, justifyItems: 'start' }}>
             <Seg label={t('dp.od.keep')} items={choices.map(n => [String(n), days(n, t)] as [string, string])} value={String(keep)} onChange={v => setKeep(Number(v))} />
@@ -182,13 +192,14 @@ const AskCopyDialog = ({ app, data, requests, first, actions, onClose, onDone }:
             [t('dp.od.will.taken'), t('dp.od.will.accepted')],
             [t('dp.od.will.holds'), t(`dp.od.will.holds.${kind}`)],
             ...(kind === 'backup' ? [[t('dp.od.will.dump'), t(dump ? 'dp.od.yes' : 'dp.od.no')] as [string, ReactNode]] : []),
+            ...(kind === 'backup' && second ? [[t('dp.od.will.store'), t(`dp.od.store.${store}`)] as [string, ReactNode]] : []),
             [t('dp.od.will.takes'), t(`dp.od.takes.${kind}`)],
             [t('dp.od.will.deleted'), t('dp.od.will.after', { days: days(keep, t) })],
             [t('dp.od.will.count'), t('dp.od.of', { n: Math.min(kept + 1, Math.max(requests.limit, kept)), limit: requests.limit })],
           ]}
         >
           <Caption>{t('dp.od.will.running')}</Caption>
-          {kind === 'backup' && data.store?.inCluster && <Caption>{t('dp.od.will.inCluster')}</Caption>}
+          {kind === 'backup' && storeInCluster && <Caption>{t('dp.od.will.inCluster')}</Caption>}
           <Caption>
             {t('dp.od.will.file')} <Id>{`${requests.path}/…`}</Id> · {data.repo}
           </Caption>

@@ -6,7 +6,7 @@
  *   GET  /api/protection/usage    {available, namespaces: {ns: {snapshotBytes, backupBytes, plan}}}   (the cost pages)
  *   POST /api/protection/plans    {changes: {app: plan}} -> a pull request on the chart protection-oneke
  *   GET  /api/protection/pulls    {pulls}: the pull requests of the plans and their state (consolePulls.ts)
- *   POST   /api/protection/apps/:app/copies      {kind, reason, keepDays, databaseDump} -> a pull request with the request
+ *   POST   /api/protection/apps/:app/copies      {kind, reason, keepDays, databaseDump, store?} -> a pull request with the request
  *   DELETE /api/protection/apps/:app/copies/:id  -> a pull request that removes it (a copy or a recovery)
  *   POST   /api/protection/apps/:app/recoveries  {place: copy | here, backup | snapshot, reason, confirm} -> a pull request
  *   GET  /api/protection/copies/pulls            {pulls}: the pull requests of the copies and recoveries
@@ -221,7 +221,7 @@ export default createBackendPlugin({
           const app = r.apps.find(a => a.app === req.params.app);
           if (!r.declared?.requests || !r.demand) throw new ProtectionError('protection-oneke of this cluster does not carry out requests on demand yet.');
           if (!app || !app.volumes.length) throw new ProtectionError(`${req.params.app} is not an application with volumes of this cluster.`);
-          return { w, app, requests: r.declared.requests, demand: r.demand };
+          return { w, app, requests: r.declared.requests, demand: r.demand, hasSecond: Boolean(r.declared.store?.second?.kind) };
         };
         const open = async (app: string, change: { title: string; body: string; files: Array<{ path: string; text: string | null }> }) => {
           const pull = await repo.pullRequestInOneCommit(`${COPIES}${app}--${Date.now().toString(36)}`, change.title, change.body, change.files);
@@ -232,10 +232,10 @@ export default createBackendPlugin({
           try {
             const a = await asked(req, res);
             if (!a) return;
-            const ask = readCopyAsk(req.body, a.requests);
+            const ask = readCopyAsk(req.body, a.requests, a.hasSecond);
             if (a.app.copies.filter(c => c.state !== 'failed').length >= a.requests.limit) throw new ProtectionError(`${a.app.app} already keeps ${a.requests.limit} copies on demand: delete one first.`);
             const now = new Date();
-            const request: Request = { id: requestId(a.app.app, ask.kind, now), kind: ask.kind, app: a.app.app, reason: ask.reason, askedBy: a.w.user, asked: now.toISOString(), keepDays: ask.keepDays, databaseDump: ask.databaseDump };
+            const request: Request = { id: requestId(a.app.app, ask.kind, now), kind: ask.kind, app: a.app.app, reason: ask.reason, askedBy: a.w.user, asked: now.toISOString(), keepDays: ask.keepDays, databaseDump: ask.databaseDump, ...(ask.store ? { store: ask.store } : {}) };
             const pull = await open(a.app.app, requestChange(request, requestsPath, spentRequests(a.app.app, a.demand.requests, a.demand.statuses, now), a.requests));
             logger.info(`protection: ${ask.kind} of ${a.app.app} asked for by ${a.w.user}: pull request #${pull.number}`);
             res.json({ pull, id: request.id });

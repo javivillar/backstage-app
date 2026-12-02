@@ -27,7 +27,8 @@ export type Plan = {
 export type Declared = {
   /** copies on demand: absent when the chart of the cluster does not carry them out yet */
   requests?: Requests;
-  store: { kind: string; url: string; bucket: string; region?: string; inCluster: boolean; next?: { url?: string; bucket?: string } };
+  /** `second`: a second store next to the main one (empty when the cluster has one store); `next`: the same, as older charts say it */
+  store: { kind: string; url: string; bucket: string; region?: string; inCluster: boolean; second?: { kind?: string; url?: string; bucket?: string; region?: string; inCluster?: boolean; location?: string }; next?: { url?: string; bucket?: string } };
   plans: Record<string, Plan>;
   apps: Record<string, { plan: string; namespace: string; holdsStore?: boolean }>;
 };
@@ -316,7 +317,7 @@ export function planChange(files: PriceFiles, changes: Record<string, string>, o
 
 export type Requests = { limit: number; keep: { snapshot: number[]; backup: number[] }; recoveredDays: number };
 export type CopyKind = 'snapshot' | 'backup';
-export type Request = { id: string; kind: CopyKind | 'recover'; app: string; reason: string; askedBy?: string; asked?: string; keepDays?: number; databaseDump?: boolean; backup?: string; /** recover: as a copy next to the application (default) or the application itself */ place?: Place; /** recover in place: the request of the snapshot to go back to */ snapshot?: string };
+export type Request = { id: string; kind: CopyKind | 'recover'; app: string; reason: string; askedBy?: string; asked?: string; keepDays?: number; databaseDump?: boolean; /** backup: written only when it goes to the second store (the main one otherwise) */ store?: 'second'; backup?: string; /** recover: as a copy next to the application (default) or the application itself */ place?: Place; /** recover in place: the request of the snapshot to go back to */ snapshot?: string };
 export type Place = 'copy' | 'here';
 export type RequestStatus = { kind?: string; app?: string; state: 'running' | 'done' | 'failed' | 'expired' | 'deleted'; at?: string; expires?: string; message?: string; objects?: string[]; target?: string; /** a recovery in place: before, stop, data, start */ step?: string };
 export type Restore = { name: string; backup?: string; phase: string; completed?: string };
@@ -444,14 +445,21 @@ const reasonOf = (body: any): string => {
   return reason;
 };
 
-/** What the form of a copy sends, checked against what the chart allows. */
-export function readCopyAsk(body: unknown, requests: Requests): { kind: CopyKind; reason: string; keepDays: number; databaseDump: boolean } {
+/**
+ * What the form of a copy sends, checked against what the chart allows. A backup may choose its store: `second` only
+ * when the cluster has a second store (`hasSecond`), and it is the only one answered (the main store is no field).
+ */
+export function readCopyAsk(body: unknown, requests: Requests, hasSecond = false): { kind: CopyKind; reason: string; keepDays: number; databaseDump: boolean; store?: 'second' } {
   const b = (body ?? {}) as any;
   if (b.kind !== 'snapshot' && b.kind !== 'backup') throw new ProtectionError('Choose a snapshot or a backup.');
   const kind: CopyKind = b.kind;
   const days = requests.keep[kind] ?? [];
   if (!Number.isInteger(b.keepDays) || !days.includes(b.keepDays)) throw new ProtectionError(`A ${kind} on demand is kept ${days.join(', ')} days.`);
-  return { kind, reason: reasonOf(b), keepDays: b.keepDays, databaseDump: kind === 'backup' && b.databaseDump === true };
+  if (b.store !== undefined && b.store !== 'main' && b.store !== 'second') throw new ProtectionError('Choose the main store or the second store.');
+  const second = b.store === 'second';
+  if (second && kind !== 'backup') throw new ProtectionError('Only a backup goes to a store.');
+  if (second && !hasSecond) throw new ProtectionError('This cluster has no second backup store.');
+  return { kind, reason: reasonOf(b), keepDays: b.keepDays, databaseDump: kind === 'backup' && b.databaseDump === true, ...(second ? { store: 'second' as const } : {}) };
 }
 
 /**
@@ -510,7 +518,7 @@ export function requestChange(r: Request, dir: string, expired: string[], reques
     r.kind === 'recover'
       ? recovery
       : [
-          r.kind === 'snapshot' ? 'A Longhorn snapshot of each of its volumes, on the disk of the cluster.' : `A Velero backup of its volumes and definitions, in the backup store${r.databaseDump ? ', with a dump of each PostgreSQL written just before' : ''}.`,
+          r.kind === 'snapshot' ? 'A Longhorn snapshot of each of its volumes, on the disk of the cluster.' : `A Velero backup of its volumes and definitions, in the ${r.store === 'second' ? 'second backup store' : 'backup store'}${r.databaseDump ? ', with a dump of each PostgreSQL written just before' : ''}.`,
           `Kept ${r.keepDays} days, then deleted on its own.`,
         ];
   return {
