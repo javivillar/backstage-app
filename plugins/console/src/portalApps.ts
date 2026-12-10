@@ -4,20 +4,22 @@ import { useEffect, useState } from 'react';
 
 /**
  * An application of the platform the Portal menu links to: found in the catalog by its application name, or at `url`
- * when the configuration says where it is. `group` is the group of the menu it goes in: Support (default) or Compliance.
+ * when the configuration says where it is. `group` is the group of the menu it goes in: Support (default), Compliance or Business management.
  */
-export type PortalGroup = 'support' | 'compliance';
+export type PortalGroup = 'support' | 'compliance' | 'business';
 export type PortalApp = { application: string; label: string; hint?: string; icon?: string; group?: PortalGroup; url?: string };
 export type PortalLink = { application: string; label: string; url: string; hint?: string; icon?: string; group?: PortalGroup };
 
 /**
  * console.portalApps of app-config; by default the support (Incidents), personnel security (Accreditation) and the
- * compliance application (group Compliance: listed in the menu before it is deployed, its page says so).
+ * compliance application (group Compliance: listed in the menu before it is deployed, its page says so), and the
+ * portfolio of the programme (group Business management: listed before it is deployed too).
  */
 export const DEFAULT_PORTAL_APPS: PortalApp[] = [
   { application: 'support', label: 'Incidents', hint: 'The support: open an incident, follow yours', icon: 'incidents' },
   { application: 'personnelsecurity', label: 'Accreditation', hint: 'Personnel security: clearances and accreditations of the users', icon: 'accreditation' },
   { application: 'compliance', label: 'Compliance', hint: 'Compliance of the platform and of its applications', icon: 'compliance', group: 'compliance' },
+  { application: 'portfolio', label: 'Portfolio management', hint: 'The portfolio of the programme: products, gates, plans and services', icon: 'portfolio', group: 'business' },
 ];
 const STAGES = ['pro', 'pre', 'dev'];
 
@@ -32,7 +34,7 @@ export function appUrl(items: Array<{ metadata: { annotations?: Record<string, s
 /** The applications of the Portal menu: console.portalApps, or the default ones. */
 export function usePortalApps(): PortalApp[] {
   const config = useApi(configApiRef);
-  const group = (g: string | undefined): PortalGroup | undefined => (g === 'compliance' || g === 'support' ? g : undefined);
+  const group = (g: string | undefined): PortalGroup | undefined => (g === 'compliance' || g === 'support' || g === 'business' ? g : undefined);
   return (
     config.getOptionalConfigArray('console.portalApps')?.map(c => ({
       application: c.getString('application'),
