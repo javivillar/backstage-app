@@ -20,6 +20,7 @@ import BackupIcon from '@mui/icons-material/Backup';
 import GridOnIcon from '@mui/icons-material/GridOn';
 import ViewTimelineIcon from '@mui/icons-material/ViewTimeline';
 import BadgeIcon from '@mui/icons-material/Badge';
+import BusinessCenterIcon from '@mui/icons-material/BusinessCenter';
 import SellIcon from '@mui/icons-material/Sell';
 import SupportAgentIcon from '@mui/icons-material/SupportAgent';
 import GradeIcon from '@mui/icons-material/Grade';
@@ -114,6 +115,7 @@ export const NAV_ICONS: Record<string, SvgIconComponent> = {
   '/console/roles-permissions': RuleIcon,
   '/console/app/support': SupportAgentIcon,
   '/console/app/personnelsecurity': BadgeIcon,
+  '/console/app/portfolio': BusinessCenterIcon,
   '/console/keycloak': KeyIcon,
   '/console/gravitee': ApiIcon,
   '/console/datahub': DatasetIcon,

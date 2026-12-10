@@ -33,9 +33,9 @@ export const AppFrame = () => {
   const apps = usePortalApps();
   const app = links.find(l => l.application === application);
   const known = apps.find(a => a.application === application);
-  const group = t(known?.group === 'compliance' ? 'nav.compliance' : 'nav.support');
+  const group = t(known?.group === 'compliance' ? 'nav.compliance' : known?.group === 'business' ? 'nav.businessManagement' : 'nav.support');
   // an application of the menu whose address is not known yet (not deployed, no url in the configuration)
-  if (!app && known?.group === 'compliance')
+  if (!app && (known?.group === 'compliance' || known?.group === 'business'))
     return (
       <Box sx={{ display: 'grid', gap: 2.5 }}>
         <TitleRow crumbs={[[t('nav.portal'), '/console'], [group], [known.label]]} title={known.label} sub={known.hint} />

@@ -285,6 +285,8 @@ export const ConsoleShell = ({ embedded, children }: PropsWithChildren<{ embedde
         { label: tr('nav.digitalContinuity'), to: '/console/continuity', hint: tr('nav.digitalContinuity.hint') },
         // the three of them in one map, from the domain down to the data
         { label: tr('nav.continuityNavigator'), to: '/console/continuity-navigator', hint: tr('nav.continuityNavigator.hint') },
+        // the business applications of this group (Portfolio management): listed even before they are deployed
+        ...portalApps.filter(a => a.group === 'business').map(a => ({ label: a.label, to: `/console/app/${a.application}`, hint: a.hint, icon: a.icon })),
       ],
     });
     // what the services cost and how good they are (classic pages), and what each thing is charged at
