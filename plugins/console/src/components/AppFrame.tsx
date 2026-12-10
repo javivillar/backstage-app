@@ -4,7 +4,7 @@ import { useTheme } from '@mui/material/styles';
 import Button from '@mui/material/Button';
 import OpenInNew from '@mui/icons-material/OpenInNew';
 import { useParams } from 'react-router-dom';
-import { usePortalApps, usePortalLinks } from '../portalApps';
+import { PortalGroup, usePortalApps, usePortalLinks } from '../portalApps';
 import { useI18n } from '../i18n';
 import { useRq } from '../theme/consoleTheme';
 import { EmptyState, TitleRow } from './ui';
@@ -24,6 +24,9 @@ export function embedUrl(url: string, mode: 'light' | 'dark'): string {
   return u.toString();
 }
 
+/** The title of the group of the menu an application is in. */
+const GROUP_TITLE: Record<PortalGroup, string> = { support: 'nav.support', compliance: 'nav.compliance', business: 'nav.businessManagement' };
+
 export const AppFrame = () => {
   const { application } = useParams();
   const links = usePortalLinks();
@@ -33,7 +36,7 @@ export const AppFrame = () => {
   const apps = usePortalApps();
   const app = links.find(l => l.application === application);
   const known = apps.find(a => a.application === application);
-  const group = t(known?.group === 'compliance' ? 'nav.compliance' : known?.group === 'business' ? 'nav.businessManagement' : 'nav.support');
+  const group = t(GROUP_TITLE[known?.group ?? 'support']);
   // an application of the menu whose address is not known yet (not deployed, no url in the configuration)
   if (!app && (known?.group === 'compliance' || known?.group === 'business'))
     return (
