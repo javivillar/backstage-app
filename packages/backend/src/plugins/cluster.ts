@@ -123,7 +123,7 @@ async function readNetwork(kc: KubeConfig, query?: Query): Promise<ClusterNetwor
  *        Crossplane (provider-terraform) creates the VM in OpenNebula; its Workspace says how it goes.
  *   GET  /api/cluster/infra            { allowed, pulls, clusters, servers }: open PRs of segregations/clusters/servers, cluster and server files
  *   POST /api/cluster/infra/segregations    { zone, program, kind?, test? }         PR adding the programme to network.toml (test: a laboratory programme)
- *   POST /api/cluster/infra/clusters        { zone, program, profile, workers? }    PR adding clusters/<zone>-<program>.json
+ *   POST /api/cluster/infra/clusters        { zone, program, profile, workers?, masters? }  PR adding clusters/<zone>-<program>.json
  *   POST /api/cluster/infra/clusters/scale  { zone, program, workers, storage, masters? }  committed directly to main
  *   POST /api/cluster/infra/segregations/delete  { zone, program }                  PR removing the programme (host: destroy)
  *   POST /api/cluster/infra/clusters/delete      { zone, program }                  PR with delete: true (host: cluster-destroy)
@@ -718,13 +718,14 @@ export default createBackendPlugin({
           const view = await readZone();
           if (!view) return 'The host has not published the topology yet.';
           const workers = b.workers === undefined || b.workers === '' ? undefined : Number(b.workers);
+          const masters = b.masters === undefined || b.masters === '' ? undefined : Number(b.masters);
           const [files, pulls] = await Promise.all([readClusterFiles(), pullsOf(infraRepo)]);
           const nodeImage = typeof b.node_image === 'string' && b.node_image ? b.node_image : undefined;
-          const no = refuseCluster(view, files, { zone: b.zone, program: b.program, profile: b.profile, workers, nodeImage });
+          const no = refuseCluster(view, files, { zone: b.zone, program: b.program, profile: b.profile, workers, masters, nodeImage });
           if (no) return no;
           const slug = `cluster-${b.zone}-${b.program}`;
           if (pulls.some(p => p.branch.startsWith(`console/${slug}-`))) return `There is already a pull request for a cluster in ${b.zone}/${b.program}.`;
-          const file: ClusterFile = { zone: b.zone, program: b.program, profile: b.profile, ...(nodeImage ? { node_image: nodeImage } : {}), ...(workers !== undefined ? { workers } : {}), requested_by: user, requested_at: new Date().toISOString() };
+          const file: ClusterFile = { zone: b.zone, program: b.program, profile: b.profile, ...(nodeImage ? { node_image: nodeImage } : {}), ...(workers !== undefined ? { workers } : {}), ...(masters !== undefined ? { masters } : {}), requested_by: user, requested_at: new Date().toISOString() };
           const message = `console: new cluster in ${b.zone}/${b.program} (profile ${b.profile}${nodeImage ? `, image ${nodeImage}` : ''})`;
           const pull = await infraRepo.pullRequest(slug, message, `${body(file, user)}\nOnce merged, the host creates it within 5 minutes (configuration.py reconcile → cluster-create).\n`,
             [{ path: `${infraDir}/clusters/${clusterFileName(b.zone, b.program)}`, text: `${JSON.stringify(file, null, 2)}\n` }]);

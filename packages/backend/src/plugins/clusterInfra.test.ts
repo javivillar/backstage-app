@@ -81,6 +81,23 @@ describe('infrastructure as code from the console', () => {
     expect(refuseCluster(view(), [], { ...ask, workers: 20 })).toMatch(/Workers/);
   });
 
+  it('a profile without workers (minimal) takes masters, never workers', () => {
+    const minimal = { ...profile, name: 'minimal', default: false, counts: { vnf: 1, master: 1, worker: 0, storage: 1 }, memoryMb: 12288 };
+    const v = { ...view(), kubernetes: { profiles: [profile, minimal], defaultProfile: 'standard' } };
+    const ask = { zone: 'nato', program: 'a400m', profile: 'minimal' };
+    expect(refuseCluster(v, [], ask)).toBeUndefined();
+    expect(refuseCluster(v, [], { ...ask, masters: 3 })).toBeUndefined();
+    expect(refuseCluster(v, [], { ...ask, workers: 0 })).toBeUndefined();
+    expect(refuseCluster(v, [], { ...ask, workers: 1 })).toMatch(/no workers: ask for masters/);
+    expect(refuseCluster(v, [], { ...ask, masters: 0 })).toMatch(/Masters: 1 to 5/);
+    expect(refuseCluster(v, [], { ...ask, masters: 6 })).toMatch(/Masters: 1 to 5/);
+    expect(refuseCluster({ ...v, capacity: { freeMemoryMb: 15_000 } }, [], { ...ask, masters: 3 })).toMatch(/memory/); // 12288 + 2 × 4096
+    expect(refuseCluster({ ...view(), kubernetes: v.kubernetes }, [], { zone: 'nato', program: 'a400m', profile: 'standard', masters: 3 })).toBeUndefined();
+    const file = { zone: 'nato', program: 'sirtap', profile: 'minimal' };
+    expect(scaleCluster(v, file, { zone: 'nato', program: 'sirtap', workers: 3, storage: 1 }, 'u')).toMatch(/no workers: add masters/);
+    expect(scaleCluster(v, file, { zone: 'nato', program: 'sirtap', workers: 2, storage: 1, masters: 3 }, 'u')).toMatchObject({ masters: 3 });
+  });
+
   it('scales a cluster: more workers or storage, never fewer storage nodes', () => {
     const ask = { zone: 'nato', program: 'sirtap', workers: 3, storage: 1 };
     expect(scaleCluster(view(), undefined, ask, 'user:default/javi')).toMatchObject({ zone: 'nato', program: 'sirtap', workers: 3, storage: 1, requested_by: 'user:default/javi' });

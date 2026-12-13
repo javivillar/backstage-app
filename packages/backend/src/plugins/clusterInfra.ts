@@ -319,7 +319,7 @@ export function deleteCluster(view: ZoneView, file: ClusterFile | undefined, adm
 }
 
 /** What a new cluster asks, or why it cannot be asked. files: the cluster files already in git. */
-export function refuseCluster(view: ZoneView, files: ClusterFile[], req: { zone: string; program: string; profile: string; workers?: number; nodeImage?: string }): string | undefined {
+export function refuseCluster(view: ZoneView, files: ClusterFile[], req: { zone: string; program: string; profile: string; workers?: number; masters?: number; nodeImage?: string }): string | undefined {
   const z = view.catalog?.find(c => c.name === req.zone);
   const known = z?.programs.find(p => p.name === req.program);
   if (!z || !known) return `There is no segregation ${req.zone}/${req.program} yet: create it first (its pull request merged and applied).`;
@@ -334,8 +334,12 @@ export function refuseCluster(view: ZoneView, files: ClusterFile[], req: { zone:
   const images = view.kubernetes?.nodeImages ?? [];
   if (req.nodeImage !== undefined && !images.some(i => i.name === req.nodeImage)) return images.length ? `The node image is one of ${images.map(i => i.name).join(', ')}.` : 'This host offers no choice of node image: the profile sets it.';
   if (req.workers !== undefined && !(Number.isInteger(req.workers) && req.workers >= 0 && req.workers <= SCALE_LIMITS.workers)) return `Workers: 0 to ${SCALE_LIMITS.workers}.`;
+  if (req.masters !== undefined && !(Number.isInteger(req.masters) && req.masters >= 1 && req.masters <= SCALE_LIMITS.masters)) return `Masters: 1 to ${SCALE_LIMITS.masters}.`;
+  // a profile without workers (minimal) runs the workloads on its masters: it grows by masters only
+  if (profile.counts.worker === 0 && req.workers) return `The profile ${profile.name} has no workers: ask for masters instead.`;
   const workers = req.workers ?? profile.counts.worker;
-  const need = profile.memoryMb + (workers - profile.counts.worker) * profile.roles.worker.memory_mb;
+  const masters = req.masters ?? profile.counts.master;
+  const need = profile.memoryMb + (workers - profile.counts.worker) * profile.roles.worker.memory_mb + (masters - profile.counts.master) * profile.roles.master.memory_mb;
   const free = view.capacity?.freeMemoryMb;
   if (typeof free === 'number' && need > free) return `It needs ${Math.round(need / 1024)} GB of memory and the hosts have ${Math.round(free / 1024)} GB unallocated.`;
   return undefined;
@@ -354,6 +358,8 @@ export function scaleCluster(view: ZoneView, file: ClusterFile | undefined, req:
   if (!(Number.isInteger(masters) && masters >= 1 && masters <= SCALE_LIMITS.masters)) return `Masters: 1 to ${SCALE_LIMITS.masters}.`;
   if (masters < now.master) return 'Masters are only added from the console: removing one can break the etcd quorum (cluster-scale on the host, one at a time).';
   if (now.worker === req.workers && now.storage === req.storage && now.master === masters && file?.workers === req.workers && file?.storage === req.storage) return 'The cluster already has these nodes.';
+  const sized = view.kubernetes?.profiles.find(p => p.name === (file?.profile ?? view.kubernetes?.defaultProfile));
+  if (sized?.counts.worker === 0 && req.workers > now.worker) return `The profile ${sized.name} has no workers: add masters instead.`;
   if (now.storage > 0 && req.storage < now.storage) return 'Storage nodes hold Longhorn replicas: the console only adds them (remove one with cluster-scale on the host, after draining it).';
   const profile = view.kubernetes?.profiles.find(p => p.name === (file?.profile ?? view.kubernetes?.defaultProfile));
   const free = view.capacity?.freeMemoryMb;

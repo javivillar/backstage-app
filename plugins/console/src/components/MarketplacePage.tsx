@@ -176,7 +176,7 @@ const ClustersTab = ({ view, allowed, asked, wanted, onSegregation, onDone }: { 
   const { t } = useI18n();
   const post = useClusterPost();
   const { note, busy, run } = useChange(onDone);
-  const [form, setForm] = useState({ target: wanted.zone && wanted.programme ? `${wanted.zone}/${wanted.programme}` : '', zone: wanted.zone ?? '', profile: '', workers: '', image: '' });
+  const [form, setForm] = useState({ target: wanted.zone && wanted.programme ? `${wanted.zone}/${wanted.programme}` : '', zone: wanted.zone ?? '', profile: '', workers: '', masters: '', image: '' });
   const pick = (name: string) => {
     setForm(f => ({ ...f, profile: name }));
     // the form is under the cards: bring it into view
@@ -224,12 +224,17 @@ const ClustersTab = ({ view, allowed, asked, wanted, onSegregation, onDone }: { 
       </MenuItem>
     )),
   ]);
-  const workers = form.workers === '' ? undefined : Number(form.workers);
+  // a profile without workers (minimal) runs everything on its masters: it takes masters, never workers
+  const mastersOnly = profile?.counts.worker === 0;
+  const workers = mastersOnly || form.workers === '' ? undefined : Number(form.workers);
+  const masters = !mastersOnly || form.masters === '' ? undefined : Number(form.masters);
   // the node images the host offers (OS + Kubernetes version): a choice only when there is more than one
   const images = view.kubernetes?.nodeImages ?? [];
   const image = images.length > 1 ? images.find(i => i.name === form.image) ?? images.find(i => i.name === profile?.nodeImage) ?? images.find(i => i.default) ?? images[0] : undefined;
   const imageLabel = (i: NodeImage) => [i.os, i.kubernetes && `Kubernetes ${i.kubernetes}`].filter(Boolean).join(' · ') || i.name;
-  const need = profile ? profile.memoryMb + ((workers ?? profile.counts.worker) - profile.counts.worker) * profile.roles.worker.memory_mb : 0;
+  const need = profile
+    ? profile.memoryMb + ((workers ?? profile.counts.worker) - profile.counts.worker) * profile.roles.worker.memory_mb + ((masters ?? profile.counts.master) - profile.counts.master) * profile.roles.master.memory_mb
+    : 0;
   const free = view.capacity?.freeMemoryMb;
   return (
     <>
@@ -248,7 +253,7 @@ const ClustersTab = ({ view, allowed, asked, wanted, onSegregation, onDone }: { 
             component="form"
             onSubmit={e => {
               e.preventDefault();
-              run(() => post('/infra/clusters', { zone: tz, program: tp, profile: profile?.name ?? '', ...(image ? { node_image: image.name } : {}), ...(workers !== undefined ? { workers } : {}) }), a => t('infra.clusterOpened', { n: a.pull?.number ?? '', target }));
+              run(() => post('/infra/clusters', { zone: tz, program: tp, profile: profile?.name ?? '', ...(image ? { node_image: image.name } : {}), ...(workers !== undefined ? { workers } : {}), ...(masters !== undefined ? { masters } : {}) }), a => t('infra.clusterOpened', { n: a.pull?.number ?? '', target }));
             }}
             sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', alignItems: 'start' }}
           >
@@ -290,17 +295,31 @@ const ClustersTab = ({ view, allowed, asked, wanted, onSegregation, onDone }: { 
                 ))}
               </TextField>
             )}
-            <TextField
-              size="small"
-              type="number"
-              label={t('infra.workers')}
-              value={form.workers}
-              placeholder={String(profile?.counts.worker ?? '')}
-              onChange={e => setForm(f => ({ ...f, workers: e.target.value }))}
-              inputProps={{ min: 0, max: SCALE_LIMITS.workers }}
-              helperText={t('infra.needs', { need: gb(need), free: gb(free) })}
-              error={typeof free === 'number' && need > free}
-            />
+            {mastersOnly ? (
+              <TextField
+                size="small"
+                type="number"
+                label={t('infra.masters')}
+                value={form.masters}
+                placeholder={String(profile?.counts.master ?? '')}
+                onChange={e => setForm(f => ({ ...f, masters: e.target.value }))}
+                inputProps={{ min: 1, max: SCALE_LIMITS.masters }}
+                helperText={`${t('infra.mastersOnly')}${masters !== undefined && masters % 2 === 0 ? ` ${t('infra.mastersOdd')}` : ''} ${t('infra.needs', { need: gb(need), free: gb(free) })}`}
+                error={(typeof free === 'number' && need > free) || (masters !== undefined && !(Number.isInteger(masters) && masters >= 1 && masters <= SCALE_LIMITS.masters))}
+              />
+            ) : (
+              <TextField
+                size="small"
+                type="number"
+                label={t('infra.workers')}
+                value={form.workers}
+                placeholder={String(profile?.counts.worker ?? '')}
+                onChange={e => setForm(f => ({ ...f, workers: e.target.value }))}
+                inputProps={{ min: 0, max: SCALE_LIMITS.workers }}
+                helperText={t('infra.needs', { need: gb(need), free: gb(free) })}
+                error={typeof free === 'number' && need > free}
+              />
+            )}
             <Button type="submit" variant="contained" disabled={busy || !allowed || !profile || !target || !segregated || (typeof free === 'number' && need > free)} sx={{ justifySelf: 'start' }}>
               {t('vmr.openPr')}
             </Button>
