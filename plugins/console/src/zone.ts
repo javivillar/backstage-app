@@ -30,15 +30,20 @@ export type ZoneVm = {
 };
 export type ZoneNetwork = { name: string; role?: string; cidr: string; vlan?: number | string; exists: boolean; state?: string; leases: number; drift: string[] };
 export type ZoneSecurityGroup = { name: string; role?: string; exists: boolean; source?: string; rules: string[]; extra: string[]; missing: string[] };
-/** A cluster server of a programme (design 2026-12-01): its core server or its backup server, a VM outside Kubernetes. */
-export type ServerKind = 'core' | 'backup';
+/** A cluster server of a programme (design 2026-12-01): its core server, its backup server or its jump server, a VM outside Kubernetes. */
+export type ServerKind = 'core' | 'backup' | 'jump';
 /** What a server may be ([servers.<kind>] of network.toml) and whether its image is registered in OpenNebula. */
-export type ServerPolicy = { image: string; registered: boolean; cpu: number[]; memoryMb: number[]; dataGb: number[]; /** host octet on common, backup and admin */ address?: number; aliases: string[]; /** backup: where the protected copies may go now */ vault?: string[] };
+export type ServerPolicy = { image: string; registered: boolean; cpu: number[]; memoryMb: number[]; dataGb: number[]; /** host octet on its networks (common, backup and admin; public and admin for jump) */ address?: number; aliases: string[]; /** backup: where the protected copies may go now */ vault?: string[] };
 /** kind: data | vault; server: on a kept disk, the kind of server it belonged to */
 export type ServerDisk = { name: string; gb: number; kind: string; server?: string };
 /** What the host sees of a service of the server without credentials. ok null: not known. */
 export type ServerCheck = { id: string; label: string; ok: boolean | null; detail?: string };
-export type ClusterServer = { name: string; kind: string; id?: string; state: string; image?: string; cpu?: number; memoryMb?: number; disks: ServerDisk[]; addresses: { common?: string; backup?: string; admin?: string }; aliases: string[]; checks: ServerCheck[] };
+export type ClusterServer = {
+  name: string; kind: string; id?: string; state: string; image?: string; cpu?: number; memoryMb?: number; disks: ServerDisk[];
+  addresses: { public?: string; common?: string; backup?: string; admin?: string }; aliases: string[]; checks: ServerCheck[];
+  /** jump: the administrator networks that reach its port 22, its operators by name, the fingerprint of its key towards the cluster */
+  adminCidrs?: string[]; operators?: string[]; keyFingerprint?: string;
+};
 export type ZoneProgram = {
   name: string;
   id: string;
@@ -54,7 +59,7 @@ export type ZoneProgram = {
   /** false: the programme has no VM certificate authority on the host yet; missing from an older host */
   vmCa?: boolean;
   /** its cluster servers; missing from a host older than the cluster servers, or on a segregation that is not a programme */
-  servers?: { core?: ClusterServer; backup?: ClusterServer };
+  servers?: { core?: ClusterServer; backup?: ClusterServer; jump?: ClusterServer };
   /** data disks kept after a server was deleted */
   keptDisks?: ServerDisk[];
 };
@@ -173,7 +178,7 @@ export type ClusterProfile = {
 };
 /** A node image a new cluster may choose: its OS and the Kubernetes it carries. */
 export type NodeImage = { name: string; os?: string; kubernetes?: string; default: boolean };
-export type ReconcileStep = { file?: string; zone?: string; program?: string; /** of a server step: core | backup */ kind?: string; action: string; state: string; detail?: string; at?: string; last?: { action?: string; state: string; detail?: string; at?: string } | null };
+export type ReconcileStep = { file?: string; zone?: string; program?: string; /** of a server step: core | backup | jump */ kind?: string; action: string; state: string; detail?: string; at?: string; last?: { action?: string; state: string; detail?: string; at?: string } | null };
 export type ActionResult = { file: string; kind: string; zone?: string; program?: string; vm?: string; requested_by?: string; state: string; detail?: string; at?: string };
 export type ReconcileStatus = { started?: string; finished?: string; error?: string | null; main?: { commit?: string; at?: string }; segregation?: { state: string; detail?: string; at?: string } | null; clusters: ReconcileStep[]; /** the cluster servers; missing from an older host */ servers?: ReconcileStep[]; actions?: ActionResult[] };
 /** The parts of GET /zone the Infrastructure pages use (the host publishes them with topology.json). */
@@ -192,7 +197,12 @@ export type InfraView = ZoneView & {
 export type ConsolePull = { number: number; title: string; url: string; branch: string; created: string; body?: string; merged?: string };
 export type ClusterFile = { zone: string; program: string; profile?: string; masters?: number; workers?: number; storage?: number; delete?: boolean; requested_by?: string; requested_at?: string };
 /** A request file of a cluster server (configuration/servers/<zone>-<programme>-<kind>.json of the infra repository). */
-export type ServerFile = { zone: string; program: string; kind: ServerKind; cpu?: number; memory_mb?: number; data_gb?: number; vault?: string; delete?: boolean; requested_by?: string; requested_at?: string };
+export type ServerFile = {
+  zone: string; program: string; kind: ServerKind; cpu?: number; memory_mb?: number; data_gb?: number; vault?: string;
+  /** jump only: who may reach its port 22, and who logs in */
+  admin_cidrs?: string[]; operators?: Array<{ name: string; ssh_key: string }>;
+  delete?: boolean; requested_by?: string; requested_at?: string;
+};
 /** GET /api/cluster/infra: open pull requests of segregations, clusters and cluster servers, and the cluster and server files in git. */
 export const useInfra = () => useClusterGet<{ allowed: boolean; admins?: string[]; repo: string; pulls: ConsolePull[]; merged?: ConsolePull[]; clusters: ClusterFile[]; /** missing from a backend older than the cluster servers */ servers?: ServerFile[] }>('/infra', 60_000);
 export const SCALE_LIMITS = { workers: 8, storage: 3, masters: 5 };

@@ -1,4 +1,4 @@
-import { createBlock, deleteBlock, handSteps, hasServers, isServerPull, landing, openSteps, pickSize, serverAddresses, serverNames, serverProgrammes, serverPull, serversAttention, serverVmName } from './servers';
+import { cidrWhy, createBlock, deleteBlock, handSteps, hasServers, isServerPull, jumpLists, keyWhy, landing, openSteps, pickSize, serverAddresses, serverNames, serverProgrammes, serverPull, serversAttention, serverVmName } from './servers';
 import { olderView, serverFiles, serversView } from './serversFixture';
 import { type ConsolePull, type InfraView, lifecycle, pullKind, type ReconcileStep } from './zone';
 
@@ -111,5 +111,58 @@ describe('the cluster servers of a programme', () => {
     expect(lifecycle(merged, step({ state: 'failed', last: { action: 'server-create', state: 'failed', detail: 'onevm: no room', at: '2026-12-01T09:05:00Z' } }))).toMatchObject({ label: 'Failed', detail: 'onevm: no room' });
     // the step of the backup server of the same programme is not the one of this request
     expect(lifecycle(merged, { finished: '2026-12-01T09:06:00Z', clusters: [], servers: [{ zone: 'nato', program: 'cistest', kind: 'backup', action: 'server-create', state: 'ok', last: { action: 'server-create', state: 'done', at: '2026-12-01T09:05:00Z' } }] })).toMatchObject({ label: 'Merged · waiting for the host' });
+  });
+
+  it('places the jump server on public and admin at .7, with a plain step and no other step by hand', () => {
+    expect(serverAddresses(by('nato/cistest').nets, 7, 'jump')).toEqual({ public: '10.102.2.7', admin: '10.102.152.7' });
+    const rows = landing(serversView, by('nato/cistest'), 'jump');
+    expect(rows.map(r => r.jump?.eth ?? '')).toEqual(['eth0', '', '', 'eth1', '']);
+    expect(rows[0].jump).toEqual({ key: 'srv.land.jump.public', eth: 'eth0', address: '10.102.2.7', chip: 'new' });
+    expect(landing(serversView, by('nato/sirtap'))[0].jump).toMatchObject({ address: '10.102.1.7', chip: 'live' });
+    expect(handSteps('jump', by('nato/sirtap').servers.jump)).toEqual([{ key: 'srv.step.jump.login', state: 'plain' }]);
+    expect(createBlock(serversView, by('nato/cistest'), 'jump', [], [])).toBeUndefined();
+    expect(createBlock(serversView, by('nato/sirtap'), 'jump', [], [])?.key).toBe('srv.block.exists');
+    expect(deleteBlock(by('nato/sirtap'), 'jump', serverFiles, [], [])).toBeUndefined();
+  });
+});
+
+describe('the two lists of a jump server in the form', () => {
+  const ED25519 = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGLVE67JFtqiJDFYNlp7FAqgvon3fdYTDzEhkslIKgRj ana@laptop';
+  /** an ssh-rsa public key line whose modulus has that many bits */
+  const rsa = (bits: number) => {
+    const field = (b: number[]) => [(b.length >>> 24) & 255, (b.length >>> 16) & 255, (b.length >>> 8) & 255, b.length & 255, ...b];
+    const n = [0, ...Array(bits / 8).fill(0xab)];
+    const raw = [...field([...'ssh-rsa'].map(c => c.charCodeAt(0))), ...field([1, 0, 1]), ...field(n)];
+    return `ssh-rsa ${btoa(String.fromCharCode(...raw))}`;
+  };
+
+  it('takes IPv4 addresses and networks of /24 or narrower', () => {
+    expect(cidrWhy('203.0.113.7')).toBeUndefined();
+    expect(cidrWhy('192.168.10.0/24')).toBeUndefined();
+    expect(cidrWhy('192.168.10.128/25')).toBeUndefined();
+    expect(cidrWhy('10.0.0.0/8')).toEqual({ key: 'srv.jump.cidr.wide', vars: { value: '10.0.0.0/8' } });
+    for (const bad of ['300.1.1.1', '192.168.1.0/33', 'fe80::1', '010.1.1.1', 'office']) expect(cidrWhy(bad)?.key).toBe('srv.jump.cidr.bad');
+  });
+
+  it('takes one public key in OpenSSH format, RSA from 3072 bits', () => {
+    expect(keyWhy(ED25519)).toBeUndefined();
+    expect(keyWhy(rsa(3072))).toBeUndefined();
+    expect(keyWhy(rsa(2048))).toEqual({ key: 'srv.jump.key.rsa', vars: { bits: 2048 } });
+    expect(keyWhy('')?.key).toBe('srv.jump.key.empty');
+    expect(keyWhy(`no-pty ${ED25519}`)?.key).toBe('srv.jump.key.type');
+    expect(keyWhy('ssh-ed25519 AAAA!!')?.key).toBe('srv.jump.key.format');
+    expect(keyWhy(`ssh-rsa ${ED25519.split(' ')[1]}`)?.key).toBe('srv.jump.key.format');
+  });
+
+  it('says what is wrong in each row, leaves blank rows out and sends the rest trimmed', () => {
+    const ok = jumpLists([' 192.168.10.0/24 ', ''], [{ name: 'ana', key: ` ${ED25519} ` }, { name: '', key: '' }]);
+    expect(ok).toMatchObject({ ok: true, list: [], adminCidrs: ['192.168.10.0/24'], ops: [{ name: 'ana', ssh_key: ED25519 }] });
+    const empty = jumpLists([''], [{ name: '', key: '' }]);
+    expect(empty.ok).toBe(false);
+    expect(empty.list.map(w => w.key)).toEqual(['srv.jump.cidr.none', 'srv.jump.op.none']);
+    const bad = jumpLists(['10.0.0.0/8'], [{ name: 'refresquito', key: ED25519 }, { name: 'ana', key: ED25519 }, { name: 'ana', key: 'x' }, { name: 'Ana', key: ED25519 }]);
+    expect(bad.ok).toBe(false);
+    expect(bad.cidrs[0]?.key).toBe('srv.jump.cidr.wide');
+    expect(bad.operators).toEqual([{ name: { key: 'srv.jump.op.reserved', vars: { name: 'refresquito' } } }, {}, { name: { key: 'srv.jump.op.twice', vars: { name: 'ana' } }, key: { key: 'srv.jump.key.type' } }, { name: { key: 'srv.jump.op.name' } }]);
   });
 });

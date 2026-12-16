@@ -5,7 +5,7 @@ import Typography from '@mui/material/Typography';
 import { type ReactNode, useState } from 'react';
 import { useI18n } from '../i18n';
 import { useClusterPost } from '../post';
-import { createBlock, deleteBlock, handSteps, hasServers, openSteps, SERVER_IFACES, SERVER_KINDS, type ServerProgramme, serverProgrammes, serversAttention, serverStep, serverVmName, type StepState } from '../servers';
+import { createBlock, deleteBlock, handSteps, hasServers, openSteps, SERVER_IFACES, SERVER_KINDS, serverIfaces, type ServerProgramme, serverProgrammes, serversAttention, serverStep, serverVmName, type StepState } from '../servers';
 import { useRq } from '../theme/consoleTheme';
 import { type ClusterFile, type ClusterServer, type ConsolePull, type InfraView, type ServerFile, type ServerKind, useInfra } from '../zone';
 import { InfraFrame } from './InfraPages';
@@ -102,7 +102,7 @@ const ServerCard = ({ view, p, kind, git, busy, onDelete }: { view: InfraView; p
         items={[
           [t('img.image'), <Id key="i">{server.image ?? '—'}</Id>],
           [t('srv.size'), `${t('srv.card.size', { cpu: server.cpu ?? '—', mem: gib(server.memoryMb), gb: data?.gb ?? '—' })}${server.disks.some(d => d.kind === 'vault') ? t('srv.card.vault') : ''}`],
-          ...SERVER_IFACES.map(
+          ...serverIfaces(kind).map(
             i =>
               [
                 `${i.eth} ${t(`net.role.${i.role}`)}`,
@@ -114,6 +114,14 @@ const ServerCard = ({ view, p, kind, git, busy, onDelete }: { view: InfraView; p
           ),
           [t('srv.disks'), server.disks.length ? server.disks.map(d => `${d.name} (${d.gb} GB)`).join(' · ') : '—'],
           [t('srv.dns'), server.aliases.length ? <Id key="d">{server.aliases.join(' · ')}</Id> : '—'],
+          // a jump server: its two lists as the host has them (operators by name only) and its key towards the cluster
+          ...(kind === 'jump'
+            ? ([
+                [t('srv.card.adminCidrs'), server.adminCidrs?.length ? <Id key="c">{server.adminCidrs.join(' · ')}</Id> : '—'],
+                [t('srv.card.operators'), server.operators?.length ? server.operators.join(' · ') : '—'],
+                [t('srv.card.keyFp'), server.keyFingerprint ? <Id key="k">{server.keyFingerprint}</Id> : '—'],
+              ] as Array<[ReactNode, ReactNode]>)
+            : []),
         ]}
       />
       <Box sx={{ display: 'grid', gap: 0.5 }}>
@@ -142,7 +150,7 @@ const ServerCard = ({ view, p, kind, git, busy, onDelete }: { view: InfraView; p
         <Box component="ol" sx={{ m: 0, pl: 2.5, display: 'grid', gap: 0.5 }}>
           {steps.map(s => (
             <li key={s.key} data-testid={`step-${p.id}-${kind}-${s.check ?? 'plain'}`}>
-              {t(s.key, { zone: p.zone, program: p.program })} {s.state !== 'plain' && <Pill tone={STEP_TONE[s.state]} plain={s.state === 'unknown'}>{t(`srv.step.state.${s.state}`)}</Pill>}
+              {t(s.key, { zone: p.zone, program: p.program, address: server.addresses.public ?? '—' })} {s.state !== 'plain' && <Pill tone={STEP_TONE[s.state]} plain={s.state === 'unknown'}>{t(`srv.step.state.${s.state}`)}</Pill>}
             </li>
           ))}
         </Box>
@@ -167,7 +175,7 @@ const ServerCard = ({ view, p, kind, git, busy, onDelete }: { view: InfraView; p
 };
 
 /**
- * Platform › Cluster servers: the core server and the backup server of each programme as the host has them, what
+ * Platform › Cluster servers: the core, backup and jump servers of each programme as the host has them, what
  * needs attention, and Delete, which asks the name of the VM and opens a pull request (the data disk is kept; a core
  * server stays while its programme has a Kubernetes cluster). New ones: the Marketplace.
  */

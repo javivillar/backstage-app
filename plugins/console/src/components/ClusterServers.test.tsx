@@ -47,6 +47,7 @@ const posted = (path: string) => posts.find(p => p.url.endsWith(path))?.body;
 const card = (kind: string) => within(screen.getByTestId(`server-card-${kind}`));
 const pull = (branch: string, number: number): ConsolePull => ({ number, title: 'console: new server', url: `https://github.com/x/pull/${number}`, branch, created: '2026-12-01T08:00:00Z', body: '```json\n{"zone":"nato","program":"cistest","kind":"core"}\n```' });
 const CISTEST = '/?tab=servers&zone=nato&programme=cistest';
+const ED25519 = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGLVE67JFtqiJDFYNlp7FAqgvon3fdYTDzEhkslIKgRj ana@laptop';
 
 beforeEach(() => {
   zoneAnswer = serversView;
@@ -131,11 +132,12 @@ describe('Marketplace › Cluster servers', () => {
   it('disables a card with its reason: the programme has that server', async () => {
     await wrap(<MarketplacePage />, '/?tab=servers');
     await screen.findByTestId('server-card-core');
-    // nato/sirtap is the first programme: it has both
+    // nato/sirtap is the first programme: it has the three
     expect(card('core').getByText('nato/sirtap already has one: vm-nato-sirtap-core-0')).toBeInTheDocument();
     expect(card('backup').getByText('nato/sirtap already has one: vm-nato-sirtap-backup-0')).toBeInTheDocument();
+    expect(card('jump').getByText('nato/sirtap already has one: vm-nato-sirtap-jump-0')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Choose/ })).not.toBeInTheDocument();
-    expect(screen.getByText('Neither server can be asked for nato/sirtap now: each card says why.')).toBeInTheDocument();
+    expect(screen.getByText('No server can be asked for nato/sirtap now: each card says why.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open the pull request' })).not.toBeInTheDocument();
     // another programme is picked from the list; one whose networks are not created cannot be
     fireEvent.mouseDown(screen.getByLabelText('Create for the cluster of'));
@@ -169,6 +171,44 @@ describe('Marketplace › Cluster servers', () => {
     const why = 'nato/a400m has no VM certificate authority on the host yet. Run there: sudo ./configuration.py vm-pki nato a400m';
     expect(card('core').getByText(why)).toBeInTheDocument();
     expect(card('backup').getByText(why)).toBeInTheDocument();
+  });
+
+  it('asks a jump server with its administrator networks and operators, checking them as they are typed', async () => {
+    await wrap(<MarketplacePage />, CISTEST);
+    await screen.findByTestId('server-card-jump');
+    expect(card('jump').getByRole('heading', { name: 'Jump server' })).toBeInTheDocument();
+    fireEvent.click(card('jump').getByRole('button', { name: 'Choose' }));
+    expect(screen.getByRole('heading', { name: 'New jump server in nato/cistest' })).toBeInTheDocument();
+    // two interfaces at .7: public (where the operators arrive) and admin; nothing on common or backup
+    expect(screen.getByTestId('land-public-jump')).toHaveTextContent('eth0 · 10.102.2.7 · SSH 22 in');
+    expect(screen.getByTestId('land-admin-jump')).toHaveTextContent('eth1 · 10.102.152.7 · SSH to the nodes');
+    expect(screen.getByTestId('land-common-jump')).toHaveTextContent('');
+    expect(screen.getByTestId('land-backup-jump')).toHaveTextContent('');
+    expect(screen.getByText('system + 10 GB data (jump-data)')).toBeInTheDocument();
+    expect(screen.getByText('Operators log in with ssh <name>@10.102.2.7 from an administrator network.')).toBeInTheDocument();
+    // empty lists: nothing to send yet
+    const open = screen.getByRole('button', { name: 'Open the pull request' });
+    expect(open).toBeDisabled();
+    expect(screen.getByTestId('jump-lists')).toHaveTextContent('At least one administrator network');
+    fireEvent.change(screen.getByLabelText('Address or network 1'), { target: { value: '10.0.0.0/8' } });
+    expect(screen.getByText("10.0.0.0/8 is wider than a /24: name the administrators' addresses, not a whole network")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Address or network 1'), { target: { value: '192.168.10.0/24' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add a network' }));
+    fireEvent.change(screen.getByLabelText('Address or network 2'), { target: { value: '203.0.113.7' } });
+    fireEvent.change(screen.getByLabelText('User name 1'), { target: { value: 'root' } });
+    expect(screen.getByText('root is a reserved name')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('User name 1'), { target: { value: 'ana' } });
+    fireEvent.change(screen.getByLabelText('Public key 1'), { target: { value: 'ssh-dss AAAA' } });
+    expect(screen.getByText(/One line that starts with its type/)).toBeInTheDocument();
+    expect(open).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Public key 1'), { target: { value: ED25519 } });
+    // a blank row is left out
+    fireEvent.click(screen.getByRole('button', { name: 'Add an operator' }));
+    expect(open).toBeEnabled();
+    fireEvent.click(open);
+    await waitFor(() =>
+      expect(posted('/infra/servers')).toEqual({ zone: 'nato', program: 'cistest', kind: 'jump', cpu: 2, memory_mb: 2048, data_gb: 10, admin_cidrs: '["192.168.10.0/24","203.0.113.7"]', operators: JSON.stringify([{ name: 'ana', ssh_key: ED25519 }]) }),
+    );
   });
 
   it('says so, without crashing, when the host is older than the cluster servers', async () => {
@@ -235,6 +275,21 @@ describe('Platform › Cluster servers', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Open the pull request' }));
     await waitFor(() => expect(posted('/infra/servers/delete')).toEqual({ zone: 'nato', program: 'sirtap', kind: 'backup' }));
     expect(await screen.findByText(/Pull request #9 opened: once merged, the host terminates vm-nato-sirtap-backup-0 and keeps its data disk/)).toBeInTheDocument();
+  });
+
+  it('shows the jump server with its two interfaces, its lists and how the operators log in', async () => {
+    await wrap(<ClusterServersPage />);
+    const jump = within(await screen.findByTestId('server-nato/sirtap-jump'));
+    expect(jump.getByRole('heading', { name: 'Jump server' })).toBeInTheDocument();
+    expect(jump.getByText('10.102.1.7')).toBeInTheDocument();
+    expect(jump.getByText('10.102.151.7')).toBeInTheDocument();
+    expect(jump.queryByText(/eth2/)).not.toBeInTheDocument();
+    expect(jump.getByText('192.168.10.0/24')).toBeInTheDocument();
+    expect(jump.getByText('ana · luis')).toBeInTheDocument();
+    expect(jump.getAllByText('SHA256:q1w2e3').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('step-nato/sirtap-jump-plain')).toHaveTextContent('Operators log in with ssh <name>@10.102.1.7 from an administrator network.');
+    // it can go with a cluster, like a backup server
+    await waitFor(() => expect(jump.getByRole('button', { name: 'Delete vm-nato-sirtap-jump-0' })).toBeEnabled());
   });
 
   it('never offers Delete for the core server of a programme with a cluster, and says why', async () => {
