@@ -86,6 +86,8 @@ export const NETWORKS: Messages = {
   'net.arch.ifaces.one': { en: 'one today · three when the cluster is recreated', es: 'una hoy · tres al recrear el clúster' },
   'net.arch.ifaces.design': { en: 'three per node in a new cluster', es: 'tres por nodo en un clúster nuevo' },
   'net.arch.planned': { en: 'Planned servers', es: 'Servidores previstos' },
+  'net.arch.coreServer': { en: 'Core server', es: 'Servidor core' },
+  'net.arch.plannedShort': { en: 'planned', es: 'previsto' },
   'net.arch.backupServer': { en: 'Backup server', es: 'Servidor de backup' },
   'net.arch.forge': { en: 'Harbor · Keycloak', es: 'Harbor · Keycloak' },
   'net.arch.jump': { en: 'Jump server', es: 'Servidor de salto' },
