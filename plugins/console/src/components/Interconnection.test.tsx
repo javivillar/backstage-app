@@ -375,11 +375,12 @@ describe('The five networks of a programme in the Platform console', () => {
     expect(sirtap.querySelector('[data-iface="eth1"]')).toHaveAttribute('data-dashed', 'true');
     expect(sirtap.querySelector('[data-iface="eth2"]')).toHaveTextContent('eth2admin');
     expect(within(sirtap).getByText('one today · three when the cluster is recreated')).toBeInTheDocument();
-    // the servers that will go on the new networks do not exist: planned
+    // the host reports no cluster server: all three planned (dashed), none on a network yet
     const planned = sirtap.querySelector('[data-planned]') as HTMLElement;
-    for (const title of ['Backup server', 'Harbor · Keycloak', 'Jump server']) expect(within(planned).getByText(title).closest('[data-dashed]')).not.toBeNull();
-    expect(within(planned).getByText('planned · on backup + common')).toBeInTheDocument();
-    expect(within(planned).getByText('planned · on admin')).toBeInTheDocument();
+    for (const title of ['Core server', 'Backup server', 'Jump server']) expect(within(planned).getByText(title).closest('[data-dashed]')).not.toBeNull();
+    expect(within(planned).getByText('planned · on backup + common + admin')).toBeInTheDocument();
+    expect(within(planned).getByText('planned · on public + admin')).toBeInTheDocument();
+    expect(sirtap.querySelector('[data-net] [data-server]')).toBeNull();
     // a programme without cluster has its networks and no interfaces; a landing zone and common have neither
     const a400m = arch.querySelector('[data-seg="nato/a400m"]') as HTMLElement;
     expect(states(a400m).map(x => x[1])).toEqual(['pending', 'pending', 'pending', 'pending', 'pending']);
@@ -404,6 +405,27 @@ describe('The five networks of a programme in the Platform console', () => {
     expect(sirtap.querySelectorAll('[data-iface][data-dashed]')).toHaveLength(0);
     expect(within(sirtap).getByText('three interfaces per node')).toBeInTheDocument();
     // still planned: nothing says the servers exist
-    expect(within(sirtap).getByText('Jump server').closest('[data-dashed]')).not.toBeNull();
+    expect(within(sirtap.querySelector('[data-planned]') as HTMLElement).getByText('Jump server')).toBeInTheDocument();
+  });
+
+  it('Architecture: a cluster server the host reports is drawn with its state and its addresses, not as planned', async () => {
+    const base = withSirtap(fiveNets, ['nato-sirtap-priv', 'nato-sirtap-backup', 'nato-sirtap-admin']);
+    const backup = { name: 'vm-nato-sirtap-backup-0', kind: 'backup', id: '157', state: 'RUNNING', disks: [], addresses: { common: '10.102.51.6', backup: '10.102.201.6', admin: '10.102.151.6' }, aliases: [], checks: [] };
+    zoneAnswer = { ...base, zones: base.zones.map(z => ({ ...z, programs: z.programs.map(p => (p.name === 'sirtap' ? { ...p, servers: { backup } } : p)) })) };
+    await wrap(<PlatformOverviewPage />, '/?tab=architecture');
+    const arch = await screen.findByRole('group', { name: 'Architecture of the platform' });
+    const sirtap = arch.querySelector('[data-seg="nato/sirtap"]') as HTMLElement;
+    // on the backup network, with its address there and its state
+    const onBackup = sirtap.querySelector('[data-net="backup"] [data-server="backup"]') as HTMLElement;
+    expect(onBackup).toHaveAttribute('data-state', 'RUNNING');
+    expect(onBackup).not.toHaveAttribute('data-dashed');
+    expect(onBackup).toHaveTextContent('Backup server10.102.201.6');
+    expect(onBackup.querySelector('[data-dot="ok"]')).not.toBeNull();
+    // it left the planned servers; the other two stay there
+    const planned = sirtap.querySelector('[data-planned]') as HTMLElement;
+    expect(within(planned).queryByText('Backup server')).toBeNull();
+    expect(within(planned).getByText('Core server')).toBeInTheDocument();
+    expect(within(planned).getByText('Jump server')).toBeInTheDocument();
+    expect(sirtap.querySelectorAll('[data-net] [data-server]')).toHaveLength(1);
   });
 });

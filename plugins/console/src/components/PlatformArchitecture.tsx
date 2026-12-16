@@ -25,7 +25,7 @@ import { useI18n } from '../i18n';
 import { componentTitle, type InterZone, type Seg, type SiteRole, type SlotState } from '../interconnection';
 import { type Addressing, NET_PICTURE_ORDER, type NetRole, NODE_IFACES, nodeInterfaces, type ProgrammeNet, programmeNetworks } from '../programmeNetworks';
 import { MONO, type RqTokens, useRq } from '../theme/consoleTheme';
-import type { CatalogZone, InfraView, Zone } from '../zone';
+import type { CatalogZone, ClusterServer as ClusterServerLive, InfraView, Zone, ZoneProgram } from '../zone';
 import { choose } from './ui';
 
 /**
@@ -38,7 +38,8 @@ import { choose } from './ui';
  * A programme shows its five networks (public, private, backup, admin, common), each in its colour: the ones with a leg
  * on the zone router move with it, the private one with the cluster VNF, the backup one is isolated and never moves,
  * and one the host has not created yet is dashed. Under its cluster, the three interfaces of every node, and the
- * servers that will go on the new networks (backup server, Harbor and Keycloak, jump server), dashed: planned.
+ * cluster servers: planned (dashed) until the host reports them, then hung from their own network (backup on backup,
+ * jump on admin, core on common) with their state and address there.
  */
 
 /** One hue per zone, in the order of the catalog; lighter on the night theme. */
@@ -143,8 +144,41 @@ const Rail = ({ net, moving }: { net: ProgrammeNet; moving: boolean }) => {
   return <FlowLine colour={c.net(net.role)} moving={moving} />;
 };
 
+/**
+ * The cluster servers of a programme (core, backup, jump), on its own networks. One the host reports (topology.json,
+ * servers of the programme) is drawn with its state and its addresses; one that does not exist yet is drawn dashed,
+ * as planned, with the networks it would go on.
+ */
+const SERVERS: Array<{ kind: 'core' | 'backup' | 'jump'; label: string; icon: SvgIconComponent; home: NetRole; nets: NetRole[] }> = [
+  { kind: 'core', label: 'net.arch.coreServer', icon: VpnLockIcon, home: 'common', nets: ['common', 'backup', 'admin'] },
+  { kind: 'backup', label: 'net.arch.backupServer', icon: BackupIcon, home: 'backup', nets: ['backup', 'common', 'admin'] },
+  { kind: 'jump', label: 'net.arch.jump', icon: TerminalIcon, home: 'admin', nets: ['public', 'admin'] },
+];
+
+/** A cluster server hung from its own network (backup on backup, jump on admin, core on common): its state and its address there. */
+const ServerOnNet = ({ p, live, colour }: { p: (typeof SERVERS)[number]; live?: ClusterServerLive; colour: string }) => {
+  const c = useArchColours();
+  const { t } = useI18n();
+  const Icon = p.icon;
+  const ip = live?.addresses[p.home as keyof ClusterServerLive['addresses']];
+  return (
+    <Box
+      data-server={p.kind}
+      data-state={live ? live.state : 'planned'}
+      data-dashed={live ? undefined : 'true'}
+      title={live ? `${live.name} · ${live.state}` : t('net.arch.on', { nets: p.nets.map(role => t(`net.role.${role}`)).join(' + ') })}
+      sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center', justifySelf: 'start', border: `1px ${live ? 'solid' : 'dashed'} ${live ? c.line(colour) : c.rq.control}`, borderRadius: '6px', px: 0.75, py: 0.25, fontSize: 10.5, lineHeight: '15px', color: live ? c.rq.ink : c.rq.muted }}
+    >
+      <Icon sx={{ fontSize: 13 }} />
+      <span>{t(p.label)}</span>
+      <Box component="span" sx={{ fontFamily: MONO, color: c.rq.muted }}>{live ? ip ?? live.state : t('net.arch.plannedShort')}</Box>
+      {live && <Box component="span" aria-hidden data-dot={vmDot(live.state)} sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: dotColour(c.rq, vmDot(live.state)), flex: 'none' }} />}
+    </Box>
+  );
+};
+
 /** The networks of a programme as a small bus: one line per network, in the order of the design picture. */
-const NetRails = ({ nets, routerUp, vnfUp }: { nets: ProgrammeNet[]; routerUp: boolean; vnfUp: boolean }) => {
+const NetRails = ({ nets, routerUp, vnfUp, servers, colour }: { nets: ProgrammeNet[]; routerUp: boolean; vnfUp: boolean; servers?: ZoneProgram['servers']; colour?: string }) => {
   const c = useArchColours();
   const { t } = useI18n();
   const pending = nets.filter(x => x.state === 'pending').length;
@@ -175,6 +209,12 @@ const NetRails = ({ nets, routerUp, vnfUp }: { nets: ProgrammeNet[]; routerUp: b
                 </Box>
               )}
             </Box>
+            {colour &&
+              SERVERS.filter(p => p.home === x.role && servers?.[p.kind]).map(p => (
+                <Box key={p.kind} sx={{ gridColumn: 2, display: 'grid', mt: 0.25 }}>
+                  <ServerOnNet p={p} live={servers?.[p.kind]} colour={colour} />
+                </Box>
+              ))}
           </Box>
         );
       })}
@@ -219,36 +259,42 @@ const NodeIfaces = ({ seg }: { seg: Seg }) => {
   );
 };
 
-/** The servers that will go on the new networks of a programme: they do not exist yet, so they are drawn as planned. */
-const PLANNED: Array<{ key: string; icon: SvgIconComponent; nets: NetRole[] }> = [
-  { key: 'backupServer', icon: BackupIcon, nets: ['backup', 'common'] },
-  { key: 'forge', icon: Inventory2Icon, nets: ['common'] },
-  { key: 'jump', icon: TerminalIcon, nets: ['admin'] },
-];
-
-const PlannedServers = ({ colour }: { colour: string }) => {
+const PlannedServers = ({ colour, servers, all }: { colour: string; servers?: ZoneProgram['servers']; all: boolean }) => {
   const c = useArchColours();
   const { t } = useI18n();
+  // a server the host reports leaves this list and hangs from its network (unless there are no networks drawn)
+  const shown = SERVERS.filter(p => all || !servers?.[p.kind]);
+  if (!shown.length) return null;
   return (
     <Box data-planned sx={{ display: 'grid', gap: 0.75, minWidth: 0 }}>
       <Cap colour={c.rq.muted}>{t('net.arch.planned')}</Cap>
-      {PLANNED.map(p => (
-        <Tile
-          key={p.key}
-          icon={p.icon}
-          title={t(`net.arch.${p.key}`)}
-          sub={
-            <Box component="span" sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center', flexWrap: 'wrap' }}>
-              {p.nets.map(role => (
-                <NetDot key={role} net={role} />
-              ))}
-              {t('net.arch.on', { nets: p.nets.map(role => t(`net.role.${role}`)).join(' + ') })}
-            </Box>
-          }
-          colour={colour}
-          dashed
-        />
-      ))}
+      {shown.map(p => {
+        const live = servers?.[p.kind];
+        return (
+          <Tile
+            key={p.kind}
+            icon={p.icon}
+            title={t(p.label)}
+            sub={
+              <Box component="span" data-server={p.kind} data-state={live ? live.state : 'planned'} sx={{ display: 'inline-flex', gap: 0.5, alignItems: 'center', flexWrap: 'wrap' }}>
+                {live ? (
+                  live.addresses[p.home as keyof ClusterServerLive['addresses']] ?? live.state
+                ) : (
+                  <>
+                    {p.nets.map(role => (
+                      <NetDot key={role} net={role} />
+                    ))}
+                    {t('net.arch.on', { nets: p.nets.map(role => t(`net.role.${role}`)).join(' + ') })}
+                  </>
+                )}
+              </Box>
+            }
+            dot={live ? vmDot(live.state) : undefined}
+            colour={colour}
+            dashed={!live}
+          />
+        );
+      })}
     </Box>
   );
 };
@@ -302,7 +348,7 @@ const SegBox = ({ seg, colour, inter, at, routerUp }: { seg: Seg; colour: string
   return (
     <Box data-seg={seg.id} data-kind="programme" sx={box}>
       {head}
-      {nets.length > 0 && <NetRails nets={nets} routerUp={routerUp} vnfUp={!!cluster && /RUNNING/.test(cluster.state)} />}
+      {nets.length > 0 && <NetRails nets={nets} routerUp={routerUp} vnfUp={!!cluster && /RUNNING/.test(cluster.state)} servers={seg.live?.servers} colour={colour} />}
       {cluster ? (
         <>
           <Tile icon={LanIcon} title={<>VNF · VIP <NetDot net="public" /><NetDot net="private" /></>} sub={`${cluster.vip ?? '—'} · ${cluster.name}`} dot={vmDot(cluster.state)} colour={colour} strong />
@@ -317,7 +363,7 @@ const SegBox = ({ seg, colour, inter, at, routerUp }: { seg: Seg; colour: string
       ) : (
         <Tile title={t('ic.zones.noCluster')} sub={<Link to="/console/infrastructure/marketplace?tab=clusters">{t('ic.arch.add')}</Link>} colour={colour} dashed />
       )}
-      <PlannedServers colour={colour} />
+      <PlannedServers colour={colour} servers={seg.live?.servers} all={nets.length === 0} />
     </Box>
   );
 };
