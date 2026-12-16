@@ -631,6 +631,7 @@ export default createBackendPlugin({
             const base = `${c.component}${c.traffic ? `-${c.traffic}` : ''}`;
             // names in git, and the ones of the open pull requests (console/vm-new-<zone>-<program>-<name>-<time>)
             const inPulls = pulls.flatMap(p => p.branch.match(new RegExp(`^console/vm-new-${c.zone}-${c.program}-(${base}-\\d+)-[0-9a-z]+$`))?.[1] ?? []);
+            if (policy.components?.[c.component]?.one_per_zone && inPulls.length) return `There is already a pull request for the ${c.component} of ${c.zone}: one per zone.`;
             const name = componentName([...vms.filter(x => x.zone === c.zone && x.program === c.program).map(x => x.name), ...inPulls], c.component, c.traffic);
             const v: VmRequest = { zone: c.zone, program: c.program, name, component: c.component, ...(c.traffic ? { traffic: c.traffic } : {}), cpu: c.cpu, memory_mb: c.memory_mb, disk_gb: c.disk_gb, requested_by: user, requested_at: new Date().toISOString() };
             const message = `console: create component ${name} in ${v.zone}/${v.program} (${policy.components?.[c.component]?.image ?? c.component}, ${c.cpu} vCPU, ${c.memory_mb} MB, ${c.disk_gb} GB)`;

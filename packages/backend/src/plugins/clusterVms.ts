@@ -6,8 +6,11 @@
  * fail is refused at once; the state of each VM is read from its Workspace.
  */
 
-/** A component of the interconnection (policy.json "components"): its fixed image and what may be chosen. */
-export type ComponentPolicy = { image: string; kinds: string[]; traffic?: string[]; cpu: number[]; memory_mb: number[]; disk_gb: number[]; cpu_model?: string };
+/**
+ * A component (policy.json "components"): its fixed image, the kinds of segregation it goes in, what may be chosen,
+ * and one_per_zone for a service of the zone (the ClamAV server: one per zone, at a fixed address).
+ */
+export type ComponentPolicy = { image: string; kinds: string[]; traffic?: string[]; cpu: number[]; memory_mb: number[]; disk_gb: number[]; cpu_model?: string; one_per_zone?: boolean };
 export type VmPolicy = {
   images: Record<string, string>;
   sizes: Record<string, { cpu: number; memory_mb: number; disk_gb: number }>;
@@ -62,8 +65,13 @@ export function refuse(policy: VmPolicy, existing: VmRequest[], v: VmRequest, pr
   return undefined;
 }
 
-/** The segregations that hold components: the landing zone of a core site, the integration zone of an edge site. */
-export const COMPONENT_PROGRAMS: readonly string[] = ['landing', 'integration'];
+/**
+ * The kinds of segregation that hold components, from the policy (the kinds of its components): the landing zone of a
+ * core site, the integration zone of an edge site, the common segregation of a zone (its ClamAV server).
+ */
+export function componentKinds(policy: VmPolicy): string[] {
+  return [...new Set(Object.values(policy.components ?? {}).flatMap(c => c.kinds ?? []))];
+}
 
 /**
  * Why a component cannot be asked, or undefined: the rules of the chart for a file with "component" (the component
@@ -72,11 +80,13 @@ export const COMPONENT_PROGRAMS: readonly string[] = ['landing', 'integration'];
  */
 export function refuseComponent(policy: VmPolicy, existing: VmRequest[], v: ComponentRequest, programs: string[]): string | undefined {
   if (!policy.components || !Object.keys(policy.components).length) return 'Interconnection components are not available yet: the policy of console-vms-oneke has no components.';
-  if (!COMPONENT_PROGRAMS.includes(v.program)) return 'A component goes in the landing zone (core site) or the integration zone (edge site) of a zone.';
+  const kinds = componentKinds(policy);
+  if (!kinds.includes(v.program)) return `A component goes in one of these segregations of a zone: ${kinds.join(', ')}.`;
   if (!programs.includes(`${v.zone}/${v.program}`)) return `There is no ${v.program} zone in ${v.zone} yet: create ${v.zone}/${v.program} first (its pull request merged and applied).`;
   const c = policy.components[v.component];
   if (!c) return `The component is one of ${Object.keys(policy.components).join(', ')}.`;
   if (!c.kinds.includes(v.program)) return `${v.component} goes only in ${c.kinds.join(' or ')} zones.`;
+  if (c.one_per_zone && existing.some(x => x.zone === v.zone && x.component === v.component)) return `${v.zone} already has its ${v.component}: one per zone.`;
   if (c.traffic?.length) {
     if (!v.traffic || !c.traffic.includes(v.traffic)) return `The traffic of ${v.component} is one of ${c.traffic.join(', ')}.`;
   } else if (v.traffic) {

@@ -174,6 +174,23 @@ describe('Interconnection in the Platform console', () => {
     expect(screen.getByText('New component')).toBeInTheDocument();
   });
 
+  it('Marketplace › Interconnection components: the ClamAV server in the common segregation of a zone, one per zone', async () => {
+    const clamav = { image: 'refresquito-clamav-ubuntu2404-0.1.0', kinds: ['common'], one_per_zone: true, cpu: [2, 4], memory_mb: [2048, 4096], disk_gb: [20, 40] };
+    policyAnswer = { ...interPolicy, components: { ...interPolicy.components, clamav } };
+    await wrap(<MarketplacePage />, '/?tab=components');
+    expect(await screen.findByText('ClamAV')).toBeInTheDocument();
+    // nato/landing comes first: ClamAV goes only in the common
+    expect(screen.getByText('Only in the common segregation of a zone')).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByLabelText('Create in'));
+    fireEvent.click(await screen.findByRole('option', { name: /nato\/common/ }));
+    expect(await screen.findByDisplayValue('refresquito-clamav-ubuntu2404-0.1.0')).toBeInTheDocument();
+    expect(screen.getByText('vm-nato-common-clamav-0')).toBeInTheDocument();
+    // the gateways are not offered in the common
+    expect(screen.getByText('Only in a landing or integration zone')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open the pull request' }));
+    await waitFor(() => expect(posted('/zone/vms')).toEqual({ zone: 'nato', program: 'common', component: 'clamav', cpu: 2, memory_mb: 4096, disk_gb: 20 }));
+  });
+
   it('Marketplace › Interconnection components: says so while the chart has no components', async () => {
     policyAnswer = { ...interPolicy, components: undefined, component_limits: undefined };
     await wrap(<MarketplacePage />, '/?tab=components');

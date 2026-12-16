@@ -81,7 +81,7 @@ export function removalBlock(
 }
 
 /** The components in the order they are offered. */
-export const COMPONENT_ORDER = ['apisix', 'sftpgo', 'kafka', 'forge'];
+export const COMPONENT_ORDER = ['apisix', 'sftpgo', 'kafka', 'forge', 'clamav'];
 const COMPONENT_NAMES: Record<string, string> = { apisix: 'APISIX', sftpgo: 'SFTPGo', kafka: 'Kafka', forge: 'GitLab + Harbor', clamav: 'ClamAV' };
 /** APISIX U2M, SFTPGo, Kafka... */
 export function componentTitle(component: string, traffic?: string): string {
@@ -91,6 +91,11 @@ export function componentTitle(component: string, traffic?: string): string {
 export function policyComponents(policy?: VmPolicy): string[] {
   const names = Object.keys(policy?.components ?? {});
   return [...COMPONENT_ORDER.filter(c => names.includes(c)), ...names.filter(c => !COMPONENT_ORDER.includes(c)).sort()];
+}
+
+/** The kinds of segregation that hold components, from the policy (the kinds of its components). */
+export function componentKinds(policy?: VmPolicy): string[] {
+  return [...new Set(Object.values(policy?.components ?? {}).flatMap(c => c.kinds ?? []))];
 }
 
 /** The name the backend gives a new component: <component>[-<traffic>]-<n>, the first free n. */
