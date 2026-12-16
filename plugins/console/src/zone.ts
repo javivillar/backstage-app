@@ -115,7 +115,7 @@ export function zoneVms(z: Zone): Array<ZoneVm & { program: string }> {
 
 /** GET /api/cluster/zone/vms: the VMs requested from the console (files of console-vms-oneke) and their Workspace. */
 /** A component of the interconnection (policy.json "components"): its fixed image and what may be chosen. */
-export type ComponentPolicy = { image: string; kinds: string[]; traffic?: string[]; cpu: number[]; memory_mb: number[]; disk_gb: number[]; cpu_model?: string };
+export type ComponentPolicy = { image: string; kinds: string[]; traffic?: string[]; cpu: number[]; memory_mb: number[]; disk_gb: number[]; cpu_model?: string; one_per_zone?: boolean };
 export type VmLimits = { vms?: number; cpu?: number; memory_mb?: number };
 export type VmPolicy = {
   images: Record<string, string>;

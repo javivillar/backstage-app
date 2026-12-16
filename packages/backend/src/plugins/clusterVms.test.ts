@@ -1,4 +1,4 @@
-import { type ComponentRequest, componentName, GitHubFiles, refuse, refuseComponent, type VmPolicy, type VmRequest, vmFileName, workspaceState } from './clusterVms';
+import { componentKinds, type ComponentRequest, componentName, GitHubFiles, refuse, refuseComponent, type VmPolicy, type VmRequest, vmFileName, workspaceState } from './clusterVms';
 
 const policy: VmPolicy = {
   images: { 'ubuntu-22.04-cis': 'oneke-cis' },
@@ -89,7 +89,7 @@ describe('interconnection components as VM files', () => {
   it('refuses what the chart would refuse', () => {
     expect(refuseComponent(policy, [], comp(), programs)).toMatch(/not available yet/);
     expect(refuseComponent({ ...policy, components: {} }, [], comp(), programs)).toMatch(/not available yet/);
-    expect(refuseComponent(withComponents, [], comp({ program: 'sirtap' }), programs)).toMatch(/landing zone .* or the integration zone/);
+    expect(refuseComponent(withComponents, [], comp({ program: 'sirtap' }), programs)).toMatch(/one of these segregations of a zone: landing, integration\./);
     expect(refuseComponent(withComponents, [], comp({ zone: 'diflim' }), programs)).toMatch(/no landing zone in diflim yet/);
     expect(refuseComponent(withComponents, [], comp({ component: 'nginx' }), programs)).toMatch(/one of apisix, sftpgo, kafka/);
     expect(refuseComponent(withComponents, [], comp({ zone: 'occar', program: 'integration', component: 'kafka', traffic: undefined }), programs)).toMatch(/kafka goes only in landing zones/);
@@ -113,6 +113,28 @@ describe('interconnection components as VM files', () => {
     expect(refuseComponent(withComponents, [{ ...file('a', 4, 8192), zone: 'occar' }, { ...file('b', 4, 8192), zone: 'occar' }], comp(), programs)).toBeUndefined();
     // and a plain VM is not counted against the components, nor a component against the plain VMs
     expect(refuse(withComponents, [file('a', 4, 8192), file('b', 4, 8192)], { ...plain, name: 'x', size: 'small' }, programs)).toBeUndefined();
+  });
+
+  it('takes the segregations of the components from the kinds of the policy: the ClamAV server in the common, one per zone', () => {
+    const withClamav: VmPolicy = {
+      ...withComponents,
+      components: { ...withComponents.components, clamav: { image: 'refresquito-clamav-ubuntu2404-0.1.0', kinds: ['common'], one_per_zone: true, cpu: [2, 4], memory_mb: [2048, 4096], disk_gb: [20, 40] } },
+    };
+    const clamav = (over: Partial<ComponentRequest> = {}) => comp({ program: 'common', component: 'clamav', traffic: undefined, cpu: 2, memory_mb: 2048, disk_gb: 20, ...over });
+    const all = [...programs, 'nato/common', 'occar/common'];
+    expect(componentKinds(withComponents)).toEqual(['landing', 'integration']);
+    expect(componentKinds(withClamav)).toEqual(['landing', 'integration', 'common']);
+    expect(refuseComponent(withClamav, [], clamav(), all)).toBeUndefined();
+    // without clamav in the policy, the common holds nothing
+    expect(refuseComponent(withComponents, [], clamav(), all)).toMatch(/one of these segregations of a zone: landing, integration\./);
+    expect(refuseComponent(withClamav, [], clamav({ zone: 'diflim' }), all)).toMatch(/no common zone in diflim yet/);
+    expect(refuseComponent(withClamav, [], clamav({ program: 'landing' }), all)).toMatch(/clamav goes only in common zones/);
+    expect(refuseComponent(withClamav, [], comp({ program: 'common' }), all)).toMatch(/apisix goes only in landing or integration zones/);
+    expect(refuseComponent(withClamav, [], clamav({ memory_mb: 8192 }), all)).toMatch(/memory \(MB\) of clamav is one of 2048, 4096/);
+    const mine: VmRequest = { zone: 'nato', program: 'common', name: 'clamav-0', component: 'clamav', cpu: 2, memory_mb: 2048, disk_gb: 20 };
+    expect(refuseComponent(withClamav, [mine], clamav(), all)).toMatch(/nato already has its clamav: one per zone/);
+    // one per zone: another zone may have its own
+    expect(refuseComponent(withClamav, [mine], clamav({ zone: 'occar' }), all)).toBeUndefined();
   });
 
   it('refuses a disk the image does not fit in and numbers sent as text', () => {

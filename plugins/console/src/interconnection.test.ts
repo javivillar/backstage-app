@@ -1,5 +1,5 @@
 import { interFiles, interPolicy, interView } from './interFixture';
-import { componentName, componentRows, componentTitle, interconnectionAttention, interconnectionKind, interconnectionZones, kindCounts, kindOf, overLimits, pathLanes, policyComponents, removalBlock, segregations, siteRole, zoneSlots } from './interconnection';
+import { componentKinds, componentName, componentRows, componentTitle, interconnectionAttention, interconnectionKind, interconnectionZones, kindCounts, kindOf, overLimits, pathLanes, policyComponents, removalBlock, segregations, siteRole, zoneSlots } from './interconnection';
 import { lifecycle, pullKind } from './zone';
 
 const ctx = { admins: ['nato/sirtap'], askedClusters: [] as string[], vmFiles: 0, pending: [] as string[], allowed: true };
@@ -86,6 +86,12 @@ describe('the model of the interconnection', () => {
     expect(policyComponents(interPolicy)).toEqual(['apisix', 'sftpgo', 'kafka', 'forge']);
     expect(policyComponents({ ...interPolicy, components: undefined })).toEqual([]);
     expect(policyComponents(undefined)).toEqual([]);
+    const clamav = { image: 'refresquito-clamav-ubuntu2404-0.1.0', kinds: ['common'], one_per_zone: true, cpu: [2, 4], memory_mb: [2048, 4096], disk_gb: [20, 40] };
+    expect(policyComponents({ ...interPolicy, components: { clamav, ...interPolicy.components } })).toEqual(['apisix', 'sftpgo', 'kafka', 'forge', 'clamav']);
+    // where components go: the kinds of the policy
+    expect(componentKinds(interPolicy)).toEqual(['landing', 'integration']);
+    expect(componentKinds({ ...interPolicy, components: { ...interPolicy.components, clamav } })).toEqual(['landing', 'integration', 'common']);
+    expect(componentKinds(undefined)).toEqual([]);
     expect(componentName(['apisix-u2m-0'], 'apisix', 'u2m')).toBe('apisix-u2m-1');
     expect(componentName(['apisix-u2m-0'], 'apisix', 'm2m')).toBe('apisix-m2m-0');
     expect(componentName([], 'kafka')).toBe('kafka-0');

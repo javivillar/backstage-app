@@ -7,7 +7,7 @@ import Typography from '@mui/material/Typography';
 import { type ReactNode, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useI18n } from '../i18n';
-import { componentName, componentTitle, kindOf, overLimits, policyComponents, RESERVED_NAMES, segregations, siteRole } from '../interconnection';
+import { componentKinds, componentName, componentTitle, kindOf, overLimits, policyComponents, RESERVED_NAMES, segregations, siteRole } from '../interconnection';
 import { useClusterPost } from '../post';
 import { programmeLimit, programmeNetworks } from '../programmeNetworks';
 import { hasCatalogue, programmeOf, programmeRows, programmesOf, testProgramme } from '../programmes';
@@ -352,17 +352,20 @@ const ClustersTab = ({ view, allowed, asked, wanted, onSegregation, onDone }: { 
   );
 };
 
-/** Tab 3: APISIX + Coraza, SFTPGo, Kafka or GitLab + Harbor in a landing or integration zone: fixed image, sized from the policy. */
+/** Tab 3: APISIX + Coraza, SFTPGo, Kafka or GitLab + Harbor in a landing or integration zone, the ClamAV server in the
+ * common segregation of a zone: fixed image, sized from the policy. */
 const ComponentsTab = ({ view, onSegregations }: { view: InfraView; onSegregations: () => void }) => {
   const { t, has } = useI18n();
   const post = useClusterPost();
   const req = useVmRequests();
   const { note, busy, run } = useChange(req.reload);
-  // the zones that can hold components (landing or integration) and that OpenNebula already has (applied)
-  const zones = segregations(view).filter(s => s.kind === 'landing' || s.kind === 'integration');
-  const ready = zones.filter(s => s.live);
   const [form, setForm] = useState({ zone: '', component: '', traffic: '', cpu: '', memory: '', disk: '' });
   const policy = req.data?.policy;
+  // the zones that can hold components (the kinds of the policy: landing, integration, common) and that OpenNebula
+  // already has (applied)
+  const kinds = componentKinds(policy);
+  const zones = segregations(view).filter(s => (kinds.length ? kinds : ['landing', 'integration']).includes(s.kind));
+  const ready = zones.filter(s => s.live);
   const names = policyComponents(policy);
   if (req.loading && !req.data) return <Typography color="text.secondary">{t('ic.comp.reading')}</Typography>;
   if (!names.length) {
@@ -404,6 +407,8 @@ const ComponentsTab = ({ view, onSegregations }: { view: InfraView; onSegregatio
   const files = req.data?.vms ?? [];
   const inPulls = (req.data?.pulls ?? []).flatMap(p => p.branch.match(new RegExp(`^console/vm-new-${zone.zone}-${zone.name}-(.+)-[0-9a-z]+$`))?.[1] ?? []);
   const name = componentName([...files.filter(v => v.zone === zone.zone && v.program === zone.name).map(v => v.name), ...inPulls], component, traffic);
+  // a service of the zone (one_per_zone: the ClamAV server) that the zone already has, in git or asked
+  const taken = !!spec.one_per_zone && (files.some(v => v.zone === zone.zone && v.component === component) || inPulls.some(x => x.startsWith(`${component}-`)));
   const over = overLimits(policy!.component_limits, files, zone.zone, zone.name, { cpu, memory_mb: memory });
   const free = view.capacity?.freeMemoryMb;
   const room = typeof free !== 'number' || memory <= free;
@@ -413,7 +418,14 @@ const ComponentsTab = ({ view, onSegregations }: { view: InfraView; onSegregatio
     setTimeout(() => document.getElementById('create-component')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }), 0);
   };
   const allowed = !!req.data?.allowed;
-  const fit = over.length ? t('ic.comp.over', { what: over.join(', ') }) : t(room ? 'ic.comp.fits' : 'ic.comp.noRoom', { need: gib(memory), free: gb(free) });
+  let fit = over.length ? t('ic.comp.over', { what: over.join(', ') }) : t(room ? 'ic.comp.fits' : 'ic.comp.noRoom', { need: gib(memory), free: gb(free) });
+  if (taken) fit = t('ic.comp.onePerZone', { title: componentTitle(component), zone: zone.zone });
+  // where a component that does not fit the chosen segregation goes
+  const onlyIn = (k: string[]) => {
+    if (k.includes('landing') && k.includes('integration')) return 'ic.comp.landingOrIntegrationOnly';
+    if (k.includes('landing')) return 'ic.comp.landingOnly';
+    return k.includes('integration') ? 'ic.comp.integrationOnly' : 'ic.comp.commonOnly';
+  };
   const title = spec.traffic?.length ? `${componentTitle(component)} + Coraza (${(traffic ?? '').toUpperCase()})` : componentTitle(component);
   return (
     <>
@@ -441,7 +453,7 @@ const ComponentsTab = ({ view, onSegregations }: { view: InfraView; onSegregatio
               </>
             }
             chosen={c === component}
-            disabled={offered(c) ? undefined : t(policy!.components![c].kinds.includes('landing') ? 'ic.comp.landingOnly' : 'ic.comp.integrationOnly')}
+            disabled={offered(c) ? undefined : t(onlyIn(policy!.components![c].kinds))}
             action={t('ic.comp.pick')}
             onPick={() => pick(c)}
           />
@@ -493,11 +505,11 @@ const ComponentsTab = ({ view, onSegregations }: { view: InfraView; onSegregatio
               </MenuItem>
             ))}
           </TextField>
-          <Button type="submit" variant="contained" disabled={busy || !allowed || over.length > 0} sx={{ justifySelf: 'start' }}>
+          <Button type="submit" variant="contained" disabled={busy || !allowed || over.length > 0 || taken} sx={{ justifySelf: 'start' }}>
             {t('vmr.openPr')}
           </Button>
         </Box>
-        <Typography variant="body2" color={over.length || !room ? 'error' : 'text.secondary'}>
+        <Typography variant="body2" color={over.length || !room || taken ? 'error' : 'text.secondary'}>
           {t('ic.comp.name')} <Id>{`vm-${zone.zone}-${zone.name}-${name}`}</Id> ·{' '}
           {fit}
           {limits && ` · ${t('ic.comp.limits', { vms: limits.vms ?? '—', cpu: limits.cpu ?? '—', mem: limits.memory_mb ? gib(limits.memory_mb) : '—' })}`}
