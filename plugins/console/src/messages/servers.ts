@@ -9,7 +9,7 @@ export const SERVERS: Messages = {
   'srv.kind.jump': { en: 'Jump server', es: 'Servidor de salto' },
   'srv.products.core': { en: 'Keycloak · step-ca · OpenBao', es: 'Keycloak · step-ca · OpenBao' },
   'srv.products.backup': { en: 'SeaweedFS (S3)', es: 'SeaweedFS (S3)' },
-  'srv.products.jump': { en: 'OpenSSH · kubectl', es: 'OpenSSH · kubectl' },
+  'srv.products.jump': { en: 'OpenSSH · kubectl · helm · k9s · bao', es: 'OpenSSH · kubectl · helm · k9s · bao' },
   'srv.desc.core': {
     en: 'Identity, the certificate authority and the secret store of one cluster, on a VM outside Kubernetes: they stay when the cluster is rebuilt.',
     es: 'La identidad, la autoridad de certificación y el almacén de secretos de un clúster, en una VM fuera de Kubernetes: siguen ahí cuando el clúster se reconstruye.',
