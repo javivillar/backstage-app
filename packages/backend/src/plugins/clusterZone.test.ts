@@ -182,6 +182,20 @@ describe('the cluster servers in the zone view', () => {
     expect(z.reconcile?.servers).toEqual([{ file: 'nato-sirtap-core.json', zone: 'nato', program: 'sirtap', kind: 'core', action: 'server-create', state: 'refused', detail: 'no VM CA' }]);
   });
 
+  it('passes the jump server: its public address, its lists and the fingerprint of its key', () => {
+    const jump = {
+      name: 'vm-nato-sirtap-jump-0', kind: 'jump', id: '42', state: 'RUNNING', image: 'refresquito-jump-ubuntu2404-0.1.0', cpu: 2, memory_mb: 2048,
+      disks: [{ name: 'vm-nato-sirtap-jump-0-data', gb: 10, kind: 'data' }], addresses: { pub: '10.102.1.7', admin: '10.102.151.7' }, aliases: ['jump.nato.sirtap.iaas.refresquito.io'],
+      checks: [{ id: 'ssh', label: 'SSH', ok: true, detail: '' }], admin_cidrs: ['192.168.1.0/24'], operators: ['ana', 'luis'], key_fingerprint: 'SHA256:abc',
+    };
+    const jumpPolicy = { image: 'refresquito-jump-ubuntu2404-0.1.0', registered: true, cpu: [2], memory_mb: [2048, 4096], data_gb: [10, 20], address: 7, aliases: ['jump'] };
+    const z = summariseZone({ ...withServers, servers: { policy: { ...withServers.servers.policy, jump: jumpPolicy } }, zones: [{ ...withServers.zones[0], programs: [{ ...withServers.zones[0].programs[0], servers: { core: null, backup, jump } }] }] });
+    expect(z.servers?.policy.jump).toEqual({ image: 'refresquito-jump-ubuntu2404-0.1.0', registered: true, cpu: [2], memoryMb: [2048, 4096], dataGb: [10, 20], address: 7, aliases: ['jump'] });
+    expect(z.zones[0].programs[0].servers?.jump).toMatchObject({ name: 'vm-nato-sirtap-jump-0', addresses: { public: '10.102.1.7', admin: '10.102.151.7' }, adminCidrs: ['192.168.1.0/24'], operators: ['ana', 'luis'], keyFingerprint: 'SHA256:abc' });
+    // none yet: the host publishes null
+    expect(summariseZone(withServers).zones[0].programs[0].servers?.jump).toBeUndefined();
+  });
+
   it('adds nothing for a host older than the cluster servers', () => {
     const z = summariseZone({ ...raw, reconcile: { clusters: [] } });
     expect(z.servers).toBeUndefined();

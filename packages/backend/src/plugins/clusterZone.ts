@@ -41,15 +41,20 @@ export type ZoneVm = {
 };
 export type ZoneNetwork = { name: string; role?: string; cidr: string; vlan?: number | string; exists: boolean; state?: string; leases: number; drift: string[] };
 export type ZoneSecurityGroup = { name: string; role?: string; exists: boolean; source?: string; rules: string[]; extra: string[]; missing: string[] };
-/** A cluster server of a programme (design 2026-12-01): the core server or the backup server, a VM outside Kubernetes. */
-export type ServerKind = 'core' | 'backup';
+/** A cluster server of a programme (design 2026-12-01): the core server, the backup server or the jump server, a VM outside Kubernetes. */
+export type ServerKind = 'core' | 'backup' | 'jump';
 /** What a server may be ([servers.<kind>] of network.toml) and whether its image is registered in OpenNebula. */
-export type ServerPolicy = { image: string; registered: boolean; cpu: number[]; memoryMb: number[]; dataGb: number[]; /** host octet on common, backup and admin */ address?: number; aliases: string[]; /** backup: where the protected copies may go now */ vault?: string[] };
+export type ServerPolicy = { image: string; registered: boolean; cpu: number[]; memoryMb: number[]; dataGb: number[]; /** host octet on its networks (common, backup and admin; public and admin for jump) */ address?: number; aliases: string[]; /** backup: where the protected copies may go now */ vault?: string[] };
 /** kind: data | vault; server: on a kept disk, the kind of server it belonged to */
 export type ServerDisk = { name: string; gb: number; kind: string; server?: string };
 /** What the host sees of a service of the server without credentials. ok null: not known. */
 export type ServerCheck = { id: string; label: string; ok: boolean | null; detail?: string };
-export type ClusterServer = { name: string; kind: string; id?: string; state: string; image?: string; cpu?: number; memoryMb?: number; disks: ServerDisk[]; addresses: { common?: string; backup?: string; admin?: string }; aliases: string[]; checks: ServerCheck[] };
+export type ClusterServer = {
+  name: string; kind: string; id?: string; state: string; image?: string; cpu?: number; memoryMb?: number; disks: ServerDisk[];
+  addresses: { public?: string; common?: string; backup?: string; admin?: string }; aliases: string[]; checks: ServerCheck[];
+  /** jump: the administrator networks that reach its port 22, its operators by name, the fingerprint of its key towards the cluster */
+  adminCidrs?: string[]; operators?: string[]; keyFingerprint?: string;
+};
 export type ZoneProgram = {
   name: string;
   id: string;
@@ -65,7 +70,7 @@ export type ZoneProgram = {
   /** false: the programme has no VM certificate authority on the host yet (vm-pki); missing from an older host */
   vmCa?: boolean;
   /** its cluster servers; missing from a host older than the cluster servers, or on a segregation that is not a programme */
-  servers?: { core?: ClusterServer; backup?: ClusterServer };
+  servers?: { core?: ClusterServer; backup?: ClusterServer; jump?: ClusterServer };
   /** data disks kept after a server was deleted */
   keptDisks?: ServerDisk[];
 };
@@ -102,7 +107,7 @@ export type ClusterProfile = {
 };
 /** A node image a new cluster may choose ([kubernetes] node_images of network.toml): its OS and the Kubernetes it carries. */
 export type NodeImage = { name: string; os?: string; kubernetes?: string; default: boolean };
-export type ReconcileStep = { file?: string; zone?: string; program?: string; /** of a server step: core | backup */ kind?: string; action: string; state: string; detail?: string; at?: string };
+export type ReconcileStep = { file?: string; zone?: string; program?: string; /** of a server step: core | backup | jump */ kind?: string; action: string; state: string; detail?: string; at?: string };
 /** What the host did following main (configuration.py reconcile). */
 export type ActionResult = { file: string; kind: string; zone?: string; program?: string; vm?: string; requested_by?: string; state: string; detail?: string; at?: string };
 export type ReconcileStatus = { started?: string; finished?: string; error?: string | null; segregation?: { state: string; detail?: string; at?: string } | null; clusters: ReconcileStep[]; /** the cluster servers; missing from an older host */ servers?: ReconcileStep[]; actions?: ActionResult[] };
@@ -206,9 +211,13 @@ function server(x: Raw | null | undefined): ClusterServer | undefined {
     cpu: typeof x.cpu === 'number' ? x.cpu : undefined,
     memoryMb: typeof x.memory_mb === 'number' ? x.memory_mb : undefined,
     disks: list(x.disks).map(disk),
-    addresses: { common: a.common ? str(a.common) : undefined, backup: a.backup ? str(a.backup) : undefined, admin: a.admin ? str(a.admin) : undefined },
+    // the host names the public network "pub" (a jump server); an older one has no public address at all
+    addresses: { ...(a.public || a.pub ? { public: str(a.public || a.pub) } : {}), common: a.common ? str(a.common) : undefined, backup: a.backup ? str(a.backup) : undefined, admin: a.admin ? str(a.admin) : undefined },
     aliases: strs(x.aliases),
     checks: list(x.checks).map(c => ({ id: str(c.id), label: str(c.label) || str(c.id), ok: typeof c.ok === 'boolean' ? c.ok : null, detail: c.detail ? str(c.detail) : undefined })),
+    ...(Array.isArray(x.admin_cidrs) ? { adminCidrs: strs(x.admin_cidrs) } : {}),
+    ...(Array.isArray(x.operators) ? { operators: x.operators.map((o: Raw) => (o && typeof o === 'object' ? str(o.name) : str(o))) } : {}),
+    ...(x.key_fingerprint ? { keyFingerprint: str(x.key_fingerprint) } : {}),
   };
 }
 
@@ -217,7 +226,7 @@ function serversPolicy(raw: Raw | undefined | null): ZoneView['servers'] {
   const p = raw?.policy;
   if (!p || typeof p !== 'object') return undefined;
   const policy: Partial<Record<ServerKind, ServerPolicy>> = {};
-  for (const kind of ['core', 'backup'] as const) {
+  for (const kind of ['core', 'backup', 'jump'] as const) {
     const x = p[kind];
     if (!x || typeof x !== 'object') continue;
     policy[kind] = {
@@ -287,7 +296,7 @@ export function summariseZone(raw: Raw): ZoneView {
         return { name: program, id: str(p.id), status: str(p.status), ok: typeof p.ok === 'boolean' ? p.ok : null, kind: p.kind ? str(p.kind) : undefined, fqdn: p.fqdn || undefined, cluster, networks, securityGroups, vms: (p.vms ?? []).map(vm),
           // the cluster servers (only what a newer host publishes: nothing is added for an older one)
           ...(typeof p.vm_ca === 'boolean' ? { vmCa: p.vm_ca } : {}),
-          ...(p.servers && typeof p.servers === 'object' ? { servers: { core: server(p.servers.core), backup: server(p.servers.backup) } } : {}),
+          ...(p.servers && typeof p.servers === 'object' ? { servers: { core: server(p.servers.core), backup: server(p.servers.backup), jump: server(p.servers.jump) } } : {}),
           ...(Array.isArray(p.kept_disks) ? { keptDisks: p.kept_disks.map(disk) } : {}),
         };
       });

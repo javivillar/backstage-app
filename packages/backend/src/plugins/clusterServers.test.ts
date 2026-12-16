@@ -1,5 +1,5 @@
 import type { ZoneView } from './clusterZone';
-import { deleteServer, refuseServer, serverAddresses, serverDeletePullText, serverFileName, type ServerFile, serverPullText, type ServerRequest, serverSlug, serverVmName } from './clusterServers';
+import { cidrErrors, deleteServer, jumpListsOf, keyError, operatorErrors, refuseServer, serverAddresses, serverDeletePullText, serverFileName, type ServerFile, serverPullText, type ServerRequest, serverSlug, serverVmName } from './clusterServers';
 
 const net = (program: string, suffix: string, role: string, octet: number, exists = true) => ({ name: `nato-${program}-${suffix}`, role, cidr: `10.102.${octet}.0/24`, vlan: 2000 + octet, exists, leases: 0, drift: [] });
 const five = (program: string, n: number) => [net(program, 'pub', 'public', n), net(program, 'common', 'common', 50 + n), net(program, 'priv', 'private', 100 + n), net(program, 'admin', 'admin', 150 + n), net(program, 'backup', 'backup', 200 + n)];
@@ -16,15 +16,16 @@ const view = (): ZoneView => ({
   servers: { policy: {
     core: { image: 'refresquito-core-ubuntu2404-0.1.0', registered: true, cpu: [2, 4], memoryMb: [4096, 6144, 8192], dataGb: [20, 40, 80], address: 5, aliases: ['keycloak', 'ca', 'secrets'] },
     backup: { image: 'refresquito-backup-ubuntu2404-0.1.0', registered: true, cpu: [2, 4], memoryMb: [2048, 4096], dataGb: [100, 200, 500], address: 6, aliases: ['backup'], vault: ['folder'] },
+    jump: { image: 'refresquito-jump-ubuntu2404-0.1.0', registered: true, cpu: [2], memoryMb: [2048, 4096], dataGb: [10, 20], address: 7, aliases: ['jump'] },
   } },
-  catalog: [{ name: 'nato', status: 'complete', enabled: true, programs: [
+  catalog: [{ name: 'nato', status: 'complete', enabled: true, block: '10.102.0.0/16', programs: [
     { name: 'sirtap', n: 1, kind: 'programme', declared: true, ok: true, cluster: 'oneke-nato-sirtap' },
     { name: 'cistest', n: 2, kind: 'programme', declared: true, ok: true },
     { name: 'novmca', n: 3, kind: 'programme', declared: true, ok: true },
     { name: 'half', n: 4, kind: 'programme', declared: true, ok: false },
     { name: 'landing', n: 5, kind: 'landing', declared: true, ok: true },
   ] }],
-  zones: [{ name: 'nato', status: 'complete', programs: [
+  zones: [{ name: 'nato', status: 'complete', transit: { name: 'nato-transit', cidr: '172.31.0.0/24', exists: true, leases: 0, drift: [], hostIp: '10.102.255.1' }, programs: [
     programme('sirtap', 1, { cluster: { name: 'oneke-nato-sirtap', state: 'RUNNING', roles: { master: 2 } }, servers: { backup: backupServer } }),
     programme('cistest', 2),
     programme('novmca', 3, { vmCa: false }),
@@ -34,6 +35,20 @@ const view = (): ZoneView => ({
 });
 const core = (more: Partial<ServerRequest> = {}): ServerRequest => ({ zone: 'nato', program: 'cistest', kind: 'core', cpu: 2, memory_mb: 6144, data_gb: 40, ...more });
 const backup = (more: Partial<ServerRequest> = {}): ServerRequest => ({ zone: 'nato', program: 'cistest', kind: 'backup', cpu: 2, memory_mb: 2048, data_gb: 100, vault: 'folder', ...more });
+const ED25519 = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGLVE67JFtqiJDFYNlp7FAqgvon3fdYTDzEhkslIKgRj ana@laptop';
+const ECDSA = 'ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBM/btKzzMkrb4f+vX5dSrziaa9RbqIcId9gjHiJEN16BbaaoM6ok7YKQO/U89kcjZYUF3ci3V8u7FsspTbz0dO4=';
+/** An ssh-rsa public key line whose modulus has that many bits (type, e, n as the OpenSSH wire format has them). */
+const rsa = (bits: number) => {
+  const field = (b: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(b.length);
+    return Buffer.concat([len, b]);
+  };
+  const n = Buffer.alloc(bits / 8 + 1, 0xab);
+  n[0] = 0;
+  return `ssh-rsa ${Buffer.concat([field(Buffer.from('ssh-rsa')), field(Buffer.from([1, 0, 1])), field(n)]).toString('base64')}`;
+};
+const jump = (more: Partial<ServerRequest> = {}): ServerRequest => ({ zone: 'nato', program: 'cistest', kind: 'jump', cpu: 2, memory_mb: 2048, data_gb: 10, admin_cidrs: ['192.168.10.0/24', '203.0.113.7'], operators: [{ name: 'ana', ssh_key: ED25519 }], ...more });
 
 describe('cluster servers asked from the console', () => {
   it('names the file, the VM and the branch like the host', () => {
@@ -58,8 +73,8 @@ describe('cluster servers asked from the console', () => {
     expect(refuseServer(old, [], [], core())).toMatch(/does not publish cluster servers yet/);
   });
 
-  it('refuses a kind that is not core or backup, and a segregation that is not a programme or does not exist', () => {
-    expect(refuseServer(view(), [], [], core({ kind: 'harbor' }))).toMatch(/one of core, backup/);
+  it('refuses a kind that is not core, backup or jump, and a segregation that is not a programme or does not exist', () => {
+    expect(refuseServer(view(), [], [], core({ kind: 'harbor' }))).toMatch(/one of core, backup, jump/);
     expect(refuseServer(view(), [], [], core({ program: 'landing' }))).toMatch(/nato\/landing is a landing segregation: only a programme has cluster servers/);
     expect(refuseServer(view(), [], [], core({ program: 'nope' }))).toMatch(/no segregation nato\/nope yet/);
   });
@@ -121,7 +136,7 @@ describe('cluster servers asked from the console', () => {
 
   it('refuses a deletion with nothing to delete, already asked, or with its pull request open', () => {
     expect(deleteServer(view(), undefined, 'nato', 'cistest', 'core', 'u')).toMatch(/There is no core server in nato\/cistest/);
-    expect(deleteServer(view(), undefined, 'nato', 'cistest', 'harbor', 'u')).toMatch(/one of core, backup/);
+    expect(deleteServer(view(), undefined, 'nato', 'cistest', 'harbor', 'u')).toMatch(/one of core, backup, jump/);
     expect(deleteServer(view(), { zone: 'nato', program: 'sirtap', kind: 'backup', delete: true }, 'nato', 'sirtap', 'backup', 'u')).toMatch(/already asked/);
     expect(deleteServer(view(), undefined, 'nato', 'sirtap', 'backup', 'u', [], [{ branch: 'console/serverdel-nato-sirtap-backup-mc4a1b' }])).toMatch(/already a pull request deleting the backup server/);
     expect(deleteServer(view(), undefined, 'nato', 'sirtap', 'backup', 'u', [], [{ branch: 'console/server-nato-sirtap-backup-mc4a1b' }])).toMatchObject({ delete: true });
@@ -141,5 +156,89 @@ describe('cluster servers asked from the console', () => {
     expect(del).toContain('terminates the VM `vm-nato-sirtap-backup-0`');
     expect(del).toContain('`vm-nato-sirtap-backup-0-data` is KEPT');
     expect(del).toContain('--purge-data');
+  });
+});
+
+describe('the jump server asked from the console', () => {
+  it('accepts a jump server with its administrator networks and operators, on public and admin at .7', () => {
+    expect(refuseServer(view(), [], [], jump())).toBeUndefined();
+    expect(serverAddresses(view(), 'nato', 'cistest', 'jump')).toEqual({ public: '10.102.2.7', admin: '10.102.152.7' });
+    expect(serverVmName('nato', 'cistest', 'jump')).toBe('vm-nato-cistest-jump-0');
+    expect(serverFileName('nato', 'cistest', 'jump')).toBe('nato-cistest-jump.json');
+  });
+
+  it('refuses a jump server without its lists, and the lists or a vault on another kind', () => {
+    expect(refuseServer(view(), [], [], jump({ admin_cidrs: undefined, operators: undefined }))).toMatch(/The lists of the jump server: admin_cidrs is missing; operators is missing\./);
+    expect(refuseServer(view(), [], [], jump({ vault: 'folder' }))).toMatch(/Only the backup server/);
+    expect(refuseServer(view(), [], [], core({ admin_cidrs: ['192.168.10.0/24'] }))).toMatch(/Only the jump server has administrator networks and operators/);
+    expect(refuseServer(view(), [], [], backup({ operators: [{ name: 'ana', ssh_key: ED25519 }] }))).toMatch(/Only the jump server/);
+    expect(refuseServer(view(), [], [], jump({ cpu: 4 }))).toMatch(/vCPU is one of 2/);
+  });
+
+  it('checks the administrator networks as the host: IPv4, a /24 or narrower, from outside the installation, 1 to 16', () => {
+    expect(cidrErrors(view(), ['192.168.10.0/24', '203.0.113.7', '198.51.100.9/32', '192.168.20.130/25'])).toEqual([]);
+    expect(cidrErrors(view(), [])).toEqual(['admin_cidrs: at least one administrator address (nobody could reach the jump server)']);
+    expect(cidrErrors(view(), Array.from({ length: 17 }, (_, i) => `192.168.${i}.0/24`))).toEqual(['admin_cidrs: at most 16 networks']);
+    expect(cidrErrors(view(), '192.168.10.0/24')).toEqual(['admin_cidrs must be a list of IPv4 addresses or networks']);
+    expect(cidrErrors(view(), ['192.168.0.0/16'])).toEqual(["admin_cidrs: 192.168.0.0/16 is wider than a /24: name the administrators' addresses, not a whole network"]);
+    expect(cidrErrors(view(), ['10.102.152.0/24'])).toEqual(['admin_cidrs: 10.102.152.0/24 is inside the installation itself: administrators arrive from outside it']);
+    // the host address of a zone is inside the block, and still allowed
+    expect(cidrErrors(view(), ['10.102.255.1'])).toEqual([]);
+    expect(cidrErrors(view(), ['300.1.1.1', 'fe80::1', '192.168.1.0/33', '010.1.1.1', 7])).toEqual([
+      'admin_cidrs: 300.1.1.1 is not an IPv4 address or network',
+      'admin_cidrs: fe80::1 is not an IPv4 address or network',
+      'admin_cidrs: 192.168.1.0/33 is not an IPv4 address or network',
+      'admin_cidrs: 010.1.1.1 is not an IPv4 address or network',
+      'admin_cidrs: an entry is not an IPv4 address or network',
+    ]);
+  });
+
+  it('checks the operators as the host: a Linux name, not reserved, not twice, one acceptable public key', () => {
+    expect(operatorErrors([{ name: 'ana', ssh_key: ED25519 }, { name: 'luis_2', ssh_key: ECDSA }, { name: 'ops', ssh_key: rsa(3072) }])).toEqual([]);
+    expect(operatorErrors([])).toEqual(['operators: at least one operator (nobody could log in)']);
+    expect(operatorErrors(Array.from({ length: 33 }, (_, i) => ({ name: `op${i}`, ssh_key: ED25519 })))).toEqual(['operators: at most 32']);
+    expect(operatorErrors([{ name: 'ana' }])).toEqual(['operators: entry 1 needs name and ssh_key']);
+    expect(operatorErrors([{ name: 'Ana', ssh_key: ED25519 }])[0]).toMatch(/entry 1: the name must be a Linux user name/);
+    expect(operatorErrors([{ name: 'root', ssh_key: ED25519 }, { name: 'refresquito', ssh_key: ED25519 }])).toEqual(['operators: root is a reserved name', 'operators: refresquito is a reserved name']);
+    expect(operatorErrors([{ name: 'ana', ssh_key: ED25519 }, { name: 'ana', ssh_key: ED25519 }])).toEqual(['operators: ana is listed twice']);
+    expect(operatorErrors([{ name: 'ana', ssh_key: 'nope' }])[0]).toMatch(/^operators: ana: the key must start with its type/);
+  });
+
+  it('takes one public key in OpenSSH format, of a type it accepts, RSA from 3072 bits, never with options', () => {
+    expect(keyError(ED25519)).toBe('');
+    expect(keyError(ECDSA)).toBe('');
+    expect(keyError(rsa(4096))).toBe('');
+    expect(keyError(rsa(2048))).toBe('an RSA key needs 3072 bits or more (this one has 2048); better, an ed25519 key');
+    expect(keyError(`from="10.0.0.1" ${ED25519}`)).toMatch(/must start with its type/);
+    expect(keyError(`ssh-dss ${ED25519.split(' ')[1]}`)).toMatch(/must start with its type/);
+    expect(keyError(`${ED25519}\n${ED25519}`)).toBe('the key must be one line of text');
+    expect(keyError('ssh-ed25519 AAAA!!!')).toBe('the key is not a public key in OpenSSH format');
+    expect(keyError(`ecdsa-sha2-nistp256 ${ED25519.split(' ')[1]}`)).toBe('the key is not of the type it declares');
+    expect(keyError(`${ED25519} a "quoted" comment`)).toMatch(/the comment of the key/);
+    expect(keyError(`${ED25519} ${'x'.repeat(121)}`)).toMatch(/at most 120 printable characters/);
+  });
+
+  it('reads the two lists sent as JSON text', () => {
+    expect(jumpListsOf({ admin_cidrs: '["192.168.10.0/24"]', operators: '[{"name":"ana","ssh_key":"k"}]' })).toEqual({ admin_cidrs: ['192.168.10.0/24'], operators: [{ name: 'ana', ssh_key: 'k' }] });
+    expect(jumpListsOf({ zone: 'nato' })).toEqual({});
+    expect(jumpListsOf({ operators: 'ana' })).toBe('operators must be a JSON list.');
+  });
+
+  it('deletes a jump server, also with a cluster, keeping its lists in the file', () => {
+    const file: ServerFile = { zone: 'nato', program: 'sirtap', kind: 'jump', cpu: 2, memory_mb: 2048, data_gb: 10, admin_cidrs: ['192.168.10.0/24'], operators: [{ name: 'ana', ssh_key: ED25519 }] };
+    expect(deleteServer(view(), file, 'nato', 'sirtap', 'jump', 'u', [{ zone: 'nato', program: 'sirtap' }])).toMatchObject({ ...file, delete: true, requested_by: 'u' });
+  });
+
+  it('says in the pull request its two interfaces, its lists and how the operators log in', () => {
+    const text = serverPullText(view(), { zone: 'nato', program: 'cistest', kind: 'jump', cpu: 2, memory_mb: 2048, data_gb: 10, admin_cidrs: ['192.168.10.0/24'], operators: [{ name: 'ana', ssh_key: ED25519 }] });
+    expect(text).toContain('Two interfaces');
+    expect(text).toContain('| eth0 | public | 10.102.2.7 |');
+    expect(text).toContain('| eth1 | admin | 10.102.152.7 |');
+    expect(text).not.toContain('| eth2 |');
+    expect(text).toContain('Port 22 only from the administrator networks: `192.168.10.0/24`');
+    expect(text).toContain('Operators, one public key each: `ana`.');
+    expect(text).not.toContain('AAAAC3');
+    expect(text).toContain('`jump.nato.cistest.iaas.refresquito.io`');
+    expect(text).toContain('ssh <name>@10.102.2.7');
   });
 });

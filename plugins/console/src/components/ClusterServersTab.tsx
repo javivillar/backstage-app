@@ -7,7 +7,7 @@ import Typography from '@mui/material/Typography';
 import { type ReactNode, useState } from 'react';
 import { useI18n } from '../i18n';
 import { useClusterPost } from '../post';
-import { createBlock, handSteps, hasServers, landing, type LandCell, type LandChip, type LandRow, pickSize, SERVER_IFACES, SERVER_KINDS, serverAddresses, serverNames, serverProgrammes, serverVmName, USUAL_SIZE } from '../servers';
+import { createBlock, handSteps, hasServers, JUMP_MAX_CIDRS, JUMP_MAX_OPERATORS, jumpLists, landing, type LandCell, type LandChip, type LandRow, type OperatorRow, pickSize, SERVER_KINDS, serverAddresses, serverIfaces, serverNames, serverProgrammes, serverVmName, USUAL_SIZE, type Why } from '../servers';
 import { MONO, type RqTokens, useRq } from '../theme/consoleTheme';
 import type { ConsolePull, InfraView, ServerFile, ServerKind } from '../zone';
 import { ChoiceCard } from './InterParts';
@@ -25,22 +25,22 @@ const chipSx = (rq: RqTokens, chip: LandChip) => {
   if (chip === 'planned') return { bgcolor: rq.sheet, color: rq.muted, border: `1px dashed ${rq.control}` };
   return { bgcolor: rq.sheet, color: rq.ink, border: `1px solid ${rq.control}` };
 };
-const LAND_COLS = ['router', 'cluster', 'core', 'backup'] as const;
-const LAND_GRID = '190px repeat(4, minmax(0, 1fr))';
+const LAND_COLS = ['router', 'cluster', 'core', 'backup', 'jump'] as const;
+const LAND_GRID = '190px repeat(5, minmax(0, 1fr))';
 
 /**
  * "Where it lands": one lane per network of the programme (its real subnet), and on it what the zone router, the
- * Kubernetes cluster, the core server and the backup server have there, with the fixed address of each interface.
+ * Kubernetes cluster, the core server, the backup server and the jump server have there, with the fixed address of each interface.
  */
 export const ServerLanding = ({ id, rows, chosen }: { id: string; rows: LandRow[]; chosen?: ServerKind }) => {
   const { t } = useI18n();
   const rq = useRq();
-  const head = (col: (typeof LAND_COLS)[number]) => (col === 'core' || col === 'backup' ? t(`srv.kind.${col}`) : t(`srv.land.col.${col}`));
+  const head = (col: (typeof LAND_COLS)[number]) => (col === 'core' || col === 'backup' || col === 'jump' ? t(`srv.kind.${col}`) : t(`srv.land.col.${col}`));
   const text = (c: NonNullable<LandCell>) => [c.eth, c.address, t(c.key)].filter(Boolean).join(' · ');
   return (
     <Box sx={{ display: 'grid', gap: 1 }}>
       <Box sx={{ overflowX: 'auto', border: `1px solid ${rq.border}`, borderRadius: '8px' }}>
-        <Box role="table" aria-label={t('srv.land.title')} sx={{ minWidth: 760 }}>
+        <Box role="table" aria-label={t('srv.land.title')} sx={{ minWidth: 900 }}>
           <Box role="row" sx={{ display: 'grid', gridTemplateColumns: LAND_GRID, gap: 1, px: 1.5, py: 1.25, fontSize: 12, color: 'text.secondary', borderBottom: `1px solid ${rq.border}`, bgcolor: rq.raised }}>
             <span role="columnheader">{t('srv.land.network', { id })}</span>
             {LAND_COLS.map(col => (
@@ -88,8 +88,9 @@ export const ServerLanding = ({ id, rows, chosen }: { id: string; rows: LandRow[
 };
 
 /**
- * Marketplace › Cluster servers: the core server and the backup server of one programme, by pull request. Fixed
- * image, the size from the policy of the host; one of each per programme, so a card that cannot be asked says why.
+ * Marketplace › Cluster servers: the core server, the backup server and the jump server of one programme, by pull
+ * request. Fixed image, the size from the policy of the host (and, for a jump server, its administrator networks and
+ * operators); one of each per programme, so a card that cannot be asked says why.
  */
 export const ClusterServersTab = ({ view, allowed, files, pulls, wanted, onDone, onSegregations }: {
   view: InfraView; allowed: boolean; files: ServerFile[]; pulls: ConsolePull[]; wanted: { zone?: string; programme?: string }; onDone: () => void; onSegregations: () => void;
@@ -97,7 +98,7 @@ export const ClusterServersTab = ({ view, allowed, files, pulls, wanted, onDone,
   const { t } = useI18n();
   const post = useClusterPost();
   const { note, busy, run } = useChange(onDone);
-  const [form, setForm] = useState({ target: wanted.zone && wanted.programme ? `${wanted.zone}/${wanted.programme}` : '', kind: 'core' as ServerKind, cpu: '', memory: '', data: '', vault: '' });
+  const [form, setForm] = useState({ target: wanted.zone && wanted.programme ? `${wanted.zone}/${wanted.programme}` : '', kind: 'core' as ServerKind, cpu: '', memory: '', data: '', vault: '', cidrs: [''], ops: [{ name: '', key: '' }] as OperatorRow[] });
   if (!hasServers(view)) {
     return (
       <Card title={t('nav.clusterServers')}>
@@ -124,8 +125,8 @@ export const ClusterServersTab = ({ view, allowed, files, pulls, wanted, onDone,
     );
   }
   const p = ready.find(x => x.id === form.target) ?? ready[0];
-  const blocks = { core: createBlock(view, p, 'core', files, pulls), backup: createBlock(view, p, 'backup', files, pulls) };
-  // the kind chosen when it can be asked, else the other one, else none (both cards say why)
+  const blocks = Object.fromEntries(SERVER_KINDS.map(k => [k, createBlock(view, p, k, files, pulls)])) as Record<ServerKind, Why | undefined>;
+  // the kind chosen when it can be asked, else the first other one, else none (every card says why)
   const kind = [form.kind, ...SERVER_KINDS].find(k => !blocks[k]);
   const policy = kind ? view.servers?.policy[kind] : undefined;
   const pick = (k: ServerKind) => {
@@ -140,8 +141,22 @@ export const ClusterServersTab = ({ view, allowed, files, pulls, wanted, onDone,
   const vaults = kind === 'backup' ? policy?.vault ?? [] : [];
   const vault = vaults.find(x => x === form.vault) ?? (vaults.includes('disk') ? 'disk' : vaults[0]);
   const vm = kind ? serverVmName(p.zone, p.program, kind) : '';
-  const at = serverAddresses(p.nets, policy?.address);
+  const at = serverAddresses(p.nets, policy?.address, kind);
   const cidr = (role: string) => p.nets.find(n => n.role === role)?.cidr ?? '—';
+  // the two lists of a jump server: rows of the form, what is wrong in each, what is sent
+  const lists = jumpLists(form.cidrs, form.ops);
+  const setCidr = (i: number, v: string) => setForm(f => ({ ...f, cidrs: f.cidrs.map((c, j) => (j === i ? v : c)) }));
+  const setOp = (i: number, v: Partial<OperatorRow>) => setForm(f => ({ ...f, ops: f.ops.map((o, j) => (j === i ? { ...o, ...v } : o)) }));
+  const facts: Record<ServerKind, Array<[string, string]>> = {
+    core: [[t('srv.fact.ca'), t('srv.fact.caWhat')], [t('srv.fact.secrets'), t('srv.fact.secretsWhat')], [t('srv.fact.identity'), t('srv.fact.identityWhat')]],
+    backup: [[t('srv.fact.store'), t('srv.fact.storeWhat')], [t('srv.fact.clients'), t('srv.fact.clientsWhat')], [t('srv.fact.cert'), t('srv.fact.certWhat')]],
+    jump: [[t('srv.fact.access'), t('srv.fact.accessWhat')], [t('srv.fact.operators'), t('srv.fact.operatorsWhat')], [t('srv.fact.towards'), t('srv.fact.towardsWhat')]],
+  };
+  const reach: Record<ServerKind, string[]> = {
+    core: [t('srv.reach.core.services', { id: p.id, priv: cidr('private'), pub: cidr('public'), common: cidr('common') }), t('srv.reach.ssh', { admin: cidr('admin') }), t('srv.reach.core.others')],
+    backup: [t('srv.reach.backup.s3', { backup: cidr('backup') }), t('srv.reach.ssh', { admin: cidr('admin') }), t('srv.reach.backup.common')],
+    jump: [t('srv.reach.jump.ssh', { address: at.public ?? '—' }), t('srv.reach.jump.admin', { admin: cidr('admin'), id: p.id }), t('srv.reach.jump.others')],
+  };
   const free = view.capacity?.freeMemoryMb;
   const room = typeof free !== 'number' || (memory ?? 0) <= free;
   const sized = cpu !== undefined && memory !== undefined && data !== undefined;
@@ -196,14 +211,17 @@ export const ClusterServersTab = ({ view, allowed, files, pulls, wanted, onDone,
       {!kind && <Typography color="text.secondary">{t('srv.tab.nothing', { id: p.id })}</Typography>}
       {kind && policy && (
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 3fr) minmax(0, 2fr)' }, alignItems: 'start' }}>
-          <Card title={t('srv.form.title', { kind: kindName.toLowerCase(), id: p.id })} sub={t('srv.form.sub')}>
+          <Card title={t('srv.form.title', { kind: kindName.toLowerCase(), id: p.id })} sub={t(kind === 'jump' ? 'srv.form.subJump' : 'srv.form.sub')}>
             {!allowed && <Typography variant="body2" color="text.secondary">{t('srv.form.onlyAdmin')}</Typography>}
             <Box
               component="form"
               onSubmit={e => {
                 e.preventDefault();
                 if (cpu === undefined || memory === undefined || data === undefined) return;
-                const body = { zone: p.zone, program: p.program, kind, cpu, memory_mb: memory, data_gb: data, ...(kind === 'backup' && vault ? { vault } : {}) };
+                if (kind === 'jump' && !lists.ok) return;
+                // the two lists go as JSON text: the backend hands every field as text
+                const jump: Record<string, string> = kind === 'jump' ? { admin_cidrs: JSON.stringify(lists.adminCidrs), operators: JSON.stringify(lists.ops) } : {};
+                const body = { zone: p.zone, program: p.program, kind, cpu, memory_mb: memory, data_gb: data, ...(kind === 'backup' && vault ? { vault } : {}), ...jump };
                 run(() => post('/infra/servers', body), a => t('srv.opened', { n: a.pull?.number ?? '', name: vm }));
               }}
               sx={{ display: 'grid', gap: 2 }}
@@ -246,21 +264,67 @@ export const ClusterServersTab = ({ view, allowed, files, pulls, wanted, onDone,
                   {vault ? t(`srv.vault.only.${vault}`) : t('srv.vault.none')}
                 </Typography>
               )}
-              <Facts
-                labelWidth={220}
-                items={
-                  kind === 'core'
-                    ? [[t('srv.fact.ca'), t('srv.fact.caWhat')], [t('srv.fact.secrets'), t('srv.fact.secretsWhat')], [t('srv.fact.identity'), t('srv.fact.identityWhat')]]
-                    : [[t('srv.fact.store'), t('srv.fact.storeWhat')], [t('srv.fact.clients'), t('srv.fact.clientsWhat')], [t('srv.fact.cert'), t('srv.fact.certWhat')]]
-                }
-              />
+              {kind === 'jump' && (
+                <>
+                  <Box sx={{ display: 'grid', gap: 1 }} data-testid="jump-cidrs">
+                    <Typography variant="h6" component="h3" sx={{ fontSize: 14, fontWeight: 600 }}>
+                      {t('srv.jump.cidrs.title')}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {t('srv.jump.cidrs.help')}
+                    </Typography>
+                    {form.cidrs.map((c, i) => {
+                      const why = lists.cidrs[i];
+                      return (
+                        <Box key={i} sx={{ display: 'flex', gap: 1, alignItems: 'start' }}>
+                          <TextField size="small" label={t('srv.jump.cidr.label', { n: i + 1 })} value={c} onChange={e => setCidr(i, e.target.value)} placeholder="203.0.113.10 · 198.51.100.0/24" error={!!why} helperText={why ? t(why.key, why.vars) : undefined} sx={{ flex: '1 1 auto' }} inputProps={{ spellCheck: false }} />
+                          <Button size="small" onClick={() => setForm(f => ({ ...f, cidrs: f.cidrs.length > 1 ? f.cidrs.filter((_, j) => j !== i) : [''] }))} aria-label={t('srv.jump.removeCidr', { n: i + 1 })} sx={{ mt: 0.5 }}>
+                            {t('srv.jump.remove')}
+                          </Button>
+                        </Box>
+                      );
+                    })}
+                    <Box>
+                      <Button size="small" variant="outlined" disabled={form.cidrs.length >= JUMP_MAX_CIDRS} onClick={() => setForm(f => ({ ...f, cidrs: [...f.cidrs, ''] }))}>
+                        {t('srv.jump.addCidr')}
+                      </Button>
+                    </Box>
+                  </Box>
+                  <Box sx={{ display: 'grid', gap: 1 }} data-testid="jump-operators">
+                    <Typography variant="h6" component="h3" sx={{ fontSize: 14, fontWeight: 600 }}>
+                      {t('srv.jump.ops.title')}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {t('srv.jump.ops.help')}
+                    </Typography>
+                    {form.ops.map((o, i) => {
+                      const why = lists.operators[i] ?? {};
+                      return (
+                        <Box key={i} sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: '180px minmax(0, 1fr) auto' }, alignItems: 'start' }}>
+                          <TextField size="small" label={t('srv.jump.op.label', { n: i + 1 })} value={o.name} onChange={e => setOp(i, { name: e.target.value })} error={!!why.name} helperText={why.name ? t(why.name.key, why.name.vars) : undefined} inputProps={{ spellCheck: false, autoCapitalize: 'none' }} />
+                          <TextField size="small" label={t('srv.jump.key.label', { n: i + 1 })} value={o.key} onChange={e => setOp(i, { key: e.target.value })} placeholder="ssh-ed25519 AAAA… name@laptop" error={!!why.key} helperText={why.key ? t(why.key.key, why.key.vars) : undefined} inputProps={{ spellCheck: false, style: { fontFamily: MONO, fontSize: 12 } }} />
+                          <Button size="small" onClick={() => setForm(f => ({ ...f, ops: f.ops.length > 1 ? f.ops.filter((_, j) => j !== i) : [{ name: '', key: '' }] }))} aria-label={t('srv.jump.removeOp', { n: i + 1 })} sx={{ mt: 0.5 }}>
+                            {t('srv.jump.remove')}
+                          </Button>
+                        </Box>
+                      );
+                    })}
+                    <Box>
+                      <Button size="small" variant="outlined" disabled={form.ops.length >= JUMP_MAX_OPERATORS} onClick={() => setForm(f => ({ ...f, ops: [...f.ops, { name: '', key: '' }] }))}>
+                        {t('srv.jump.addOperator')}
+                      </Button>
+                    </Box>
+                  </Box>
+                </>
+              )}
+              <Facts labelWidth={220} items={facts[kind]} />
               <Box sx={{ display: 'grid', gap: 1 }}>
                 <Box sx={{ display: 'flex', gap: 1.25, alignItems: 'baseline', flexWrap: 'wrap' }}>
                   <Typography variant="h6" component="h3" sx={{ fontSize: 14, fontWeight: 600 }}>
                     {t('srv.land.title')}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    {t('srv.land.sub')}
+                    {t(kind === 'jump' ? 'srv.land.subJump' : 'srv.land.sub')}
                   </Typography>
                 </Box>
                 <ServerLanding id={p.id} rows={landing(view, p, kind)} chosen={kind} />
@@ -269,13 +333,18 @@ export const ClusterServersTab = ({ view, allowed, files, pulls, wanted, onDone,
                 </Typography>
               </Box>
               <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
-                <Button type="submit" variant="contained" disabled={busy || !allowed || !sized || (kind === 'backup' && !vault)}>
+                <Button type="submit" variant="contained" disabled={busy || !allowed || !sized || (kind === 'backup' && !vault) || (kind === 'jump' && !lists.ok)}>
                   {t('vmr.openPr')}
                 </Button>
                 <Typography variant="body2" color={room ? 'text.secondary' : 'error'} data-testid="server-fit">
                   {t('srv.name')} <Id>{vm}</Id> · {t(room ? 'srv.fits' : 'srv.noRoom', { need: gib(memory ?? 0), free: gb(free) })}
                 </Typography>
               </Box>
+              {kind === 'jump' && lists.list.length > 0 && (
+                <Typography variant="body2" color="text.secondary" data-testid="jump-lists">
+                  {lists.list.map(w => t(w.key, w.vars)).join(' ')}
+                </Typography>
+              )}
             </Box>
             <ResultNote note={note} />
           </Card>
@@ -287,7 +356,7 @@ export const ClusterServersTab = ({ view, allowed, files, pulls, wanted, onDone,
                   [t('srv.creates.vm'), <Id key="vm">{vm}</Id>],
                   [t('srv.size'), `${cpu ?? '—'} vCPU · ${gib(memory ?? 0)}`],
                   [t('srv.disks'), `${t(`srv.creates.disks.${kind}`, { gb: data ?? '—' })}${vault === 'disk' ? t('srv.creates.vaultDisk', { gb: data ?? '—' }) : ''}`],
-                  ...SERVER_IFACES.map(i => [`${i.eth} ${t(`net.role.${i.role}`)}`, <Id key={i.eth}>{at[i.role] ?? '—'}</Id>] as [ReactNode, ReactNode]),
+                  ...serverIfaces(kind).map(i => [`${i.eth} ${t(`net.role.${i.role}`)}`, <Id key={i.eth}>{at[i.role] ?? '—'}</Id>] as [ReactNode, ReactNode]),
                   [t('srv.dns'), <Id key="dns">{serverNames(policy, p.zone, p.program, view.domain).join(' · ') || '—'}</Id>],
                 ]}
               />
@@ -299,10 +368,7 @@ export const ClusterServersTab = ({ view, allowed, files, pulls, wanted, onDone,
             </Card>
             <Card title={t('srv.reach.title')}>
               <Box component="ul" sx={{ m: 0, pl: 2.25, display: 'grid', gap: 0.5 }}>
-                {(kind === 'core'
-                  ? [t('srv.reach.core.services', { id: p.id, priv: cidr('private'), pub: cidr('public'), common: cidr('common') }), t('srv.reach.ssh', { admin: cidr('admin') }), t('srv.reach.core.others')]
-                  : [t('srv.reach.backup.s3', { backup: cidr('backup') }), t('srv.reach.ssh', { admin: cidr('admin') }), t('srv.reach.backup.common')]
-                ).map(x => (
+                {reach[kind].map(x => (
                   <li key={x}>{x}</li>
                 ))}
               </Box>
@@ -310,7 +376,7 @@ export const ClusterServersTab = ({ view, allowed, files, pulls, wanted, onDone,
             <Card title={t('srv.steps.title')} sub={t(`srv.steps.auto.${kind}`)}>
               <Box component="ol" sx={{ m: 0, pl: 2.5, display: 'grid', gap: 0.5 }}>
                 {handSteps(kind).map(s => (
-                  <li key={s.key}>{t(s.key, { zone: p.zone, program: p.program })}</li>
+                  <li key={s.key}>{t(s.key, { zone: p.zone, program: p.program, address: at.public ?? '—' })}</li>
                 ))}
               </Box>
               <Typography variant="caption" color="text.secondary">

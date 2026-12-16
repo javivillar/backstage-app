@@ -1,8 +1,8 @@
 import type { ClusterServer, InfraView, ServerFile } from './zone';
 
 /**
- * A host that publishes cluster servers, for the tests: nato/sirtap (cluster, both servers: OpenBao sealed, Keycloak
- * not known), nato/cistest (cluster, no server, a kept core disk), nato/a400m (no VM certificate authority),
+ * A host that publishes cluster servers, for the tests: nato/sirtap (cluster, the three servers: OpenBao sealed,
+ * Keycloak not known), nato/cistest (cluster, no server, a kept core disk), nato/a400m (no VM certificate authority),
  * nato/half (networks not created yet) and a landing zone, which never has servers.
  */
 const net = (program: string, suffix: string, role: string, octet: number, exists = true) => ({ name: `nato-${program}-${suffix}`, role, cidr: `10.102.${octet}.0/24`, vlan: 2000 + octet, exists, leases: 1, drift: [] });
@@ -27,12 +27,22 @@ export const backupServer: ClusterServer = {
   checks: [],
 };
 
+export const jumpServer: ClusterServer = {
+  name: 'vm-nato-sirtap-jump-0', kind: 'jump', id: '42', state: 'RUNNING', image: 'refresquito-jump-ubuntu2404-0.1.0', cpu: 2, memoryMb: 2048,
+  disks: [{ name: 'vm-nato-sirtap-jump-0-data', gb: 10, kind: 'data' }],
+  addresses: { public: '10.102.1.7', admin: '10.102.151.7' },
+  aliases: ['jump.nato.sirtap.iaas.refresquito.io'],
+  checks: [{ id: 'ssh', label: 'SSH', ok: true, detail: '' }, { id: 'key', label: 'Key towards the cluster', ok: true, detail: 'SHA256:q1w2e3' }],
+  adminCidrs: ['192.168.10.0/24'], operators: ['ana', 'luis'], keyFingerprint: 'SHA256:q1w2e3',
+};
+
 export const serversView: InfraView = {
   generated: '2026-12-01T08:00:00Z', warnings: [], drift: [], domain: 'iaas.refresquito.io',
   site: { role: 'core' },
   servers: { policy: {
     core: { image: 'refresquito-core-ubuntu2404-0.1.0', registered: true, cpu: [2, 4], memoryMb: [4096, 6144, 8192], dataGb: [20, 40, 80], address: 5, aliases: ['keycloak', 'ca', 'secrets'] },
     backup: { image: 'refresquito-backup-ubuntu2404-0.1.0', registered: true, cpu: [2, 4], memoryMb: [2048, 4096], dataGb: [100, 200, 500], address: 6, aliases: ['backup'], vault: ['folder'] },
+    jump: { image: 'refresquito-jump-ubuntu2404-0.1.0', registered: true, cpu: [2], memoryMb: [2048, 4096], dataGb: [10, 20], address: 7, aliases: ['jump'] },
   } },
   catalog: [{ name: 'nato', label: 'NATO', status: 'complete', enabled: true, block: '10.102.0.0/16', vlanBase: 2000, maxProgramN: 50, programs: [
     { name: 'sirtap', n: 1, kind: 'programme', declared: true, ok: true, cluster: 'oneke-nato-sirtap' },
@@ -44,7 +54,7 @@ export const serversView: InfraView = {
   zones: [{
     name: 'nato', label: 'NATO', status: 'complete', block: '10.102.0.0/16',
     programs: [
-      { name: 'sirtap', id: 'nato-sirtap', status: 'complete', ok: true, kind: 'programme', cluster: { name: 'oneke-nato-sirtap', state: 'RUNNING', roles: { master: 2 } }, networks: five('sirtap', 1), securityGroups: [], vms: [], vmCa: true, servers: { core: coreServer, backup: backupServer }, keptDisks: [] },
+      { name: 'sirtap', id: 'nato-sirtap', status: 'complete', ok: true, kind: 'programme', cluster: { name: 'oneke-nato-sirtap', state: 'RUNNING', roles: { master: 2 } }, networks: five('sirtap', 1), securityGroups: [], vms: [], vmCa: true, servers: { core: coreServer, backup: backupServer, jump: jumpServer }, keptDisks: [] },
       { name: 'cistest', id: 'nato-cistest', status: 'complete', ok: true, kind: 'programme', cluster: { name: 'oneke-nato-cistest', state: 'RUNNING', roles: { master: 1 } }, networks: five('cistest', 2), securityGroups: [], vms: [], vmCa: true, servers: {}, keptDisks: [{ name: 'vm-nato-cistest-core-0-data', gb: 40, kind: 'data', server: 'core' }] },
       { name: 'a400m', id: 'nato-a400m', status: 'complete', ok: true, kind: 'programme', networks: five('a400m', 3), securityGroups: [], vms: [], vmCa: false, servers: {}, keptDisks: [] },
       { name: 'half', id: 'nato-half', status: 'incomplete', ok: false, kind: 'programme', networks: [net('half', 'pub', 'public', 4), net('half', 'priv', 'private', 104), net('half', 'admin', 'admin', 154, false)], securityGroups: [], vms: [], vmCa: true, servers: {}, keptDisks: [] },

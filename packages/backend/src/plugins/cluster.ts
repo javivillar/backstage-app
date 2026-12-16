@@ -10,7 +10,7 @@ import { summariseZone, type ZoneView } from './clusterZone';
 import { cancelHandler, PullReader, pullsHandler } from './consolePulls';
 import { type ComponentRequest, componentName, type ConsolePull, GitHubFiles, refuse, refuseComponent, type VmPolicy, type VmRequest, vmFileName, workspaceState } from './clusterVms';
 import { actionRequest, addSegregation, type ClusterFile, clusterFileName, deleteCluster, refuseCluster, removeSegregation, scaleCluster, segregationNetworks, segregationPullText } from './clusterInfra';
-import { deleteServer, refuseServer, type ServerFile, serverDeletePullText, serverFileName, serverPullText, serverSlug, serverVmName } from './clusterServers';
+import { deleteServer, jumpListsOf, refuseServer, type ServerFile, serverDeletePullText, serverFileName, serverPullText, serverSlug, serverVmName } from './clusterServers';
 import { type ClusterOverview, prometheusQuery, type Query, readOverview } from './clusterOverview';
 import { NAMESPACE_NAME, type NamespaceLive, readNamespace } from './clusterNamespace';
 import { type K8sEvent, type K8sWorkload, type NamespaceWorkloads, summariseWorkloads } from './clusterWorkloads';
@@ -738,7 +738,10 @@ export default createBackendPlugin({
           const [files, pulls] = await Promise.all([readServerFiles(), pullsOf(infraRepo)]);
           // adminAction hands every field as text: the sizes are numbers in the file
           const vault = typeof b.vault === 'string' && b.vault ? b.vault : undefined;
-          const req = { zone: b.zone, program: b.program, kind: b.kind, cpu: Number(b.cpu), memory_mb: Number(b.memory_mb), data_gb: Number(b.data_gb), ...(vault ? { vault } : {}) };
+          // the two lists of a jump server come as JSON text
+          const lists = jumpListsOf(b);
+          if (typeof lists === 'string') return lists;
+          const req = { zone: b.zone, program: b.program, kind: b.kind, cpu: Number(b.cpu), memory_mb: Number(b.memory_mb), data_gb: Number(b.data_gb), ...(vault ? { vault } : {}), ...lists };
           const no = refuseServer(view, files, pulls, req);
           if (no) return no;
           const file: ServerFile = { ...req, kind: req.kind as ServerFile['kind'], requested_by: user, requested_at: new Date().toISOString() };

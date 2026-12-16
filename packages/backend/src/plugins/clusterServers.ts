@@ -1,6 +1,7 @@
 /**
- * The cluster servers of a programme (design 2026-12-01): one core server (Keycloak + step-ca + OpenBao) and one
- * backup server (S3 store), VMs outside Kubernetes created by the OpenNebula host. Each one is a request file
+ * The cluster servers of a programme (design 2026-12-01): one core server (Keycloak + step-ca + OpenBao), one
+ * backup server (S3 store) and one jump server (the operation workstation), VMs outside Kubernetes created by the
+ * OpenNebula host. Each one is a request file
  * configuration/servers/<zone>-<programme>-<kind>.json of the opennebula repository, written by pull request; the
  * host follows main (configuration.py reconcile → server-create / server-destroy). The checks here repeat the ones of
  * the host that can be made from the topology view, so a request that would be refused there is refused at once.
@@ -10,13 +11,24 @@ import { kindOf } from './clusterInfra';
 import type { ClusterServer, ServerKind, ZoneProgram, ZoneView } from './clusterZone';
 import type { ConsolePull } from './clusterVms';
 
-export const SERVER_KINDS: readonly ServerKind[] = ['core', 'backup'];
-/** The interfaces of a server in order (eth0, eth1, eth2): each on the network of that role, at the fixed address. */
+export const SERVER_KINDS: readonly ServerKind[] = ['core', 'backup', 'jump'];
+/** The interfaces of a core or backup server in order (eth0, eth1, eth2): each on the network of that role, at the fixed address. */
 export const SERVER_NICS = ['common', 'backup', 'admin'] as const;
+/** The interfaces of a jump server (host servers.py NICS): eth0 public (the default route), eth1 admin. */
+export const JUMP_NICS = ['public', 'admin'] as const;
+export type ServerNic = (typeof SERVER_NICS)[number] | (typeof JUMP_NICS)[number];
+export const serverNics = (kind: string): readonly ServerNic[] => (kind === 'jump' ? JUMP_NICS : SERVER_NICS);
 
+/** An operator of a jump server: a personal Linux account with one public key. */
+export type JumpOperator = { name: string; ssh_key: string };
 /** A request file. cpu, memory_mb and data_gb are always written by the console; a delete keeps what the file had. */
-export type ServerFile = { zone: string; program: string; kind: ServerKind; cpu?: number; memory_mb?: number; data_gb?: number; vault?: string; delete?: boolean; requested_by?: string; requested_at?: string };
-export type ServerRequest = { zone: string; program: string; kind: string; cpu: number; memory_mb: number; data_gb: number; vault?: string };
+export type ServerFile = {
+  zone: string; program: string; kind: ServerKind; cpu?: number; memory_mb?: number; data_gb?: number; vault?: string;
+  /** jump only: who may reach its port 22, and who logs in */
+  admin_cidrs?: string[]; operators?: JumpOperator[];
+  delete?: boolean; requested_by?: string; requested_at?: string;
+};
+export type ServerRequest = { zone: string; program: string; kind: string; cpu: number; memory_mb: number; data_gb: number; vault?: string; admin_cidrs?: string[]; operators?: JumpOperator[] };
 
 export const serverFileName = (zone: string, program: string, kind: string) => `${zone}-${program}-${kind}.json`;
 /** The OpenNebula name of the VM (servers.vm_name of the host). */
@@ -37,14 +49,154 @@ const roleOf = (n: { name: string; role?: string }): string | undefined => (n.ro
 
 const liveOf = (view: ZoneView, zone: string, program: string): ZoneProgram | undefined => view.zones.find(z => z.name === zone)?.programs.find(p => p.name === program);
 
-/** The fixed addresses of a server: the host octet of the policy on the common, backup and admin networks of the programme. */
-export function serverAddresses(view: ZoneView, zone: string, program: string, kind: string): Partial<Record<(typeof SERVER_NICS)[number], string>> {
+/** The fixed addresses of a server: the host octet of the policy on each of its networks (common, backup and admin; public and admin for jump). */
+export function serverAddresses(view: ZoneView, zone: string, program: string, kind: string): Partial<Record<ServerNic, string>> {
   const octet = view.servers?.policy[kind as ServerKind]?.address;
   const nets = liveOf(view, zone, program)?.networks ?? [];
-  const out: Partial<Record<(typeof SERVER_NICS)[number], string>> = {};
-  for (const role of SERVER_NICS) {
+  const out: Partial<Record<ServerNic, string>> = {};
+  for (const role of serverNics(kind)) {
     const prefix = nets.find(n => roleOf(n) === role)?.cidr.match(/^(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d{1,3}\/24$/)?.[1];
     if (prefix && typeof octet === 'number') out[role] = `${prefix}.${octet}`;
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ the two lists of a jump server (host jump.py)
+
+export const JUMP_MAX_CIDRS = 16;
+export const JUMP_MAX_OPERATORS = 32;
+/** an administrator network is a /24 or narrower */
+export const JUMP_MIN_PREFIX = 24;
+export const RSA_MIN_BITS = 3072;
+const MAX_COMMENT = 120;
+/** a Linux user name; JavaScript's $ (without the m flag) never accepts a trailing line break */
+const NAME_RE = /^[a-z_][a-z0-9_-]{0,31}$/;
+/** names an operator cannot have: root, the account of the key towards the cluster, the admin user of the images */
+export const RESERVED_OPERATORS = ['root', 'jumpkey', 'refresquito'];
+export const KEY_TYPES = ['ssh-ed25519', 'sk-ssh-ed25519@openssh.com', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521', 'ssh-rsa'];
+const B64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+/** printable, without quotes or backslashes (spaces are fine) */
+const COMMENT_RE = /^(?:[^"\\\p{C}\p{Z}]| )*$/u;
+
+/** An IPv4 address or network ("a.b.c.d" or "a.b.c.d/n", host bits allowed): its network address and prefix, or undefined. */
+export function ipv4Network(text: unknown): { net: number; prefix: number } | undefined {
+  if (typeof text !== 'string' || !/^[0-9./]{7,18}$/.test(text)) return undefined;
+  const m = text.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/);
+  if (!m) return undefined;
+  const octets = m.slice(1, 5);
+  if (octets.some(o => Number(o) > 255 || /^0\d/.test(o))) return undefined;
+  const prefix = m[5] === undefined ? 32 : Number(m[5]);
+  if (prefix > 32) return undefined;
+  const addr = octets.reduce((a, o) => a * 256 + Number(o), 0);
+  const size = 2 ** (32 - prefix);
+  return { net: Math.floor(addr / size) * size, prefix };
+}
+const overlaps = (a: { net: number; prefix: number }, b: { net: number; prefix: number }) => a.net < b.net + 2 ** (32 - b.prefix) && b.net < a.net + 2 ** (32 - a.prefix);
+
+/** What is wrong in the administrator networks of a jump server: who may reach its port 22. */
+export function cidrErrors(view: ZoneView, cidrs: unknown): string[] {
+  if (cidrs === undefined) return ['admin_cidrs is missing'];
+  if (!Array.isArray(cidrs)) return ['admin_cidrs must be a list of IPv4 addresses or networks'];
+  if (!cidrs.length) return ['admin_cidrs: at least one administrator address (nobody could reach the jump server)'];
+  if (cidrs.length > JUMP_MAX_CIDRS) return [`admin_cidrs: at most ${JUMP_MAX_CIDRS} networks`];
+  // the installation itself: the blocks of its zones; the host addresses of the zones are the only ones inside it allowed
+  const blocks = [...(view.catalog ?? []).map(z => z.block), ...view.zones.map(z => z.block)].map(ipv4Network).filter((b): b is { net: number; prefix: number } => !!b);
+  const hosts = view.zones.map(z => ipv4Network(z.transit?.hostIp)).filter((h): h is { net: number; prefix: number } => !!h && h.prefix === 32);
+  const err: string[] = [];
+  for (const c of cidrs) {
+    const n = ipv4Network(c);
+    const shown = typeof c === 'string' && c.length <= 40 && !/\p{C}/u.test(c) ? c : 'an entry';
+    if (!n) err.push(`admin_cidrs: ${shown} is not an IPv4 address or network`);
+    else if (n.prefix < JUMP_MIN_PREFIX) err.push(`admin_cidrs: ${shown} is wider than a /${JUMP_MIN_PREFIX}: name the administrators' addresses, not a whole network`);
+    else if (!hosts.some(h => h.net === n.net && n.prefix === 32) && blocks.some(b => overlaps(n, b))) err.push(`admin_cidrs: ${shown} is inside the installation itself: administrators arrive from outside it`);
+  }
+  return err;
+}
+
+/** The size of the modulus of an ssh-rsa blob (type, e, n), or undefined when it is not one. */
+function rsaBits(raw: Buffer): number | undefined {
+  const fields: Buffer[] = [];
+  let i = 0;
+  while (i < raw.length && fields.length < 4) {
+    if (raw.length - i < 4) return undefined;
+    const n = raw.readUInt32BE(i);
+    if (n > raw.length - i - 4) return undefined;
+    fields.push(raw.subarray(i + 4, i + 4 + n));
+    i += 4 + n;
+  }
+  if (fields.length !== 3 || i !== raw.length) return undefined;
+  const mod = fields[2];
+  let k = 0;
+  while (k < mod.length && mod[k] === 0) k++;
+  return k === mod.length ? 0 : (mod.length - k - 1) * 8 + mod[k].toString(2).length;
+}
+
+/** Why a public key line is not acceptable, or "". Never quotes the key. */
+export function keyError(key: unknown): string {
+  if (typeof key !== 'string' || /[\r\n]/.test(key)) return 'the key must be one line of text';
+  const [typ, blob, ...rest] = key.split(' ');
+  if (blob === undefined || !KEY_TYPES.includes(typ)) return `the key must start with its type, one of ${KEY_TYPES.join(', ')} (no options before it)`;
+  const notOpenSsh = 'the key is not a public key in OpenSSH format';
+  if (!B64_RE.test(blob) || blob.length % 4 !== 0) return notOpenSsh;
+  const raw = Buffer.from(blob, 'base64');
+  if (raw.length < 4) return notOpenSsh;
+  const inner = raw.subarray(4, 4 + raw.readUInt32BE(0));
+  if (inner.some(b => b > 127)) return notOpenSsh;
+  if (inner.toString('ascii') !== typ) return 'the key is not of the type it declares';
+  if (typ === 'ssh-rsa') {
+    const bits = rsaBits(raw);
+    if (bits === undefined) return notOpenSsh;
+    if (bits < RSA_MIN_BITS) return `an RSA key needs ${RSA_MIN_BITS} bits or more (this one has ${bits}); better, an ed25519 key`;
+  }
+  const comment = rest.join(' ');
+  if (comment.length > MAX_COMMENT || !COMMENT_RE.test(comment)) return `the comment of the key: at most ${MAX_COMMENT} printable characters, without quotes or backslashes`;
+  return '';
+}
+
+/** What is wrong in the operators of a jump server: [{ name, ssh_key }]. */
+export function operatorErrors(operators: unknown): string[] {
+  if (operators === undefined) return ['operators is missing'];
+  if (!Array.isArray(operators)) return ['operators must be a list of {name, ssh_key}'];
+  if (!operators.length) return ['operators: at least one operator (nobody could log in)'];
+  if (operators.length > JUMP_MAX_OPERATORS) return [`operators: at most ${JUMP_MAX_OPERATORS}`];
+  const err: string[] = [];
+  const seen = new Set<string>();
+  operators.forEach((o, i) => {
+    if (!o || typeof o !== 'object' || !('name' in o) || !('ssh_key' in o)) {
+      err.push(`operators: entry ${i + 1} needs name and ssh_key`);
+      return;
+    }
+    const { name, ssh_key: key } = o as { name: unknown; ssh_key: unknown };
+    if (typeof name !== 'string' || !NAME_RE.test(name)) {
+      err.push(`operators: entry ${i + 1}: the name must be a Linux user name (lower case letters, digits, _ and -, at most 32, starting with a letter or _)`);
+      return;
+    }
+    if (RESERVED_OPERATORS.includes(name)) err.push(`operators: ${name} is a reserved name`);
+    else if (seen.has(name)) err.push(`operators: ${name} is listed twice`);
+    seen.add(name);
+    const e = keyError(key);
+    if (e) err.push(`operators: ${name}: ${e}`);
+  });
+  return err;
+}
+
+/** What is wrong in the two lists of a jump server (the host checks the same before it creates or changes anything). */
+export const jumpListErrors = (view: ZoneView, cidrs: unknown, operators: unknown): string[] => [...cidrErrors(view, cidrs), ...operatorErrors(operators)];
+
+/**
+ * The two lists of a jump server from the fields of a request: adminAction hands every field as text, so the
+ * console sends each list as JSON. A field left out stays out; text that is not JSON is refused here.
+ */
+export function jumpListsOf(b: Record<string, string | undefined>): Pick<ServerRequest, 'admin_cidrs' | 'operators'> | string {
+  const out: Pick<ServerRequest, 'admin_cidrs' | 'operators'> = {};
+  for (const key of ['admin_cidrs', 'operators'] as const) {
+    const text = b[key];
+    if (text === undefined || text === '') continue;
+    try {
+      out[key] = JSON.parse(text);
+    } catch {
+      return `${key} must be a JSON list.`;
+    }
   }
   return out;
 }
@@ -71,12 +223,14 @@ export function refuseServer(view: ZoneView, files: ServerFile[], pulls: Array<P
   if (!policy.cpu.includes(req.cpu)) return `vCPU is one of ${policy.cpu.join(', ')}.`;
   if (!policy.memoryMb.includes(req.memory_mb)) return `Memory (MB) is one of ${policy.memoryMb.join(', ')}.`;
   if (!policy.dataGb.includes(req.data_gb)) return `The data disk (GB) is one of ${policy.dataGb.join(', ')}.`;
-  if (kind === 'core') {
-    if (req.vault !== undefined) return 'Only the backup server has protected copies (vault).';
-  } else {
+  if (kind === 'backup') {
     const offered = policy.vault ?? [];
     if (req.vault === undefined || !offered.includes(req.vault)) return offered.length ? `The protected copies (vault) go to one of ${offered.join(', ')}.` : 'This host offers no place for the protected copies of a backup server.';
-  }
+  } else if (req.vault !== undefined) return 'Only the backup server has protected copies (vault).';
+  if (kind === 'jump') {
+    const errors = jumpListErrors(view, req.admin_cidrs, req.operators);
+    if (errors.length) return `The lists of the jump server: ${errors.join('; ')}.`;
+  } else if (req.admin_cidrs !== undefined || req.operators !== undefined) return 'Only the jump server has administrator networks and operators.';
   const server = live?.servers?.[kind];
   if (server) return `${id} already has its ${kind} server (${server.name}): one of each per programme.`;
   if (files.some(f => f.zone === req.zone && f.program === req.program && f.kind === kind && !f.delete)) return `The ${kind} server of ${id} is already asked in git.`;
@@ -122,21 +276,30 @@ export function serverPullText(view: ZoneView, f: ServerFile): string {
   const at = serverAddresses(view, f.zone, f.program, f.kind);
   const policy = view.servers?.policy[f.kind];
   const names = (policy?.aliases ?? []).map(a => `\`${a}.${f.zone}.${f.program}${view.domain ? `.${view.domain}` : ''}\``);
+  const nics = serverNics(f.kind);
   const lines = [
     `Once merged, the host creates the VM \`${vm}\` within 5 minutes (configuration.py reconcile → server-create ${f.zone} ${f.program} ${f.kind}), from the fixed image \`${policy?.image ?? '?'}\`, with ${f.cpu} vCPU and ${gib(f.memory_mb)} of memory.`,
     '',
-    'Three interfaces, each at a fixed address below the range OpenNebula hands out:',
+    `${nics.length === 2 ? 'Two' : 'Three'} interfaces, each at a fixed address below the range OpenNebula hands out${f.kind === 'jump' ? ' (eth0 has the default route)' : ''}:`,
     '',
     '| Interface | Network | Address |',
     '|---|---|---|',
-    ...SERVER_NICS.map((role, i) => `| eth${i} | ${role} | ${at[role] ?? `host address .${policy?.address ?? '?'}`} |`),
+    ...nics.map((role, i) => `| eth${i} | ${role} | ${at[role] ?? `host address .${policy?.address ?? '?'}`} |`),
     '',
     `Persistent data disk \`${vm}-data\` of ${f.data_gb} GB: created once, and reused as it is when it already exists.${f.vault === 'disk' ? ` A second persistent disk \`${vm}-vault\` of the same size, on another datastore, holds the protected copies.` : ''}${f.vault === 'folder' ? ' The protected copies go to a folder of the data disk.' : ''}`,
   ];
+  if (f.kind === 'jump') {
+    const cidrs = f.admin_cidrs ?? [];
+    lines.push('', `Port 22 only from the administrator networks: ${cidrs.map(c => `\`${c}\``).join(', ') || '—'} (its own security group and the forwarding rules of the host).`);
+    lines.push('', `Operators, one public key each: ${(f.operators ?? []).map(o => `\`${o.name}\``).join(', ') || '—'}.`);
+  }
   if (names.length) lines.push('', `DNS names: ${names.join(', ')}.`);
-  lines.push('', f.kind === 'core'
-    ? 'Steps by hand after the merge, on the host: sign the intermediate CA request of the server with the platform root; initialise and unseal OpenBao with the key shares.'
-    : 'Step by hand after the merge: hand each client key of the store to the secret store.');
+  const steps: Record<ServerKind, string> = {
+    core: 'Steps by hand after the merge, on the host: sign the intermediate CA request of the server with the platform root; initialise and unseal OpenBao with the key shares.',
+    backup: 'Step by hand after the merge: hand each client key of the store to the secret store.',
+    jump: `No step by hand: the operators log in with \`ssh <name>@${at.public ?? 'its public address'}\` from an administrator network. A later change of the two lists in this file is applied to the running server (server-update); its size is never changed in place.`,
+  };
+  lines.push('', steps[f.kind]);
   return `${lines.join('\n')}\n`;
 }
 
