@@ -178,4 +178,14 @@ describe('ConsoleRouter', () => {
     fireEvent.click(help.getByRole('button', { name: 'Close the help' }));
     expect(screen.queryByRole('complementary', { name: 'Help' })).not.toBeInTheDocument();
   });
+
+  it.each([['platform', 'Platform'], ['cluster', 'Cluster'], ['portal', 'Portal']])('has a home for %s that draws when nothing answers', async (id, name) => {
+    await open(`/console/home/${id}`);
+    expect(await screen.findByRole('heading', { level: 1, name })).toBeInTheDocument();
+    expect(screen.getAllByText('—').length).toBeGreaterThan(0);
+    expect(await screen.findByText(/The changes cannot be read now/)).toBeInTheDocument();
+    expect(await screen.findByText(/Part of this cannot be read now/)).toBeInTheDocument();
+    // a home has no menu of a service
+    expect(screen.getAllByRole('navigation').map(n => n.getAttribute('aria-label'))).toEqual(['Consoles', 'Favourites']);
+  });
 });

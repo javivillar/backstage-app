@@ -62,6 +62,7 @@ import { HeatmapPage } from './frameworks/HeatmapPage';
 import { NewFrameworkPage } from './frameworks/NewFrameworkPage';
 import { NewAppWizard } from './NewAppWizard';
 import { PortalHome } from './PortalHome';
+import { ClusterHome, PlatformHome, PortalFront } from './home/homes';
 import { PortalApisPage, PortalDocsPage, PortalQualityPage, ResolutionGroupsPage } from './PortalIndexes';
 
 /** Pages of the classic list (App) that the console has its own version of. */
@@ -114,6 +115,9 @@ export const ConsoleRouter = ({ entityContent, pages = [], apiDefinition }: { en
         <AreaGuard>
         <Routes>
         <Route path="/" element={<PortalHome />} />
+        <Route path="/home/platform" element={<PlatformHome />} />
+        <Route path="/home/cluster" element={<ClusterHome />} />
+        <Route path="/home/portal" element={<PortalFront />} />
         <Route path="/entity/:namespace/:kind/:name/*" element={<ConsoleEntityPage content={entityContent} apiDefinition={apiDefinition} />} />
         {/* pages the console draws itself; their classic version stays at its classic path */}
         <Route path="/cis-nodes" element={<CisNodesPage />} />

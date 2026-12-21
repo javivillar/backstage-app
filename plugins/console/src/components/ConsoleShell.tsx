@@ -12,6 +12,7 @@ import { useConsoleColours, useRq } from '../theme/consoleTheme';
 import { ConsoleBar } from './frame/ConsoleBar';
 import { ConsoleTag } from './frame/consoles';
 import { setFavicon } from './frame/favicon';
+import { FrameContext } from './frame/context';
 import { FavouritesStrip } from './frame/FavouritesStrip';
 import { HelpPanel } from './frame/HelpPanel';
 import { ServicesPanel } from './frame/ServicesPanel';
@@ -140,7 +141,7 @@ export const ConsoleShell = ({ embedded, children }: PropsWithChildren<{ embedde
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: columns, lg: showHelp ? `${columns} 310px` : columns } }}>
         {showMenu && <SideMenu service={service} path={path} />}
         <Box component="main" sx={{ minWidth: 0, minHeight: 'calc(100vh - var(--rq-frame))', boxSizing: 'border-box', bgcolor: rq.sheet, px: { xs: 2, md: 3.5 }, py: { xs: 2, md: 3 } }}>
-          {children}
+          <FrameContext.Provider value={{ services, recents: last }}>{children}</FrameContext.Provider>
         </Box>
         {showHelp && <HelpPanel layer={layer} service={service} assistants={byId.get('assistants')} onClose={closeHelp} />}
       </Box>

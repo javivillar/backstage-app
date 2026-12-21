@@ -4,12 +4,13 @@ import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import { useI18n } from '../i18n';
 import { componentTitle, interconnectionKind, kindCounts, type Slot } from '../interconnection';
-import { useInfra, vmHref } from '../zone';
+import { useInfra } from '../zone';
 import { Badge } from './Badge';
 import { TONES } from './Flow';
 import { InfraFrame, kindsNote, roomFinding } from './InfraPages';
 import { KindPill, SitePill } from './InterParts';
 import { Table } from './NetworkPage';
+import { platformAttention } from './home/platformAttention';
 import { PlatformArchitecture } from './PlatformArchitecture';
 import { RequestsTable } from './Requests';
 import { Attention, EmptyState, Facts, Kpis, Pill, Row, Section } from './ui';
@@ -52,18 +53,9 @@ export const PlatformOverviewPage = () => {
         const clusters = programmes.filter(x => x.p.cluster);
         const running = clusters.filter(x => /RUNNING/.test(x.p.cluster!.state)).length;
         const vms = programmes.flatMap(x => x.p.vms);
-        const components = new Set(rows.map(r => r.vm));
-        const waiting = vms.filter(v => v.state === 'PENDING' && !components.has(v.name));
-        const drift = view.drift ?? [];
         const counts = kindCounts(segs);
         const upComponents = rows.filter(r => r.state === 'running').length;
-        const attention = [
-          ...ic.attention.map(a => ({ tone: a.tone, label: t('nav.interconnection'), what: t(a.key, a.vars), action: a.to === 'marketplace' ? { label: t('ic.createInMarket'), to: `${MARKET}?tab=components` } : { label: t('nav.interconnection'), to: INTER } })),
-          ...clusters.filter(x => !/RUNNING/.test(x.p.cluster!.state)).map(x => ({ tone: 'neg' as const, label: t('shell.cluster'), what: t('infra.att.cluster', { name: x.p.cluster!.name, state: x.p.cluster!.state }), action: { label: t('nav.k8sClusters'), to: '/console/clusters' } })),
-          ...waiting.map(v => ({ tone: 'warn' as const, label: 'VM', what: t('infra.att.vm', { name: v.name }), action: { label: t('clusters.open'), to: vmHref(v.name) } })),
-          ...(drift.length ? [{ tone: 'warn' as const, label: t('infra.att.design'), what: t('zone.finding.drift', { n: drift.length }), action: { label: t('nav.infrastructure'), to: '/console/infrastructure' } }] : []),
-          ...segs.filter(s => s.kind === 'programme' && s.live && !s.cluster).map(s => ({ tone: 'neu' as const, label: t('zone.programme'), what: t('infra.att.noCluster', { name: s.id }), action: { label: t('ic.createInMarket'), to: `${MARKET}?tab=clusters` } })),
-        ];
+        const attention = platformAttention({ view, segs, rows, inter: ic.attention }, t);
         return (
           <>
             <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
