@@ -131,10 +131,6 @@ describe('ConsoleRouter', () => {
     expect((await tabs()).map(l => [l.textContent, l.getAttribute('aria-current')])).toEqual([['Platform', null], ['Cluster', 'page'], ['Portal', null]]);
     expect(container.querySelector('.rq-console-root')).toHaveAttribute('data-console', 'cluster');
     expect(document.head.querySelector<HTMLLinkElement>('link[data-rq-console]')?.dataset.rqConsole).toBe('cluster');
-    // the whole menu of this console, not of the others
-    const menu = within(screen.getByRole('navigation', { name: 'Cluster nato-sirtap' }));
-    expect(menu.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
-    for (const [name, to] of [['CIS cluster', '/console/cis-cluster'], ['Changes', '/console/cluster/changes']]) expect(menu.getByRole('link', { name })).toHaveAttribute('href', to);
     expect(screen.queryByRole('link', { name: 'Virtual machines' })).not.toBeInTheDocument();
   });
 
@@ -237,9 +233,7 @@ describe('ConsoleRouter', () => {
     expect(screen.getAllByText('—').length).toBeGreaterThan(0);
     expect(await screen.findByText(/The changes cannot be read now/)).toBeInTheDocument();
     expect(await screen.findByText(/Part of this cannot be read now/)).toBeInTheDocument();
-    // the whole menu of the console is there too
-    const first = { platform: 'Platform', cluster: 'Cluster nato-sirtap', portal: 'Portal' }[id]!;
-    expect(within(screen.getByRole('navigation', { name: first })).getAllByRole('link').length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('navigation').map(n => n.getAttribute('aria-label'))).toEqual(['Consoles', 'Favourites']);
   });
 
   it('offers on the home of the platform what one creates by programme', async () => {
@@ -248,23 +242,16 @@ describe('ConsoleRouter', () => {
     expect(make.getAllByRole('link').map(l => l.getAttribute('href'))).toEqual(['segregations', 'servers', 'clusters', 'components'].map(x => `/console/infrastructure/marketplace?tab=${x}`));
   });
 
-  it('folds the long menu of the portal and remembers it', async () => {
-    const { unmount } = await open('/console/costs');
-    const finops = await screen.findByRole('button', { name: 'FinOps' });
-    expect(finops).toHaveAttribute('aria-expanded', 'true');
-    const support = screen.getByRole('button', { name: 'Support' });
-    expect(support).toHaveAttribute('aria-expanded', 'false');
-    fireEvent.click(support);
-    expect(screen.getByRole('link', { name: 'Monitoring' })).toHaveAttribute('href', '/console/monitoring');
-    unmount();
-    await open('/console/costs');
-    expect(await screen.findByRole('button', { name: 'Support' })).toHaveAttribute('aria-expanded', 'true');
-  });
-
-  it('shows in the panel of services the pages of each one', async () => {
-    await open('/console/home/platform');
+  // the panel is the only menu: a page that is not in it looks lost
+  it.each([
+    ['platform', 'Platform', 'infrastructure/overview infrastructure/marketplace infrastructure/platform infrastructure/servers infrastructure/programmes clusters infrastructure/interconnection infrastructure/changes infrastructure infrastructure/vms infrastructure/networks infrastructure/security-groups infrastructure/templates infrastructure/storage'],
+    ['cluster', 'Cluster', 'cluster applications network cluster/scale storage images cis-cluster cluster/changes your-clusters'],
+    ['portal', 'Portal', 'costs prices business-map data-continuity continuity-navigator frameworks heatmap development/python-framework-app development/spring-framework-app new-framework changes monitoring resolution-groups manage access-administration access-requests control-evidence roles-permissions'],
+  ])('has every page of %s in the panel of services', async (id, name, paths) => {
+    await open(`/console/home/${id}`);
     fireEvent.click(await screen.findByRole('button', { name: 'Services' }));
-    const panel = within(screen.getByRole('dialog', { name: 'Services of Platform' }));
-    expect(panel.getByRole('link', { name: 'Security groups' })).toHaveAttribute('href', '/console/infrastructure/security-groups');
+    const panel = within(screen.getByRole('dialog', { name: `Services of ${name}` }));
+    const links = panel.getAllByRole('link').map(l => l.getAttribute('href'));
+    expect(paths.split(' ').filter(p => !links.includes(`/console/${p}`))).toEqual([]);
   });
 });

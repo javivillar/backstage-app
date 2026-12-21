@@ -82,7 +82,7 @@ export const ServicesPanel = ({ layer, services, recents, favourites, onStar, on
                 </Box>
                 {s.entries.length > 1 && (
                   <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, pl: '53px', pb: 1, display: 'flex', flexWrap: 'wrap', columnGap: 2 }}>
-                    {s.entries.filter(e => e.label !== s.label).map(e => (
+                    {s.entries.filter((e, i) => i > 0 || e.label !== s.label).map(e => (
                       <li key={e.to}>
                         <Box component={RouterLink} to={e.to} onClick={onClose} sx={{ display: 'block', py: 0.5, color: 'var(--rq-accent) !important', textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}>{e.label}</Box>
                       </li>

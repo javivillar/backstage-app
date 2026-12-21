@@ -24,8 +24,8 @@ consoles one is in**.
 
 1. Anyone can tell the console from any page, at a glance and without relying on colour alone.
 2. Any page, resource or common action is reachable from one search box, from any console.
-3. The side menu lists every page of the console, on every page of it, in the groups and the order people know (changed on
-   2026-12-21 after the first try: a menu with only the current service made people think that pages were gone).
+3. The Services panel links to every page of the console. There is no side menu (the user tried two on 2026-12-21, one with the
+   current service and one with every page, and prefers the page without any).
 
 ## Not goals
 
@@ -50,13 +50,13 @@ read a label to know where they are.
 ```
 bar      logo · [Platform][Cluster][Portal] · Services · search · help · language · day/night · scope · classic view
 strip    favourites of this console
-body     side menu of the console | page | help panel
+body     page | help panel
 ```
 
 ### What stays in view
 
 The document keeps scrolling as today, and the **bar stays fixed at the top** (56 px), so the console is always known. The
-strip of favourites scrolls away. The side menu and the help panel stay under the bar with a scroll of their own. The frame
+strip of favourites scrolls away. The help panel stays under the bar with a scroll of its own. The frame
 publishes `--rq-top` (height of the bar) and `--rq-frame` (bar and strip). The pages that measure the window or stick to its top read them:
 `ClusterFrame`, `AppFrame`, `EntityGrafana`, `MonitoringPage`, `MatrixPage`, `PortalIndexes`, `EntityDocs`,
 `NewAppWizard`, `BusinessMapPage`. One layout line in each, no content.
@@ -66,7 +66,7 @@ publishes `--rq-top` (height of the bar) and `--rq-frame` (bar and strip). The p
 Signals that do not depend on colour come with it, always together:
 
 - the bar in the console's colour, and the current tab as a raised light tab with icon, name and `aria-current`;
-- the accent of the side menu, the favourites and the service icons;
+- the accent of the favourites and the service icons;
 - the home page: a band in that colour with the name, what a change there affects, and the drawing of the three layers;
 - a short message (`role="status"`) when a link or a search result crosses to another console;
 - the favicon of the browser tab takes the colour; leaving the console restores it. The title of the tab is not touched:
@@ -143,9 +143,8 @@ Rules:
 - Labels reuse today's translation keys. The labels of the pages themselves do not change.
 
 The **Services** button opens a full-width panel: categories in columns, each service with icon, one line of what it is,
-a star, and links to its pages; on the left what one visited last. The **side menu** (`buildMenu`) lists every page of the
-console, also on its home page: Platform and Cluster always open, the nine groups of the Portal folding, and what the
-person opens or closes is remembered in the browser. A page no group names goes to the first group.
+a star, and links to its pages; on the left what one visited last. There is no
+side menu: the panel is the only list, so a test checks that every page of a console is in it.
 
 ## Home pages
 
@@ -207,7 +206,7 @@ shows its one-line description. "Ask an assistant" links to the assistants for w
 
 ## Narrow screens and accessibility
 
-- Under 900 px the tabs take a row of their own, the search another, and the side menu is behind a Menu button.
+- Under 900 px the tabs take a row of their own, the search another.
 - Text on the three bars has a contrast of at least 4.5:1; focus is visible on all of them.
 - Panels close with Escape and give the focus back; reduced motion is respected.
 
@@ -222,7 +221,7 @@ works with the defaults. If the permissions cannot be read nothing is hidden, as
   old menu is removed); longest match; permissions; pages nobody names; every text exists in both languages.
 - `layers.test.ts`: the home pages and `/console/clusters/<id>`.
 - Search: order, accents, both languages, permissions, a source that fails.
-- Router: tabs, colour attribute, side menu, embedded bar without Platform, favicon restored, `/` to the home of the Portal. Today's cases on "Switch console" and
+- Router: tabs, colour attribute, embedded bar without Platform, favicon restored, `/` to the home of the Portal. Today's cases on "Switch console" and
   the scope trail are rewritten to the tabs.
 - By eye, on the preview instance: the three homes and one page of each service, in both languages and themes, at 1440 and
   390 px, and another cluster framed. This needs a running cluster.

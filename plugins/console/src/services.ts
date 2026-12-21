@@ -6,7 +6,7 @@ import type { ConsoleClassicPage } from './pages';
 import type { PortalApp, PortalGroup, PortalLink } from './portalApps';
 
 /**
- * The services of the three consoles: the one list of what the menus show. The Services panel, the side menu, the
+ * The services of the three consoles: the one list of what the menus show. The Services panel, the
  * favourites and the search read it. A new page of the console is added here.
  */
 export type Entry = { to: string; label: string; hint?: string; icon?: string };
@@ -157,51 +157,6 @@ export function buildServices({ pages, apps, links, canOpen, t, has, embedded }:
     .sort((a, b) => LAYERS.indexOf(a.console) - LAYERS.indexOf(b.console));
 }
 
-/** The side menu of a console: every page of its services, in the groups and the order people know. */
-export type MenuGroup = { title: string; entries: Entry[] };
-type GroupDef = { title: string; paths?: string[]; services?: string[] };
-const GROUPS: Record<Layer, GroupDef[]> = {
-  infra: [
-    { title: 'nav.platform', paths: ['infrastructure/overview', 'infrastructure/marketplace', 'infrastructure/platform', 'infrastructure/servers', 'infrastructure/programmes', 'clusters', 'infrastructure/interconnection', 'infrastructure/changes'] },
-    { title: 'zone', paths: ['infrastructure', 'infrastructure/vms', 'infrastructure/networks', 'infrastructure/security-groups', 'infrastructure/templates', 'infrastructure/storage'] },
-  ],
-  cluster: [
-    { title: 'nav.cluster', paths: ['cluster', 'applications', 'network', 'cluster/scale', 'storage', 'cis-nodes', 'images', 'cis-cluster', 'cluster/changes'] },
-    { title: 'nav.yourClusters', paths: ['your-clusters'] },
-  ],
-  portal: [
-    { title: 'nav.portal', paths: ['', 'create'], services: ['catalogue'] },
-    { title: 'nav.businessManagement', services: ['business'] },
-    { title: 'nav.finops', services: ['finops'] },
-    { title: 'nav.development', services: ['development'] },
-    { title: 'nav.support', services: ['support'] },
-    { title: 'nav.compliance', services: ['compliance'] },
-    { title: 'nav.assistants', services: ['assistants'] },
-    { title: 'nav.manage', services: ['service-management'] },
-    { title: 'nav.administration', services: ['administration'] },
-  ],
-};
-
-export function buildMenu(layer: Layer, services: Service[], scope: { cluster: string; zone?: string }, t: (key: string, vars?: Record<string, string | number>) => string): MenuGroup[] {
-  const left = new Map(services.filter(s => s.console === layer).flatMap(s => s.entries.map(e => [e.to, { e, service: s.id }] as const)));
-  const take = (to: string): Entry[] => {
-    const found = left.get(to);
-    left.delete(to);
-    return found ? [found.e] : [];
-  };
-  const titleOf = (key: string) => {
-    if (key !== 'zone') return t(key, { cluster: scope.cluster });
-    return scope.zone ? `${t('shell.zone')} ${scope.zone}` : t('nav.infrastructure');
-  };
-  const groups = GROUPS[layer].map(g => ({
-    title: titleOf(g.title),
-    entries: [...(g.paths ?? []).flatMap(p => take(abs(p))), ...[...left].filter(([, x]) => g.services?.includes(x.service)).flatMap(([to]) => take(to))],
-  }));
-  // a page no group names is never lost: it goes to the first one
-  groups[0].entries.push(...[...left.keys()].flatMap(take));
-  return groups.filter(g => g.entries.length > 0);
-}
-
 const clean = (path: string) => path.replace(/[?#].*$/, '').replace(/\/+$/, '') || '/console';
 /** Whether a path is under a base. /console only holds itself: everything else is under it. A base that ends in / holds what is under it, not itself. */
 function holds(base: string, path: string): boolean {
@@ -220,10 +175,4 @@ export function serviceOf(path: string, services: Service[]): Service | undefine
     }
   }
   return best?.s;
-}
-
-/** The entry of the side menu a path is under. */
-export function entryOf(path: string, service: Service): Entry | undefined {
-  const p = clean(path);
-  return service.entries.filter(e => holds(e.to, p) && (e.to !== '/console/infrastructure' || p === e.to)).sort((a, b) => b.to.length - a.to.length)[0];
 }
