@@ -10,7 +10,7 @@ const open = (refs: string[]) =>
     <TestApiProvider
       apis={[
         [configApiRef, new MockConfigApi({ console: { enabled: true, allowedGroups: ['console-beta'] } })],
-        [identityApiRef, { getBackstageIdentity: async () => ({ type: 'user', userEntityRef: 'user:default/ana', ownershipEntityRefs: refs }) }],
+        [identityApiRef, { getBackstageIdentity: async () => ({ type: 'user' as const, userEntityRef: 'user:default/ana', ownershipEntityRefs: refs }) }],
       ]}
     >
       <Routes>

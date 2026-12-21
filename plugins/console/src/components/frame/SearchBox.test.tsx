@@ -9,7 +9,7 @@ import { SearchBox } from './SearchBox';
 
 const services = buildServices({ pages: [], apps: [], links: [], canOpen: () => true, t: k => translate('en', k), has: k => k in MESSAGES });
 const Where = () => <output>{useLocation().pathname}</output>;
-const show = (getEntities: () => Promise<unknown>, vms: () => Response = () => new Response('{}', { status: 503 })) =>
+const show = (getEntities: () => Promise<{ items: any[] }>, vms: () => Response = () => new Response('{}', { status: 503 })) =>
   renderInTestApp(
     <TestApiProvider apis={[[catalogApiRef, { getEntities }], [discoveryApiRef, { getBaseUrl: async (id: string) => `http://b/${id}` }], [fetchApiRef, { fetch: async () => vms() }]]}>
       <I18nProvider forced="en">
