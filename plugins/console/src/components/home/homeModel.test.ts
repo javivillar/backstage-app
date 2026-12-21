@@ -13,6 +13,15 @@ describe('the figures of the home pages', () => {
     expect(values(portalFigures({ costs: {}, money }))).toEqual(['—', '—', '—', '—']);
   });
 
+  it('tell a figure that is being read from one that did not answer', () => {
+    const reading = (f: Array<{ reading?: boolean }>) => f.map(x => !!x.reading);
+    expect(reading(portalFigures({ costs: { reading: true }, reading: { components: true, overview: false }, money }))).toEqual([true, true, false, true]);
+    expect(reading(portalFigures({ costs: { items: [], reading: true }, money }))).toEqual([false, false, false, false]);
+    expect(reading(platformFigures(undefined, true))).toEqual([true, true, true, true]);
+    expect(reading(clusterFigures(undefined, true))).toEqual([true, true, true, true]);
+    expect(reading(clusterFigures({ generatedAt: '', nodes: [], apps: [], storage: [] }, true))).toEqual([false, false, false, false]);
+  });
+
   it('count the platform', () => {
     const vm = (state: string) => ({ id: state, name: state, state });
     const view = {

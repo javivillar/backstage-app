@@ -1,4 +1,4 @@
-import { ALIASES, buildServices, DEFAULT_FAVOURITES, entryOf, serviceOf, type ServiceInput } from './services';
+import { ALIASES, buildMenu, buildServices, DEFAULT_FAVOURITES, entryOf, serviceOf, type ServiceInput } from './services';
 import { MESSAGES, translate } from './i18n';
 import type { ConsoleClassicPage } from './pages';
 import { DEFAULT_PORTAL_APPS } from './portalApps';
@@ -38,6 +38,42 @@ access-administration access-requests control-evidence roles-permissions`
   .split(/\s+/)
   .map(p => `/console/${p}`)
   .concat('/console');
+
+const ORDER = {
+  infra: [
+    ['Platform', 'infrastructure/overview infrastructure/marketplace infrastructure/platform infrastructure/servers infrastructure/programmes clusters infrastructure/interconnection infrastructure/changes'],
+    ['Zone nato', 'infrastructure infrastructure/vms infrastructure/networks infrastructure/security-groups infrastructure/templates infrastructure/storage'],
+  ],
+  cluster: [
+    ['Cluster nato-sirtap', 'cluster applications network cluster/scale storage cis-nodes images cis-cluster cluster/changes'],
+    ['Your clusters', 'your-clusters'],
+  ],
+};
+const scope = { cluster: 'nato-sirtap', zone: 'nato' };
+const t = (k: string, v?: Record<string, string | number>) => translate('en', k, v);
+
+describe('the menu of a console', () => {
+  it.each(['infra', 'cluster'] as const)('has the groups and the order people know: %s', layer => {
+    expect(buildMenu(layer, all, scope, t).map(g => [g.title, g.entries.map(e => e.to.replace('/console/', '')).join(' ')])).toEqual(ORDER[layer]);
+  });
+
+  it('has the nine groups of the portal', () => {
+    expect(buildMenu('portal', all, scope, t).map(g => g.title)).toEqual(['Portal', 'Business management', 'FinOps', 'Development', 'Support', 'Compliance', 'Assistants', 'Manage', 'Administration']);
+  });
+
+  it('lists every page of its console once, also one that nobody names', () => {
+    const more = buildServices(input({ pages: [...PAGES, page('new-a', 'portal'), page('new-b', 'cluster')] }));
+    for (const layer of ['infra', 'cluster', 'portal'] as const) {
+      const shown = buildMenu(layer, more, scope, t).flatMap(g => g.entries.map(e => e.to));
+      expect([...shown].sort()).toEqual(more.filter(s => s.console === layer).flatMap(s => s.entries.map(e => e.to)).sort());
+    }
+  });
+
+  it('has no empty group', () => {
+    const some = buildServices(input({ canOpen: p => p === '/console' }));
+    expect(buildMenu('portal', some, scope, t).map(g => g.title)).toEqual(['Portal']);
+  });
+});
 
 describe('the services of the console', () => {
   it.each(OLD_MENU)('keeps %s, once', path => {

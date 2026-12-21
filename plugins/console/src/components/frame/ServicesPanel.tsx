@@ -65,7 +65,8 @@ export const ServicesPanel = ({ layer, services, recents, favourites, onStar, on
             {own.filter(s => s.category === c).map(s => {
               const on = favourites.includes(s.id);
               return (
-                <Box key={s.id} sx={{ display: 'flex', alignItems: 'flex-start' }}>
+                <Box key={s.id}>
+                <Box sx={{ display: 'flex', alignItems: 'flex-start' }}>
                   <Box component={RouterLink} to={s.entries[0].to} onClick={onClose} sx={{ flex: 1, minWidth: 0, display: 'flex', gap: 1.25, p: 1.125, borderRadius: '8px', textDecoration: 'none', color: `${rq.ink} !important`, '&:hover': { bgcolor: rq.raised } }}>
                     <Box component="span" aria-hidden sx={{ width: 34, height: 34, flex: 'none', borderRadius: '7px', display: 'grid', placeItems: 'center', bgcolor: 'var(--rq-soft)', color: 'var(--rq-accent)' }}>
                       <s.icon sx={{ fontSize: 20 }} />
@@ -78,6 +79,16 @@ export const ServicesPanel = ({ layer, services, recents, favourites, onStar, on
                   <IconButton size="small" onClick={() => onStar(s.id)} aria-pressed={on} aria-label={t('frame.star', { service: s.label })} sx={{ mt: 1, color: on ? 'var(--rq-accent)' : rq.control }}>
                     {on ? <StarIcon fontSize="small" /> : <StarBorderIcon fontSize="small" />}
                   </IconButton>
+                </Box>
+                {s.entries.length > 1 && (
+                  <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, pl: '53px', pb: 1, display: 'flex', flexWrap: 'wrap', columnGap: 2 }}>
+                    {s.entries.filter(e => e.label !== s.label).map(e => (
+                      <li key={e.to}>
+                        <Box component={RouterLink} to={e.to} onClick={onClose} sx={{ display: 'block', py: 0.5, color: 'var(--rq-accent) !important', textDecoration: 'none', '&:hover': { textDecoration: 'underline' } }}>{e.label}</Box>
+                      </li>
+                    ))}
+                  </Box>
+                )}
                 </Box>
               );
             })}

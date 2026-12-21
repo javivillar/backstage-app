@@ -35,6 +35,7 @@ export const FRAME: Messages = {
   'home.fig.services': { en: 'Refresquito services', es: 'servicios de Refresquito' },
   'home.fig.unhealthy': { en: 'applications not healthy', es: 'aplicaciones con problemas' },
   'home.fig.cost': { en: 'cost of the last 7 days', es: 'coste de los últimos 7 días' },
+  'home.create': { en: 'Create', es: 'Crear' },
   'home.noRecent': { en: 'Open a service and you will find it here next time.', es: 'Abre un servicio y la próxima vez lo tendrás aquí.' },
   'home.changes': { en: 'Changes in progress', es: 'Cambios en curso' },
   'home.seeAll': { en: 'See all', es: 'Ver todos' },
@@ -80,6 +81,8 @@ export const FRAME: Messages = {
   'search.noCatalogue': { en: 'The catalogue does not answer: its applications are missing here.', es: 'El catálogo no responde: faltan aquí sus aplicaciones.' },
   'search.noVms': { en: 'The list of virtual machines does not answer.', es: 'La lista de máquinas virtuales no responde.' },
   // actions of the search
+  'act.segregation': { en: 'Create a segregation for a programme', es: 'Crear la segregación de un programa' },
+  'act.server': { en: 'Order a server for a cluster', es: 'Pedir un servidor para un clúster' },
   'act.cluster': { en: 'Order a Kubernetes cluster', es: 'Pedir un clúster de Kubernetes' },
   'act.component': { en: 'Order an interconnection component', es: 'Pedir un componente de interconexión' },
   'act.scale': { en: 'Scale the cluster', es: 'Escalar el clúster' },

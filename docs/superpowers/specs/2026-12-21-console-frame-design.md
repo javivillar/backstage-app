@@ -24,7 +24,8 @@ consoles one is in**.
 
 1. Anyone can tell the console from any page, at a glance and without relying on colour alone.
 2. Any page, resource or common action is reachable from one search box, from any console.
-3. The menu shows the service one is in, not the nine groups of the Portal.
+3. The side menu lists every page of the console, on every page of it, in the groups and the order people know (changed on
+   2026-12-21 after the first try: a menu with only the current service made people think that pages were gone).
 
 ## Not goals
 
@@ -49,7 +50,7 @@ read a label to know where they are.
 ```
 bar      logo · [Platform][Cluster][Portal] · Services · search · help · language · day/night · scope · classic view
 strip    favourites of this console
-body     side menu of the service | page | help panel
+body     side menu of the console | page | help panel
 ```
 
 ### What stays in view
@@ -141,9 +142,10 @@ Rules:
   cluster: Cluster status, assistants: Assistants, managers: Service management), so a new page is never lost.
 - Labels reuse today's translation keys. The labels of the pages themselves do not change.
 
-The **Services** button opens a full-width panel: categories in columns, each service with icon, one line of what it is
-and a star; on the left what one visited last. The **side menu** lists the entries of the current service, and is not
-drawn on a home page or when the service has a single entry.
+The **Services** button opens a full-width panel: categories in columns, each service with icon, one line of what it is,
+a star, and links to its pages; on the left what one visited last. The **side menu** (`buildMenu`) lists every page of the
+console, also on its home page: Platform and Cluster always open, the nine groups of the Portal folding, and what the
+person opens or closes is remembered in the browser. A page no group names goes to the first group.
 
 ## Home pages
 
@@ -205,7 +207,7 @@ shows its one-line description. "Ask an assistant" links to the assistants for w
 
 ## Narrow screens and accessibility
 
-- Under 900 px the tabs take a row of their own, the search another, and the side menu becomes a scrolling row.
+- Under 900 px the tabs take a row of their own, the search another, and the side menu is behind a Menu button.
 - Text on the three bars has a contrast of at least 4.5:1; focus is visible on all of them.
 - Panels close with Escape and give the focus back; reduced motion is respected.
 

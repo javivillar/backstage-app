@@ -18,7 +18,7 @@ export const PlatformHome = () => {
   return (
     <HomeFrame
       layer="infra"
-      figures={platformFigures(view)}
+      figures={platformFigures(view, zone.loading)}
       attention={view && platformAttention({ view, segs, rows, inter: attention }, t)}
       failed={zone.error}
       changes={{ scope: 'platform', to: '/console/infrastructure/changes' }}
@@ -50,20 +50,20 @@ function useClusterAttention() {
 /** /console/home/cluster */
 export const ClusterHome = () => {
   const { overview, items, failed } = useClusterAttention();
-  return <HomeFrame layer="cluster" figures={clusterFigures(overview.data)} attention={items} failed={failed} changes={{ scope: 'cluster', to: '/console/cluster/changes' }} />;
+  return <HomeFrame layer="cluster" figures={clusterFigures(overview.data, overview.loading)} attention={items} failed={failed} changes={{ scope: 'cluster', to: '/console/cluster/changes' }} />;
 };
 
 /** /console/home/portal; the Catalogue is /console, as always. OpenCost is only asked for who may see the costs. */
 export const PortalFront = () => {
   const { loading: asking, canOpen } = usePortalPermissions();
   const mayCosts = !asking && canOpen('/console/costs');
-  const { costs, money } = useNamespaceCosts('7d', mayCosts);
+  const { costs, money, loading: pricing } = useNamespaceCosts('7d', mayCosts);
   const { overview, items, failed } = useClusterAttention();
   const { loading, items: components, error } = useComponents();
   return (
     <HomeFrame
       layer="portal"
-      figures={portalFigures({ components: loading || error ? undefined : components, overview: overview.data, costs: mayCosts ? { items: costs } : undefined, money })}
+      figures={portalFigures({ components: loading || error ? undefined : components, overview: overview.data, costs: mayCosts ? { items: costs, reading: pricing } : undefined, money, reading: { components: loading, overview: overview.loading } })}
       // the nodes, the certificate and the network are of the Cluster console
       attention={items?.filter(i => i.about)}
       failed={failed}

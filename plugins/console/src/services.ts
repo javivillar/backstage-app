@@ -109,13 +109,15 @@ export const ALIASES: Record<string, string[]> = {
   administration: ['permission', 'permiso', 'user', 'usuario', 'group', 'grupo'],
 };
 
-/** What people do often, as links to forms that exist. */
-export const ACTIONS: Array<{ key: string; to: string }> = [
-  { key: 'act.cluster', to: '/console/infrastructure/marketplace?tab=clusters' },
-  { key: 'act.component', to: '/console/infrastructure/marketplace?tab=components' },
-  { key: 'act.scale', to: '/console/cluster/scale' },
-  { key: 'act.python', to: '/console/development/python-framework-app' },
-  { key: 'act.spring', to: '/console/development/spring-framework-app' },
+/** What people do often, as links to forms that exist. home: the console whose home page offers it. */
+export const ACTIONS: Array<{ key: string; to: string; home?: Layer }> = [
+  { key: 'act.segregation', to: '/console/infrastructure/marketplace?tab=segregations', home: 'infra' },
+  { key: 'act.server', to: '/console/infrastructure/marketplace?tab=servers', home: 'infra' },
+  { key: 'act.cluster', to: '/console/infrastructure/marketplace?tab=clusters', home: 'infra' },
+  { key: 'act.component', to: '/console/infrastructure/marketplace?tab=components', home: 'infra' },
+  { key: 'act.scale', to: '/console/cluster/scale', home: 'cluster' },
+  { key: 'act.python', to: '/console/development/python-framework-app', home: 'portal' },
+  { key: 'act.spring', to: '/console/development/spring-framework-app', home: 'portal' },
   { key: 'act.incident', to: '/console/app/support' },
   { key: 'act.access', to: '/console/access-requests' },
 ];
@@ -153,6 +155,51 @@ export function buildServices({ pages, apps, links, canOpen, t, has, embedded }:
     })
     .filter(s => s.entries.length > 0)
     .sort((a, b) => LAYERS.indexOf(a.console) - LAYERS.indexOf(b.console));
+}
+
+/** The side menu of a console: every page of its services, in the groups and the order people know. */
+export type MenuGroup = { title: string; entries: Entry[] };
+type GroupDef = { title: string; paths?: string[]; services?: string[] };
+const GROUPS: Record<Layer, GroupDef[]> = {
+  infra: [
+    { title: 'nav.platform', paths: ['infrastructure/overview', 'infrastructure/marketplace', 'infrastructure/platform', 'infrastructure/servers', 'infrastructure/programmes', 'clusters', 'infrastructure/interconnection', 'infrastructure/changes'] },
+    { title: 'zone', paths: ['infrastructure', 'infrastructure/vms', 'infrastructure/networks', 'infrastructure/security-groups', 'infrastructure/templates', 'infrastructure/storage'] },
+  ],
+  cluster: [
+    { title: 'nav.cluster', paths: ['cluster', 'applications', 'network', 'cluster/scale', 'storage', 'cis-nodes', 'images', 'cis-cluster', 'cluster/changes'] },
+    { title: 'nav.yourClusters', paths: ['your-clusters'] },
+  ],
+  portal: [
+    { title: 'nav.portal', paths: ['', 'create'], services: ['catalogue'] },
+    { title: 'nav.businessManagement', services: ['business'] },
+    { title: 'nav.finops', services: ['finops'] },
+    { title: 'nav.development', services: ['development'] },
+    { title: 'nav.support', services: ['support'] },
+    { title: 'nav.compliance', services: ['compliance'] },
+    { title: 'nav.assistants', services: ['assistants'] },
+    { title: 'nav.manage', services: ['service-management'] },
+    { title: 'nav.administration', services: ['administration'] },
+  ],
+};
+
+export function buildMenu(layer: Layer, services: Service[], scope: { cluster: string; zone?: string }, t: (key: string, vars?: Record<string, string | number>) => string): MenuGroup[] {
+  const left = new Map(services.filter(s => s.console === layer).flatMap(s => s.entries.map(e => [e.to, { e, service: s.id }] as const)));
+  const take = (to: string): Entry[] => {
+    const found = left.get(to);
+    left.delete(to);
+    return found ? [found.e] : [];
+  };
+  const titleOf = (key: string) => {
+    if (key !== 'zone') return t(key, { cluster: scope.cluster });
+    return scope.zone ? `${t('shell.zone')} ${scope.zone}` : t('nav.infrastructure');
+  };
+  const groups = GROUPS[layer].map(g => ({
+    title: titleOf(g.title),
+    entries: [...(g.paths ?? []).flatMap(p => take(abs(p))), ...[...left].filter(([, x]) => g.services?.includes(x.service)).flatMap(([to]) => take(to))],
+  }));
+  // a page no group names is never lost: it goes to the first one
+  groups[0].entries.push(...[...left.keys()].flatMap(take));
+  return groups.filter(g => g.entries.length > 0);
 }
 
 const clean = (path: string) => path.replace(/[?#].*$/, '').replace(/\/+$/, '') || '/console';

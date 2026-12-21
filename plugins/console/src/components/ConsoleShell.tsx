@@ -2,13 +2,14 @@ import Box from '@mui/material/Box';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { type PropsWithChildren, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import { useConsoleConfig } from '../config';
 import { useFrameState } from '../frameState';
 import { useI18n } from '../i18n';
 import { layerOf } from '../layers';
 import { type ConsoleClassicPage, classicPathForConsole, useConsolePages } from '../pages';
 import { usePortalApps, usePortalLinks } from '../portalApps';
 import { usePortalPermissions } from '../portalPermissions';
-import { buildServices, type Service, serviceOf } from '../services';
+import { buildMenu, buildServices, type Service, serviceOf } from '../services';
 import { useConsoleColours, useRq } from '../theme/consoleTheme';
 import { ConsoleBar } from './frame/ConsoleBar';
 import { ConsoleTag } from './frame/consoles';
@@ -33,7 +34,7 @@ const CROSSING_MS = 4000;
 
 /**
  * The frame of the console: the bar in the colour of the current console, with its three tabs; the favourite services;
- * the menu of the service one is in; the page; and the help. What the menus list is in services.ts.
+ * the whole menu of the console; the page; and the help. What the menus list is in services.ts.
  */
 export const ConsoleShell = ({ embedded, children }: PropsWithChildren<{ embedded: boolean }>) => {
   const rq = useRq();
@@ -114,7 +115,9 @@ export const ConsoleShell = ({ embedded, children }: PropsWithChildren<{ embedde
     openHelp(false);
     helpButton.current?.focus();
   };
-  const showMenu = !!service && service.entries.length > 1;
+  const { id: cluster, zone } = useConsoleConfig().cluster;
+  const menu = useMemo(() => buildMenu(layer, services, { cluster, zone }, t), [layer, services, cluster, zone, t]);
+  const showMenu = menu.length > 0;
   const columns = [showMenu && '232px', 'minmax(0, 1fr)'].filter(Boolean).join(' ');
   const wide = embedded ? { bar: 44, frame: 44 } : { bar: 56, frame: 97 };
   return (
@@ -148,7 +151,7 @@ export const ConsoleShell = ({ embedded, children }: PropsWithChildren<{ embedde
       </Box>
       {!embedded && <FavouritesStrip services={those(favourites).filter(s => s.console === layer)} />}
       <Box sx={{ display: 'grid', bgcolor: rq.sheet, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: columns, lg: showHelp ? `${columns} 310px` : columns } }}>
-        {showMenu && <SideMenu service={service} path={path} />}
+        {showMenu && <SideMenu key={layer} groups={menu} service={service} path={path} />}
         <Box component="main" sx={{ minWidth: 0, minHeight: 'calc(100vh - var(--rq-frame))', boxSizing: 'border-box', borderLeft: { md: showMenu ? `1px solid ${rq.border}` : 0 }, borderRight: { lg: showHelp ? `1px solid ${rq.border}` : 0 }, px: { xs: 2, md: 3.5 }, py: { xs: 2, md: 3 } }}>
           <FrameContext.Provider value={{ services, recents: last }}>{children}</FrameContext.Provider>
         </Box>
