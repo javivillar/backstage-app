@@ -1,6 +1,6 @@
 # Console frame in the style of a cloud provider console (delivery 1)
 
-Status: draft, waiting for the user's approval.
+Status: approved by the user (2026-12-21).
 Mock-up: private artifact "Refresquito consola estilo AWS" (source outside the repository, `~/claude/console-mockup-aws`).
 Scope: `plugins/console`, plus the sidebar link of the classic portal. No backend and no chart change.
 
@@ -231,7 +231,7 @@ One pull request in backstage-app (with the README of the plugin), tried on the 
 previous image. A second one in refresquito-services updates the user guide (`CONSOLE.md` of cnoe-oneke), merged after it. Any session that adds a menu entry
 meanwhile will conflict in `ConsoleShell.tsx`: from then on it goes in `services.ts`.
 
-## Calls made while writing, for the user to check
+## Calls made while writing, approved with the design
 
 1. The start page becomes the home of the Portal instead of the Catalogue.
 2. Platform shows "All zones", not a zone selector.
