@@ -8,7 +8,12 @@ const pages: ConsoleClassicPage[] = [
 
 it('tells the layer of a console path', () => {
   expect(layerOf('/console/infrastructure/vms')).toBe('infra');
-  expect(layerOf('/console/clusters/nato')).toBe('infra');
+  expect(layerOf('/console/clusters')).toBe('infra');
+  // the console of another cluster is a cluster, not the platform
+  expect(layerOf('/console/clusters/nato')).toBe('cluster');
+  expect(layerOf('/console/home/platform')).toBe('infra');
+  expect(layerOf('/console/home/cluster')).toBe('cluster');
+  expect(layerOf('/console/home/portal')).toBe('portal');
   expect(layerOf('/console/cluster')).toBe('cluster');
   expect(layerOf('/console/namespaces/x')).toBe('cluster');
   expect(layerOf('/console/topology', pages)).toBe('cluster');

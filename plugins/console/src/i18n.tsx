@@ -158,8 +158,9 @@ type I18n = { lang: Lang; setLang: (l: Lang) => void; t: (key: string, vars?: Re
 
 const Ctx = createContext<I18n>({ lang: 'en', setLang: () => {}, t: (k, v) => translate('en', k, v), has: k => k in MESSAGES });
 
-export const I18nProvider = ({ children }: PropsWithChildren) => {
-  const [lang, set] = useState<Lang>(firstLang);
+/** forced: the language of the console that frames this one; it is not saved. */
+export const I18nProvider = ({ children, forced }: PropsWithChildren<{ forced?: Lang }>) => {
+  const [lang, set] = useState<Lang>(() => forced ?? firstLang());
   const setLang = useCallback((l: Lang) => {
     set(l);
     try {
