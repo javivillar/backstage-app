@@ -316,7 +316,7 @@ export const BusinessMapPage = () => {
               ))}
               {!blocks.length && <EmptyState title={gapsOnly ? t('bm.noGaps') : t('bm.noProcessesYet')} />}
             </Box>
-            <Box component="aside" aria-label={t('bm.selected')} sx={{ position: { lg: 'sticky' }, top: { lg: 16 }, border: `1px solid ${rq.border}`, borderRadius: '8px', p: 2, bgcolor: rq.sheet }}>
+            <Box component="aside" aria-label={t('bm.selected')} sx={{ position: { lg: 'sticky' }, top: { lg: 'calc(var(--rq-top, 0px) + 16px)' }, border: `1px solid ${rq.border}`, borderRadius: '8px', p: 2, bgcolor: rq.sheet }}>
               <ProcessPanel p={selected} />
             </Box>
           </Box>

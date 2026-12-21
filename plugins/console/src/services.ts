@@ -78,7 +78,11 @@ const DEFS: Def[] = [
 
 /** Where a page of the app goes when no service names it, so a new one is never lost. */
 const DEFAULT_OF: Record<ConsoleClassicPage['layer'], string> = { portal: 'catalogue', cluster: 'cluster-status', assistants: 'assistants', managers: 'service-management' };
-const NAMED = new Set(DEFS.flatMap(d => d.items.flatMap(i => (Array.isArray(i) ? [i[0]] : 'page' in i ? [i.page] : []))));
+const nameOf = (i: Item): string[] => {
+  if (Array.isArray(i)) return [i[0]];
+  return 'page' in i ? [i.page] : [];
+};
+const NAMED = new Set(DEFS.flatMap(d => d.items.flatMap(nameOf)));
 
 /** What the favourites hold until the person changes a star. */
 export const DEFAULT_FAVOURITES = ['vms', 'clusters', 'zones', 'cluster-status', 'applications', 'volumes', 'catalogue', 'finops', 'support'];

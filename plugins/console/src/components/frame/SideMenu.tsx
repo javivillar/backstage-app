@@ -21,7 +21,7 @@ export const SideMenu = ({ service, path }: { service: Service; path: string }) 
       component="aside"
       sx={{
         display: { xs: 'flex', md: 'block' }, overflow: 'auto', px: 1.25, py: { xs: 0.75, md: 2 }, bgcolor: rq.sheet,
-        borderRight: { md: `1px solid ${rq.border}` }, borderBottom: { xs: `1px solid ${rq.border}`, md: 0 },
+        borderBottom: { xs: `1px solid ${rq.border}`, md: 0 },
         position: { md: 'sticky' }, top: { md: 'var(--rq-top)' }, alignSelf: 'start', maxHeight: { md: 'calc(100vh - var(--rq-top))' }, minHeight: { md: 'calc(100vh - var(--rq-frame))' },
       }}
     >

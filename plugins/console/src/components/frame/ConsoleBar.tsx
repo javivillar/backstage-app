@@ -43,9 +43,9 @@ export const ConsoleBar = ({ layer, path, embedded, services, recents, canOpen, 
       sx={{
         display: 'flex', alignItems: 'center', flexWrap: { xs: 'wrap', md: 'nowrap' }, columnGap: { xs: 0.5, lg: 1 }, minHeight: { md: embedded ? 44 : 56 }, boxSizing: 'border-box', px: { xs: 1, lg: 1.5 },
         bgcolor: 'var(--rq-bar)', color: '#fff',
-        // the buttons of the bar are white on its colour, in both modes; the theme colours links that look like buttons with !important
-        '&&& .MuiButton-root, &&& .MuiIconButton-root': { color: '#fff !important', flex: 'none', '&:hover': { bgcolor: 'rgba(255,255,255,.14)' } },
-        '&& .MuiButton-startIcon': { mr: 0.5 },
+        // white on the colour of the bar, in both modes, over the !important of the theme (Backstage prefixes the classes of MUI)
+        '&&& [class*="MuiButton-root"], &&& [class*="MuiIconButton-root"]': { color: '#fff !important', flex: 'none', '&:hover': { bgcolor: 'rgba(255,255,255,.14)' } },
+        '&& [class*="MuiButton-startIcon"]': { mr: 0.5 },
         '& a:focus-visible:not([aria-current]), & button:focus-visible': { outline: '2px solid #fff !important' },
       }}
     >
@@ -56,7 +56,7 @@ export const ConsoleBar = ({ layer, path, embedded, services, recents, canOpen, 
         </Box>
       )}
       <ConsoleTabs layer={layer} embedded={embedded} />
-      <Button ref={servicesButton} onClick={onPanel} aria-expanded={panelOpen} aria-controls="rq-services" startIcon={<AppsIcon />} size="small" sx={{ height: { xs: 48, md: 36 }, bgcolor: panelOpen ? 'rgba(255,255,255,.14)' : 'transparent' }}>
+      <Button ref={servicesButton} onClick={onPanel} aria-expanded={panelOpen} aria-controls="rq-services" startIcon={<AppsIcon />} size="small" sx={{ fontSize: 14, height: { xs: 48, md: 36 }, bgcolor: panelOpen ? 'rgba(255,255,255,.14)' : 'transparent' }}>
         {t('frame.services')}
       </Button>
       <SearchBox services={services} recents={recents} canOpen={canOpen} embedded={embedded} />

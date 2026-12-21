@@ -40,7 +40,8 @@ describe('what the frame remembers of a person', () => {
 
   it('keeps the last 12 services, the newest first, each once', async () => {
     show(MockStorageApi.create());
-    for (let i = 0; i < 14; i++) await act(async () => state.visit(`s${i}`));
+    const visit = (id: string) => act(async () => state.visit(id));
+    for (let i = 0; i < 14; i++) await visit(`s${i}`);
     await act(async () => state.visit('s5'));
     expect(state.recents).toHaveLength(12);
     expect(state.recents.slice(0, 3)).toEqual(['s5', 's13', 's12']);

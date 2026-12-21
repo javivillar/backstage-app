@@ -17,6 +17,27 @@ Tech Insights, OpenCost…); the console stores nothing of its own.
 Switching to another cluster opens **that cluster's console** in a frame (`/console/clusters/<id>`): there is no
 regional console of its own. The frame needs the other cluster to allow this one in `backend.csp.frame-ancestors`.
 
+## The frame
+
+One console at a time, each with its colour: graphite for Platform, blue for Cluster, orange for Portal
+(`consoleColours` in `theme/consoleTheme.tsx`, the same bar by day and by night). The colour never comes alone: the tabs
+of the bar carry an icon, a name and `aria-current`.
+
+- **`services.ts`** is the one list of what the menus show. The Services panel, the side menu, the favourites and the
+  search read it. **A new page of the console is added there** (`DEFS`), its texts in `messages/frame.ts` and its help in
+  `messages/help.ts`; `services.test.ts` holds the list of paths. A classic page the app passes that no service names
+  lands in a default one, so it is never lost.
+- **Home pages**: `/console/home/{platform,cluster,portal}` (`components/home`). `/console` is still the Catalogue.
+- **Search** (`search.ts`, `components/frame/SearchBox.tsx`): pages and actions in both languages, catalogue entities and
+  VMs. Opens with `Alt+S` or `/`. Actions are links to forms, never operations.
+- **Favourites, last services, help open or not**: per person, in Backstage's storage (`frameState.ts`, bucket `console-frame`).
+- **Framed** (`?embed=1`, `embed.ts`): a thin bar without Platform; `rq-lang` and `rq-theme` give it the language and the
+  mode of the outer console, for that frame only.
+- The page scrolls under a fixed bar. A page that measures the window uses `--rq-frame` (bar and favourites), one with
+  something sticky uses `--rq-top` (the bar).
+
+Design: `docs/superpowers/specs/2026-12-21-console-frame-design.md`.
+
 ## Entity pages
 
 `/console/entity/<namespace>/<kind>/<name>` shows the **same tabs and cards** as the classic entity page under the
@@ -141,7 +162,7 @@ catalog, the profiles and the free memory in `topology.json` (`summariseZone`: `
 review → merged, waiting for the host → applied/done or failed). The programme and the cluster of this console
 (`console.cluster.zone/program`) are never removed or deleted from the console.
 
-**Menus**: one icon per entry in `navIcons.ts` (by path); the managers have functional names (IAM, API management…) and
+**Menus**: the services in `services.ts`, one icon per entry in `navIcons.ts` (by path); the managers have functional names (IAM, API management…) and
 show the product on hover (`product` of each page in `App.tsx`); Portal › Home is called **Catalogue**.
 
 ## 1.4: application page, VM page, operations, Manage

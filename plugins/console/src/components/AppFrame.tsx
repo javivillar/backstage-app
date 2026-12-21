@@ -48,7 +48,7 @@ export const AppFrame = () => {
   if (!links.length) return <Progress />;
   if (!app) return <WarningPanel title={t('app.unknown', { app: application ?? '' })} message={t('app.unknownWhy')} />;
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, height: 'calc(100vh - 120px)', minHeight: 480 }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, height: 'calc(100vh - 68px - var(--rq-frame, 52px))', minHeight: 480 }}>
       <TitleRow
         crumbs={[[t('nav.portal'), '/console'], [group], [app.label]]}
         title={app.label}

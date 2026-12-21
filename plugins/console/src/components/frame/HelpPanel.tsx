@@ -30,9 +30,9 @@ export const HelpPanel = ({ layer, service, assistants, onClose }: { layer: Laye
       id="rq-help"
       aria-label={t('help.title')}
       sx={{
-        bgcolor: rq.sheet, color: rq.ink, borderLeft: `1px solid ${rq.border}`, p: 2, overflow: 'auto', boxSizing: 'border-box',
+        bgcolor: rq.sheet, color: rq.ink, borderLeft: { xs: `1px solid ${rq.border}`, lg: 0 }, p: 2, overflow: 'auto', boxSizing: 'border-box',
         position: { xs: 'fixed', lg: 'sticky' }, top: { xs: 0, lg: 'var(--rq-top)' }, right: 0, bottom: { xs: 0, lg: 'auto' }, zIndex: { xs: 1250, lg: 'auto' }, width: { xs: 'min(340px, 92vw)', lg: 310 },
-        alignSelf: 'start', maxHeight: { lg: 'calc(100vh - var(--rq-top))' }, minHeight: { lg: 'calc(100vh - var(--rq-frame))' }, boxShadow: { xs: rq.shadow, lg: 'none' },
+        alignSelf: { xs: 'stretch', lg: 'start' }, maxHeight: { lg: 'calc(100vh - var(--rq-top))' }, minHeight: { lg: 'calc(100vh - var(--rq-frame))' }, boxShadow: { xs: rq.shadow, lg: 'none' },
       }}
     >
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1 }}>

@@ -641,7 +641,7 @@ export const NewAppWizard = () => {
           </Box>
         </Box>
 
-        <Box component="aside" aria-label="What you will get" sx={{ display: 'grid', gap: 1.5, position: { lg: 'sticky' }, top: 12 }}>
+        <Box component="aside" aria-label="What you will get" sx={{ display: 'grid', gap: 1.5, position: { lg: 'sticky' }, top: 'calc(var(--rq-top, 0px) + 12px)' }}>
           <Box sx={card}>
             {overline('What you will get')}
             <Box sx={{ display: 'grid', gap: 0.75 }}>

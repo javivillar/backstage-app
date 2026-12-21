@@ -61,7 +61,8 @@ describe('needsAttention', () => {
     for (const i of items) {
       expect(translate('en', i.key, i.vars)).toBe(i.title);
       expect(MESSAGES[i.key].es).toEqual(expect.any(String));
-      if (MESSAGES[`${i.key}.detail`]) expect(translate('en', `${i.key}.detail`)).toBe(i.detail);
+      // a detail with a key reads the same too; one without is data (a namespace, a name)
+      expect(MESSAGES[`${i.key}.detail`]?.en ?? i.detail).toBe(i.detail);
     }
   });
 

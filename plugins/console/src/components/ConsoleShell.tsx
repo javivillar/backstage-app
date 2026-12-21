@@ -116,10 +116,10 @@ export const ConsoleShell = ({ embedded, children }: PropsWithChildren<{ embedde
         minHeight: '100vh', bgcolor: rq.frame,
         '--rq-bar': colours.bar, '--rq-deep': colours.deep, '--rq-accent': colours.accent, '--rq-soft': colours.soft,
         // on a narrow screen the bar has three rows and only the last one, the tabs, stays in sight
-        '--rq-top': { xs: '44px', md: `${wide.bar}px` }, '--rq-frame': { xs: '180px', md: `${wide.frame}px` },
+        '--rq-top': { xs: '44px', md: `${wide.bar}px` }, '--rq-frame': { xs: '171px', md: `${wide.frame}px` },
       }}
     >
-      <Box ref={top} component="header" sx={{ position: 'sticky', top: { xs: '-94px', md: 0 }, zIndex: 1200 }}>
+      <Box ref={top} component="header" sx={{ position: 'sticky', top: { xs: '-86px', md: 0 }, zIndex: 1200 }}>
         <ConsoleBar
           layer={layer}
           path={path}
@@ -138,9 +138,9 @@ export const ConsoleShell = ({ embedded, children }: PropsWithChildren<{ embedde
         {panel && <ServicesPanel layer={layer} services={services} recents={last} favourites={favourites} onStar={toggle} onClose={closePanel} embedded={embedded} />}
       </Box>
       {!embedded && <FavouritesStrip services={those(favourites).filter(s => s.console === layer)} />}
-      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: columns, lg: showHelp ? `${columns} 310px` : columns } }}>
+      <Box sx={{ display: 'grid', bgcolor: rq.sheet, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: columns, lg: showHelp ? `${columns} 310px` : columns } }}>
         {showMenu && <SideMenu service={service} path={path} />}
-        <Box component="main" sx={{ minWidth: 0, minHeight: 'calc(100vh - var(--rq-frame))', boxSizing: 'border-box', bgcolor: rq.sheet, px: { xs: 2, md: 3.5 }, py: { xs: 2, md: 3 } }}>
+        <Box component="main" sx={{ minWidth: 0, minHeight: 'calc(100vh - var(--rq-frame))', boxSizing: 'border-box', borderLeft: { md: showMenu ? `1px solid ${rq.border}` : 0 }, borderRight: { lg: showHelp ? `1px solid ${rq.border}` : 0 }, px: { xs: 2, md: 3.5 }, py: { xs: 2, md: 3 } }}>
           <FrameContext.Provider value={{ services, recents: last }}>{children}</FrameContext.Provider>
         </Box>
         {showHelp && <HelpPanel layer={layer} service={service} assistants={byId.get('assistants')} onClose={closeHelp} />}

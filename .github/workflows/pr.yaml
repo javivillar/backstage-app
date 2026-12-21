@@ -54,5 +54,8 @@ jobs:
           yarn --cwd packages/backend test src/plugins/changesModel
           yarn --cwd plugins/console test src/changes.test
 
+      - name: Test the frame of the console
+        run: yarn --cwd plugins/console test src/services src/search src/frameState src/embed src/layers src/attention src/components/frame src/components/home src/components/ConsoleRouter src/components/StayInConsole src/components/PortalHome
+
       - name: Build backend
         run: yarn build:backend
