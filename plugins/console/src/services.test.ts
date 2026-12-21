@@ -100,6 +100,7 @@ describe('the services of the console', () => {
   it('has every text in both languages, and ids that exist in the defaults and the aliases', () => {
     const ids = all.map(s => s.id);
     for (const id of ids) for (const k of [`svc.${id}`, `svc.${id}.what`]) expect([k, MESSAGES[k]?.en, MESSAGES[k]?.es]).toEqual([k, expect.any(String), expect.any(String)]);
+    for (const id of [...ids, 'home-infra', 'home-cluster', 'home-portal']) expect([id, MESSAGES[`help.${id}.what`]?.en, MESSAGES[`help.${id}.what`]?.es]).toEqual([id, expect.any(String), expect.any(String)]);
     expect([...DEFAULT_FAVOURITES, ...Object.keys(ALIASES)].filter(i => !ids.includes(i))).toEqual([]);
   });
 });

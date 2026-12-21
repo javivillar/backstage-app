@@ -2,6 +2,33 @@ import type { Messages } from '../i18n';
 
 /** Texts of the frame of the console: the bar, the services, the search, the home pages. */
 export const FRAME: Messages = {
+  // the bar and its panels
+  'frame.consoles': { en: 'Consoles', es: 'Consolas' },
+  'frame.logo': { en: 'Home of this console', es: 'Portada de esta consola' },
+  'frame.services': { en: 'Services', es: 'Servicios' },
+  'frame.servicesOf': { en: 'Services of {console}', es: 'Servicios de {console}' },
+  'frame.name.infra': { en: 'Platform', es: 'Plataforma' },
+  'frame.name.cluster': { en: 'Cluster', es: 'Clúster' },
+  'frame.name.portal': { en: 'Portal', es: 'Portal' },
+  'frame.recent': { en: 'Visited recently', es: 'Visitado hace poco' },
+  'frame.noRecent': { en: 'Nothing visited yet.', es: 'Aún no has visitado nada.' },
+  'frame.otherConsoles': { en: 'Other consoles', es: 'Otras consolas' },
+  'frame.star': { en: '{service} in favourites', es: '{service} en favoritos' },
+  'frame.favourites': { en: 'Favourites', es: 'Favoritos' },
+  'frame.noFavourites': { en: 'Mark a service with the star in Services to have it here.', es: 'Marca un servicio con la estrella en Servicios para tenerlo aquí.' },
+  'frame.allZones': { en: 'All zones', es: 'Todas las zonas' },
+  'frame.nowIn': { en: 'You are now in', es: 'Ahora estás en' },
+  'frame.glyph': { en: 'The three consoles, one on top of another; you are in {console}', es: 'Las tres consolas, una sobre otra; estás en {console}' },
+  // search
+  'search.label': { en: 'Search the console', es: 'Buscar en la consola' },
+  'search.placeholder': { en: 'Search pages, actions and resources', es: 'Busca páginas, acciones y recursos' },
+  'search.results': { en: 'Results', es: 'Resultados' },
+  'search.page': { en: 'Pages', es: 'Páginas' },
+  'search.action': { en: 'Actions', es: 'Acciones' },
+  'search.resource': { en: 'Resources', es: 'Recursos' },
+  'search.nothing': { en: 'Nothing matches “{text}”.', es: 'No hay nada con «{text}».' },
+  'search.noCatalogue': { en: 'The catalogue does not answer: its applications are missing here.', es: 'El catálogo no responde: faltan aquí sus aplicaciones.' },
+  'search.noVms': { en: 'The list of virtual machines does not answer.', es: 'La lista de máquinas virtuales no responde.' },
   // actions of the search
   'act.cluster': { en: 'Order a Kubernetes cluster', es: 'Pedir un clúster de Kubernetes' },
   'act.component': { en: 'Order an interconnection component', es: 'Pedir un componente de interconexión' },

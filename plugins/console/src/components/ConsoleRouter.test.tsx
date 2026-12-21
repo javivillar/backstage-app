@@ -1,8 +1,8 @@
-import { configApiRef, discoveryApiRef, fetchApiRef, identityApiRef } from '@backstage/core-plugin-api';
+import { configApiRef, discoveryApiRef, fetchApiRef, identityApiRef, storageApiRef } from '@backstage/core-plugin-api';
 import { catalogApiRef } from '@backstage/plugin-catalog-react';
-import { MockConfigApi, renderInTestApp, TestApiProvider } from '@backstage/test-utils';
+import { MockConfigApi, MockStorageApi, renderInTestApp, TestApiProvider } from '@backstage/test-utils';
 import { useEntity } from '@backstage/plugin-catalog-react';
-import { screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import { ConsoleRouter } from './ConsoleRouter';
 
@@ -37,24 +37,34 @@ const Cards = () => {
   return <a href="/catalog/default/api/petstore-api">cards of {entity.metadata.name}</a>;
 };
 
-const render = (consoleCfg: object, refs: string[] = ['user:default/ana'], route = '/') =>
+const PAGES = [{ id: 'costs', title: 'Costs', layer: 'portal' as const, classicPath: '/costs', element: <p>costs page</p> }];
+const show = (consoleCfg: object, refs: string[], route: string, cat: object = catalog) =>
   renderInTestApp(
     <TestApiProvider
       apis={[
         [configApiRef, new MockConfigApi({ console: consoleCfg })],
         [identityApiRef, identity(refs)],
-        [catalogApiRef, catalog],
+        [catalogApiRef, cat],
+        [storageApiRef, MockStorageApi.create()],
         [discoveryApiRef, { getBaseUrl: async (id: string) => `http://b/api/${id}` }],
         [fetchApiRef, { fetch: async () => new Response(JSON.stringify({ error: 'not in this test' }), { status: 503 }) }],
       ]}
     >
-      <ConsoleRouter
-        entityContent={<Cards />}
-        pages={[{ id: 'costs', title: 'Costs', layer: 'portal', classicPath: '/costs', element: <p>costs page</p> }]}
-      />
+      <Routes>
+        <Route path="/console/*" element={<ConsoleRouter entityContent={<Cards />} pages={PAGES} />} />
+      </Routes>
     </TestApiProvider>,
     { routeEntries: [route] },
   );
+const render = (consoleCfg: object, refs: string[] = ['user:default/ana'], route = '/console') => show(consoleCfg, refs, route);
+/** The console, open for Ana, at a path. */
+const open = (route: string, cat?: object) =>
+  show({ enabled: true, allowedGroups: ['console-beta'], cluster: { id: 'nato-sirtap', kind: 'program', zone: 'nato', program: 'sirtap' } }, ['user:default/ana', 'group:default/console-beta'], route, cat);
+
+beforeEach(() => {
+  sessionStorage.clear();
+  localStorage.clear();
+});
 
 describe('ConsoleRouter', () => {
   it('is off by default: the portal works as always', async () => {
@@ -83,47 +93,89 @@ describe('ConsoleRouter', () => {
     await render(
       { enabled: true, allowedGroups: ['console-beta'], cluster: { id: 'nato-sirtap', kind: 'program' } },
       ['user:default/ana', 'group:default/console-beta'],
-      '/entity/default/component/petstore',
+      '/console/entity/default/component/petstore',
     );
     expect(await screen.findByText('cards of petstore')).toBeInTheDocument();
     expect(screen.getByText('Business application')).toBeInTheDocument();
     // the classic view of the entity: the header link only (the entity header has no link of its own)
-    expect(screen.getByText('Classic view').closest('a')).toHaveAttribute('href', '/catalog/default/component/petstore');
+    expect(screen.getByRole('link', { name: 'Classic view' })).toHaveAttribute('href', '/catalog/default/component/petstore');
   });
 
   it('shows classic pages in the console menu and under its header', async () => {
     await render(
       { enabled: true, allowedGroups: ['console-beta'], cluster: { id: 'nato-sirtap', kind: 'program' } },
       ['user:default/ana', 'group:default/console-beta'],
-      '/costs',
+      '/console/costs',
     );
     expect(await screen.findByText('costs page')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Costs' })).toBeInTheDocument();
     expect(screen.getByText('Open in the classic portal')).toHaveAttribute('href', '/costs');
   });
 
-  it('shows one layer at a time and moves between them', async () => {
-    await renderInTestApp(
-      <TestApiProvider
-        apis={[
-          [configApiRef, new MockConfigApi({ console: { enabled: true, allowedGroups: ['console-beta'], cluster: { id: 'nato-sirtap', kind: 'program', zone: 'nato', program: 'sirtap' } } })],
-          [identityApiRef, identity(['user:default/ana', 'group:default/console-beta'])],
-          [catalogApiRef, catalog],
-          [discoveryApiRef, { getBaseUrl: async (id: string) => `http://b/api/${id}` }],
-          [fetchApiRef, { fetch: async () => new Response(JSON.stringify({ error: 'not in this test' }), { status: 503 }) }],
-        ]}
-      >
-        <Routes>
-          <Route path="/console/*" element={<ConsoleRouter />} />
-        </Routes>
-      </TestApiProvider>,
-      { routeEntries: ['/console/cluster'] },
-    );
-    // the logo names the console of the layer, and switches between the three
-    expect(await screen.findByRole('button', { name: 'Switch console' })).toHaveTextContent('Cluster');
-    expect(screen.getByRole('link', { name: 'Open the portal' })).toBeInTheDocument();
-    // the menu of the cluster layer only
+  const tabs = async () => within(await screen.findByRole('navigation', { name: 'Consoles' })).getAllByRole('link');
+
+  it('says which console one is in, in words and in colour', async () => {
+    const { container } = await open('/console/cluster');
+    expect((await tabs()).map(l => [l.textContent, l.getAttribute('aria-current')])).toEqual([['Platform', null], ['Cluster', 'page'], ['Portal', null]]);
+    expect(container.querySelector('.rq-console-root')).toHaveAttribute('data-console', 'cluster');
+    expect(document.head.querySelector<HTMLLinkElement>('link[data-rq-console]')?.dataset.rqConsole).toBe('cluster');
+    // the menu of the service, not of the other consoles
+    expect(screen.getByRole('navigation', { name: 'Cluster status' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Virtual machines' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Zone\s*nato/ })).toBeInTheDocument();
+  });
+
+  it('puts the icon of the browser tab back when one leaves', async () => {
+    const own = document.head.appendChild(Object.assign(document.createElement('link'), { rel: 'icon', href: '/favicon.ico' }));
+    const { unmount } = await open('/console/cluster');
+    await tabs();
+    expect(own.rel).not.toBe('icon');
+    unmount();
+    expect(own.rel).toBe('icon');
+    expect(document.head.querySelector('link[data-rq-console]')).toBeNull();
+    own.remove();
+  });
+
+  it('opens the services of this console, stars one and closes with Escape', async () => {
+    await open('/console/cluster');
+    const button = await screen.findByRole('button', { name: 'Services' });
+    fireEvent.click(button);
+    const panel = within(screen.getByRole('dialog', { name: 'Services of Cluster' }));
+    expect(panel.getByRole('heading', { name: 'Workloads' })).toBeInTheDocument();
+    expect(panel.queryByText('Virtual machines')).not.toBeInTheDocument();
+    const strip = within(screen.getByRole('navigation', { name: 'Favourites' }));
+    expect(strip.queryByText('CIS compliance')).not.toBeInTheDocument();
+    fireEvent.click(panel.getByRole('button', { name: 'CIS compliance in favourites' }));
+    expect(await strip.findByText('CIS compliance')).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
+  it('says so when a result of the search is in another console', async () => {
+    await open('/console/cluster');
+    const box = await screen.findByRole('combobox', { name: 'Search the console' });
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: 'catalogue' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(await screen.findByText('You are now in')).toBeInTheDocument();
+    expect((await tabs())[2]).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('keeps the frame of another console thin, and without Platform', async () => {
+    await open('/console/cluster?embed=1&rq-lang=es&rq-theme=dark');
+    expect(within(await screen.findByRole('navigation', { name: 'Consolas' })).getAllByRole('link').map(l => l.textContent)).toEqual(['Clúster', 'Portal']);
+    expect(screen.queryByRole('link', { name: 'Vista clásica' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ayuda' })).not.toBeInTheDocument();
+    // the language of the outer console is not kept as the person's own
+    expect(localStorage.getItem('rq-console-lang')).toBeNull();
+  });
+
+  it('shows the help of the service and closes it', async () => {
+    await open('/console/network');
+    fireEvent.click(await screen.findByRole('button', { name: 'Help' }));
+    const help = within(await screen.findByRole('complementary', { name: 'Help' }));
+    expect(help.getByRole('heading', { name: 'Cluster network' })).toBeInTheDocument();
+    fireEvent.click(help.getByRole('button', { name: 'Close the help' }));
+    expect(screen.queryByRole('complementary', { name: 'Help' })).not.toBeInTheDocument();
   });
 });
