@@ -6,6 +6,7 @@ import type { ConsoleClassicPage } from './pages';
  * trail of the top bar (Zone › Cluster › Portal) moves between them.
  */
 export type Layer = 'infra' | 'cluster' | 'portal';
+export const LAYERS: Layer[] = ['infra', 'cluster', 'portal'];
 
 const CLUSTER_PATHS = ['/console/your-clusters', '/console/cluster', '/console/cis-cluster', '/console/network', '/console/applications', '/console/storage', '/console/namespaces'];
 
