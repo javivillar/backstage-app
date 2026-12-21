@@ -2,6 +2,14 @@ import type { Messages } from '../i18n';
 
 /** Texts of the frame of the console: the bar, the services, the search, the home pages. */
 export const FRAME: Messages = {
+  // actions of the search
+  'act.cluster': { en: 'Order a Kubernetes cluster', es: 'Pedir un clúster de Kubernetes' },
+  'act.component': { en: 'Order an interconnection component', es: 'Pedir un componente de interconexión' },
+  'act.scale': { en: 'Scale the cluster', es: 'Escalar el clúster' },
+  'act.python': { en: 'Create a Python application', es: 'Crear una aplicación Python' },
+  'act.spring': { en: 'Create a Spring application', es: 'Crear una aplicación Spring' },
+  'act.incident': { en: 'Open an incident', es: 'Abrir una incidencia' },
+  'act.access': { en: 'Ask for access to a service', es: 'Pedir acceso a un servicio' },
   // categories of the services panel
   'cat.compute': { en: 'Compute', es: 'Cómputo' },
   'cat.network': { en: 'Network', es: 'Red' },
