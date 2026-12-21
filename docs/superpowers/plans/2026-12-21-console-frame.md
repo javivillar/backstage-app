@@ -46,8 +46,8 @@ function entryOf(path: string, service: Service): Entry | undefined;
 const DEFAULT_FAVOURITES: string[]; const ALIASES: Record<string, string[]>; const ACTIONS: Array<{ key: string; to: string }>;
 ```
 
-- [ ] Write `services.test.ts`: the 47 paths of today's menu (frozen by hand from `ConsoleShell`, with the pages of `App.tsx`) are each in exactly one service; `/console/entity/default/component/x` → `catalogue`, `/console/namespaces/x` → `applications`, `/console/infrastructure/vm/x` → `vms`, `/console/infrastructure/clusters/a/b` → `clusters`, `/console/infrastructure` → `platform-status`, `/console/clusters/x` → `cluster-status`, `/console/home/portal` → undefined; a page nobody names lands in the default of its layer; `canOpen` false for every path of a service removes it; `embedded` removes Platform; every label, category and description key exists in `en` and `es`.
-- [ ] Run it: fails, no module. Implement. Run: passes. Commit.
+- [x] Write `services.test.ts`: the 47 paths of today's menu (frozen by hand from `ConsoleShell`, with the pages of `App.tsx`) are each in exactly one service; `/console/entity/default/component/x` → `catalogue`, `/console/namespaces/x` → `applications`, `/console/infrastructure/vm/x` → `vms`, `/console/infrastructure/clusters/a/b` → `clusters`, `/console/infrastructure` → `platform-status`, `/console/clusters/x` → `cluster-status`, `/console/home/portal` → undefined; a page nobody names lands in the default of its layer; `canOpen` false for every path of a service removes it; `embedded` removes Platform; every label, category and description key exists in `en` and `es`.
+- [x] Run it: fails, no module. Implement. Run: passes. Commit.
 
 ### Task 2: Layers, colours, kept state, embedding
 
@@ -64,8 +64,8 @@ function embedParams(search: string): { embedded: boolean; lang?: Lang; mode?: '
 function clusterFrameUrl(base: string, lang: Lang, mode: 'light' | 'dark'): string;  // <base>/console/cluster?embed=1&rq-lang=es&rq-theme=dark
 ```
 
-- [ ] Tests: homes and `/console/clusters/x` by layer, `/console/clusters` stays `infra`; favourites default until the first star, unknown ids ignored but kept in storage, recents newest first, no repeats, at most 12; storage that throws → defaults; `embedParams` ignores other values of language and theme; the language of the frame is not written to `localStorage`.
-- [ ] Fail, implement, pass, commit. Bucket `console-frame`, keys `favourites`, `recents`, `help`.
+- [x] Tests: homes and `/console/clusters/x` by layer, `/console/clusters` stays `infra`; favourites default until the first star, unknown ids ignored but kept in storage, recents newest first, no repeats, at most 12; storage that throws → defaults; `embedParams` ignores other values of language and theme; the language of the frame is not written to `localStorage`.
+- [x] Fail, implement, pass, commit. Bucket `console-frame`, keys `favourites`, `recents`, `help`.
 
 ### Task 3: The search
 
@@ -82,22 +82,22 @@ function entityDocs(items: Entity[], t): SearchDoc[]; function vmDocs(view?: Zon
 function search(docs: SearchDoc[], text: string, perKind?: number): Hit[];   // grouped by kind: page, action, resource
 ```
 
-- [ ] Tests: exact, prefix, start of a word, contains, in that order; `maquina` finds "Máquinas virtuales"; `network` and `red` find the cluster network in both languages; `keycloak` finds its page; `c(` does not throw; five per kind; a VM listed by two programmes comes once.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: exact, prefix, start of a word, contains, in that order; `maquina` finds "Máquinas virtuales"; `network` and `red` find the cluster network in both languages; `keycloak` finds its page; `c(` does not throw; five per kind; a VM listed by two programmes comes once.
+- [x] Fail, implement, pass, commit.
 
 ### Task 4: The frame
 
 **Files:** Create `components/frame/{ConsoleBar,ConsoleTabs,ServicesPanel,FavouritesStrip,SideMenu,ScopeSelector,LayerGlyph}.tsx`, `components/frame/favicon.ts`; rewrite `components/ConsoleShell.tsx` (keep `useEmbedded`, `classicPathFor`, props `embedded`, `children`); modify `components/ConsoleRouter.test.tsx`.
 
-- [ ] Tests in `ConsoleRouter.test.tsx`: three links in the navigation "Consoles", the current with `aria-current="page"`; `.rq-console-root` has `data-console="cluster"` at `/console/cluster`; Services opens a panel with the services of that console only, and Escape closes it and returns the focus; a star adds the service to the strip; crossing by a link says "You are now in Portal"; `?embed=1` shows Cluster and Portal only and no "Classic view"; the entity case uses the real `/console` route (it fails today).
-- [ ] Fail, implement, pass, commit. Bar `position: sticky; top: 0; height: 56px`; the document scrolls; `--rq-top` and `--rq-frame` on `.rq-console-root`.
+- [x] Tests in `ConsoleRouter.test.tsx`: three links in the navigation "Consoles", the current with `aria-current="page"`; `.rq-console-root` has `data-console="cluster"` at `/console/cluster`; Services opens a panel with the services of that console only, and Escape closes it and returns the focus; a star adds the service to the strip; crossing by a link says "You are now in Portal"; `?embed=1` shows Cluster and Portal only and no "Classic view"; the entity case uses the real `/console` route (it fails today).
+- [x] Fail, implement, pass, commit. Bar `position: sticky; top: 0; height: 56px`; the document scrolls; `--rq-top` and `--rq-frame` on `.rq-console-root`.
 
 ### Task 5: Search box and help panel
 
 **Files:** Create `components/frame/{SearchBox,HelpPanel}.tsx`, `messages/help.ts`, `components/frame/SearchBox.test.tsx`; delete `components/QuickFind.tsx` (its owner test moves to `PortalHome`'s, its ranking is in Task 3).
 
-- [ ] Tests: `/` and Alt+S focus the box, `/` inside a field does not; arrows and Enter go to the result; the catalogue failing leaves the pages and says "The catalogue does not answer"; help opens, shows the text of the service, keeps its state; every service id and the three homes have help in both languages.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: `/` and Alt+S focus the box, `/` inside a field does not; arrows and Enter go to the result; the catalogue failing leaves the pages and says "The catalogue does not answer"; help opens, shows the text of the service, keeps its state; every service id and the three homes have help in both languages.
+- [x] Fail, implement, pass, commit.
 
 ### Task 6: Home pages
 
@@ -105,19 +105,19 @@ function search(docs: SearchDoc[], text: string, perKind?: number): Hit[];   // 
 
 **Produces:** `Attention` gains `key: string; vars: Record<string, string | number>; about?: string`; `title` and `detail` do not change. `platformAttention(view, segs, inter, t)` returns the list `PlatformOverviewPage` builds today.
 
-- [ ] Tests: every item of `needsAttention` has a key in both languages, and in English it reads as its `title`; the Portal list drops nodes and the certificate; figures give "—" without data; the cost is absent when `canOpen('/console/costs')` is false.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: every item of `needsAttention` has a key in both languages, and in English it reads as its `title`; the Portal list drops nodes and the certificate; figures give "—" without data; the cost is absent when `canOpen('/console/costs')` is false.
+- [x] Fail, implement, pass, commit.
 
 ### Task 7: Pages under the new frame, links, documentation
 
 **Files:** Modify the nine pages of the spec ("What stays in view"), `ClusterFrame.tsx`, `StayInConsole.tsx`, `ConsoleSidebarItem.tsx`, `README.md` of the plugin, `.github/workflows/pr.yaml` (run the new tests).
 
-- [ ] Test: `/` goes to `/console/home/portal` for who may open the console. Fail, implement, pass.
-- [ ] `calc(100vh - Npx)` becomes `calc(100vh - Npx - extra)`, with the difference between the old header (52 px) and `--rq-frame`; sticky `top: 12` becomes `calc(var(--rq-top, 0px) + 12px)`.
-- [ ] All tests of the console, one file at a time. Commit.
+- [x] Test: `/` goes to `/console/home/portal` for who may open the console. Fail, implement, pass.
+- [x] `calc(100vh - Npx)` becomes `calc(100vh - Npx - extra)`, with the difference between the old header (52 px) and `--rq-frame`; sticky `top: 12` becomes `calc(var(--rq-top, 0px) + 12px)`.
+- [x] All tests of the console, one file at a time. Commit.
 
 ### Task 8: See it, and review
 
-- [ ] A page outside the repository that mounts the console with sample answers; screenshots of the three homes and a page of each console, in both languages and themes, at 1440 and 390 px. Fix what is wrong.
-- [ ] A fresh reviewer reads the whole branch against the spec. Fix, run the tests again, commit.
-- [ ] Tell the user: ready for a pull request (type check, lint and build run in CI) and, with a cluster running, the preview.
+- [x] A page outside the repository that mounts the console with sample answers; screenshots of the three homes and a page of each console, in both languages and themes, at 1440 and 390 px. Fix what is wrong.
+- [x] A fresh reviewer reads the whole branch against the spec. Fix, run the tests again, commit.
+- [x] Tell the user: ready for a pull request (type check, lint and build run in CI) and, with a cluster running, the preview.
