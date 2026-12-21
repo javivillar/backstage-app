@@ -20,13 +20,15 @@ export function parseCosts(body: unknown): NamespaceCost[] {
   return [...out.entries()].map(([namespace, total]) => ({ namespace, total })).sort((a, b) => b.total - a.total);
 }
 
-export function useNamespaceCosts(window = '7d') {
+/** enabled: false asks for nothing (a person who may not see the costs, or not known yet). */
+export function useNamespaceCosts(window = '7d', enabled = true) {
   const discovery = useApi(discoveryApiRef);
   const { fetch } = useApi(fetchApiRef);
   const config = useApi(configApiRef);
   const currency = config.getOptionalString('opencost.currency') ?? 'EUR';
   const [state, setState] = useState<{ loading: boolean; costs?: NamespaceCost[]; error?: string }>({ loading: true });
   useEffect(() => {
+    if (!enabled) return undefined;
     let alive = true;
     (async () => {
       const res = await fetch(`${await discovery.getBaseUrl('proxy')}/opencost/allocation/compute?window=${window}&aggregate=namespace&accumulate=true`);
@@ -39,7 +41,7 @@ export function useNamespaceCosts(window = '7d') {
     return () => {
       alive = false;
     };
-  }, [discovery, fetch, window]);
+  }, [discovery, fetch, window, enabled]);
   const money = (n: number) => new Intl.NumberFormat(undefined, { style: 'currency', currency, maximumFractionDigits: n < 10 ? 2 : 0 }).format(n);
   return { ...state, money };
 }

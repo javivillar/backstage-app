@@ -76,6 +76,7 @@ export const FRAME: Messages = {
   'search.action': { en: 'Actions', es: 'Acciones' },
   'search.resource': { en: 'Resources', es: 'Recursos' },
   'search.nothing': { en: 'Nothing matches “{text}”.', es: 'No hay nada con «{text}».' },
+  'search.reading': { en: 'Reading applications and machines…', es: 'Leyendo aplicaciones y máquinas…' },
   'search.noCatalogue': { en: 'The catalogue does not answer: its applications are missing here.', es: 'El catálogo no responde: faltan aquí sus aplicaciones.' },
   'search.noVms': { en: 'The list of virtual machines does not answer.', es: 'La lista de máquinas virtuales no responde.' },
   // actions of the search
@@ -100,7 +101,7 @@ export const FRAME: Messages = {
   'cat.control': { en: 'Control', es: 'Control' },
   // services: name and what each one is for
   'svc.vms': { en: 'Virtual machines', es: 'Máquinas virtuales' },
-  'svc.vms.what': { en: 'Create, see and operate the VMs of the zones', es: 'Crear, ver y operar las VMs de las zonas' },
+  'svc.vms.what': { en: 'Create, see and operate the VMs of the zone', es: 'Crear, ver y operar las VMs de la zona' },
   'svc.clusters': { en: 'Kubernetes clusters', es: 'Clústeres Kubernetes' },
   'svc.clusters.what': { en: 'The clusters of each programme and their servers', es: 'Los clústeres de cada programa y sus servidores' },
   'svc.zones': { en: 'Zones and networks', es: 'Zonas y redes' },

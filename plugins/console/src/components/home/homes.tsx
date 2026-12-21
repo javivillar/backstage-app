@@ -33,7 +33,9 @@ function useClusterAttention() {
   const { t, has } = useI18n();
   const overview = useClusterOverview();
   const network = useClusterNetwork();
-  const all = overview.data || network.data ? needsAttention(overview.data, network.data) : undefined;
+  // both answers, or none: half of them would say that nothing needs attention
+  const reading = (overview.loading && !overview.data) || (network.loading && !network.data);
+  const all = !reading && (overview.data || network.data) ? needsAttention(overview.data, network.data) : undefined;
   const line = (a: Attention): AttentionItem & { about?: string } => ({
     tone: TONE[a.severity],
     label: t(`home.tone.${a.severity}`),
@@ -51,19 +53,17 @@ export const ClusterHome = () => {
   return <HomeFrame layer="cluster" figures={clusterFigures(overview.data)} attention={items} failed={failed} changes={{ scope: 'cluster', to: '/console/cluster/changes' }} />;
 };
 
-type FrontProps = { costs?: ReturnType<typeof useNamespaceCosts> };
-const Front = ({ costs }: FrontProps) => {
+/** /console/home/portal; the Catalogue is /console, as always. OpenCost is only asked for who may see the costs. */
+export const PortalFront = () => {
+  const { loading: asking, canOpen } = usePortalPermissions();
+  const mayCosts = !asking && canOpen('/console/costs');
+  const { costs, money } = useNamespaceCosts('7d', mayCosts);
   const { overview, items, failed } = useClusterAttention();
   const { loading, items: components, error } = useComponents();
   return (
     <HomeFrame
       layer="portal"
-      figures={portalFigures({
-        components: loading || error ? undefined : components,
-        overview: overview.data,
-        costs: costs && { items: costs.costs },
-        money: costs?.money ?? String,
-      })}
+      figures={portalFigures({ components: loading || error ? undefined : components, overview: overview.data, costs: mayCosts ? { items: costs } : undefined, money })}
       // the nodes, the certificate and the network are of the Cluster console
       attention={items?.filter(i => i.about)}
       failed={failed}
@@ -71,8 +71,3 @@ const Front = ({ costs }: FrontProps) => {
     />
   );
 };
-/** OpenCost is only asked for who may see the costs. */
-const FrontWithCosts = () => <Front costs={useNamespaceCosts()} />;
-
-/** /console/home/portal; the Catalogue is /console, as always. */
-export const PortalFront = () => (usePortalPermissions().canOpen('/console/costs') ? <FrontWithCosts /> : <Front />);

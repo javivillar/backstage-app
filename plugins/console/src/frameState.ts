@@ -13,9 +13,13 @@ const MAX_RECENTS = 12;
 const isList = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === 'string');
 const isBool = (v: unknown): v is boolean => typeof v === 'boolean';
 
+/** The storage forgets a read after 2 seconds; before that, asking again gives the same answer. */
+const READ_AGAIN_MS = 2500;
+
 /**
- * One kept value. The database answers after the first draw: until then a change is shown and waits, and is applied
- * over what was stored when it arrives (writing before that would replace it).
+ * One kept value. The database answers after the first draw: until then a change is shown and waits, and is applied over
+ * what was stored when it arrives. A read that fails looks like "nothing stored", so that answer is asked for twice
+ * before anything is written over it. Writes go one after another, and their own echoes are not taken for news.
  */
 function useKept<T>(storage: StorageApi | undefined, key: string, is: (v: unknown) => v is T): [T | undefined, (change: (v: T | undefined) => T) => void] {
   const [value, setValue] = useState<T | undefined>(() => {
@@ -25,37 +29,69 @@ function useKept<T>(storage: StorageApi | undefined, key: string, is: (v: unknow
   const current = useRef(value);
   const read = useRef(!storage || storage.snapshot(key).presence !== 'unknown');
   const waiting = useRef<Array<(v: T | undefined) => T>>([]);
-  const put = useCallback(
+  const writes = useRef({ pending: 0, last: Promise.resolve() });
+  const show = useCallback((v: T) => {
+    current.current = v;
+    setValue(v);
+  }, []);
+  const write = useCallback(
     (v: T) => {
-      current.current = v;
-      setValue(v);
-      if (read.current) storage?.set(key, v as any).catch(() => undefined);
+      if (!storage) return;
+      const w = writes.current;
+      w.pending += 1;
+      w.last = w.last
+        .then(() => storage.set(key, v as any))
+        .catch(() => undefined)
+        .then(() => {
+          w.pending -= 1;
+        });
     },
     [storage, key],
   );
   useEffect(() => {
     if (!storage) return undefined;
-    const sub = storage.observe$(key).subscribe({
-      next: s => {
-        const first = !read.current;
-        read.current = true;
-        if (is(s.value)) {
-          current.current = s.value;
-          setValue(s.value);
-        } else if (first) current.current = undefined;
-        const changes = first ? waiting.current.splice(0) : [];
-        if (changes.length) put(changes.reduce<T | undefined>((v, change) => change(v), current.current) as T);
-      },
-      error: () => undefined,
-    });
-    return () => sub.unsubscribe();
-  }, [storage, key, is, put]);
+    let doubted = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let sub: { unsubscribe: () => void } | undefined;
+    const listen = () => {
+      sub?.unsubscribe();
+      sub = storage.observe$(key).subscribe({
+        next: s => {
+          if (writes.current.pending > 0 || s.presence === 'unknown') return;
+          if (!read.current && s.presence === 'absent' && !doubted) {
+            doubted = true;
+            timer = setTimeout(listen, READ_AGAIN_MS);
+            return;
+          }
+          const first = !read.current;
+          read.current = true;
+          const stored = is(s.value) ? s.value : undefined;
+          if (!first) {
+            if (stored !== undefined) show(stored);
+            return;
+          }
+          const next = waiting.current.splice(0).reduce<T | undefined>((v, change) => change(v), stored);
+          if (next === undefined) return;
+          show(next);
+          if (next !== stored) write(next);
+        },
+        error: () => undefined,
+      });
+    };
+    listen();
+    return () => {
+      clearTimeout(timer);
+      sub?.unsubscribe();
+    };
+  }, [storage, key, is, show, write]);
   const update = useCallback(
     (change: (v: T | undefined) => T) => {
+      const next = change(current.current);
       if (!read.current) waiting.current.push(change);
-      put(change(current.current));
+      else if (next !== current.current) write(next);
+      show(next);
     },
-    [put],
+    [show, write],
   );
   return [value, update];
 }
@@ -84,7 +120,7 @@ export function useFrameState(known: string[]): FrameState {
       }),
     [changeFavourites],
   );
-  const visit = useCallback((id: string) => changeRecents(kept => [id, ...(kept ?? []).filter(x => x !== id)].slice(0, MAX_RECENTS)), [changeRecents]);
+  const visit = useCallback((id: string) => changeRecents(kept => (kept?.[0] === id ? kept : [id, ...(kept ?? []).filter(x => x !== id)].slice(0, MAX_RECENTS))), [changeRecents]);
   const setHelp = useCallback((on: boolean) => changeHelp(() => on), [changeHelp]);
   return {
     favourites: (favourites ?? DEFAULT_FAVOURITES).filter(x => known.includes(x)),

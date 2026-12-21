@@ -1,7 +1,7 @@
 import type { Entity } from '@backstage/catalog-model';
 import { classify, consoleEntityPath } from './components/classify';
 import { type Lang, LANGS, MESSAGES, translate } from './i18n';
-import { type Layer, LAYERS, layerOf } from './layers';
+import { type Layer, LAYERS } from './layers';
 import { ACTIONS, ALIASES, type Service, serviceOf } from './services';
 import { type ZoneView, vmHref, zoneVms } from './zone';
 
@@ -34,9 +34,14 @@ export function pageDocs(services: Service[]): SearchDoc[] {
 
 /** What people do often: links to forms, of the services this person has. */
 export function actionDocs(canOpen: (path: string) => boolean, services: Service[], lang: Lang): SearchDoc[] {
-  return ACTIONS.filter(a => canOpen(a.to) && serviceOf(a.to, services)).map(a => ({
+  return ACTIONS.flatMap(a => {
+    const service = canOpen(a.to) ? serviceOf(a.to, services) : undefined;
+    // an application of the portal is only there where it is deployed: its page alone says nothing
+    const there = service && (!a.to.startsWith('/console/app/') || service.entries.some(e => e.to === a.to));
+    return there ? [{ a, console: service.console }] : [];
+  }).map(({ a, console: layer }) => ({
     kind: 'action',
-    console: layerOf(a.to.replace(/\?.*$/, '')),
+    console: layer,
     title: translate(lang, a.key),
     to: a.to,
     words: LANGS.map(l => translate(l.id, a.key)),

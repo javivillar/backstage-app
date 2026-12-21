@@ -65,6 +65,71 @@ describe('what the frame remembers of a person', () => {
     expect(set).toHaveBeenCalledWith('recents', ['images', 'vms', 'zones']);
   });
 
+  /** Like the storage of Backstage: the read and the answers of the writes arrive later, and a failed read says "absent". */
+  const slow = (reads: Array<{ presence: string; value?: unknown }>, ms = 300) => {
+    const subs = new Set<(s: any) => void>();
+    const written: unknown[] = [];
+    const bucket = {
+      snapshot: () => ({ presence: 'unknown', value: undefined }),
+      observe$: (k: string) => ({
+        subscribe: (o: { next: (s: any) => void }) => {
+          if (k !== 'favourites') return { unsubscribe() {} };
+          subs.add(o.next);
+          const answer = reads.length > 1 ? reads.shift()! : reads[0];
+          setTimeout(() => subs.has(o.next) && o.next(answer), 10);
+          return { unsubscribe: () => subs.delete(o.next) };
+        },
+      }),
+      set: (_k: string, value: unknown) =>
+        new Promise<void>(done => {
+          setTimeout(() => {
+            written.push(value);
+            subs.forEach(n => n({ presence: 'present', value }));
+            done();
+          }, ms);
+        }),
+    };
+    return { api: { forBucket: () => bucket }, written };
+  };
+  const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+
+  describe('with a slow storage', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it('keeps every star of someone who clicks fast', async () => {
+      const { api, written } = slow([{ presence: 'present', value: ['vms'] }]);
+      show(api);
+      await wait(20);
+      const star = (id: string) => act(() => state.toggle(id));
+      for (const [id, ms] of [['s1', 200], ['s2', 250], ['s3', 5000]] as const) {
+        star(id);
+        await wait(ms);
+      }
+      expect(state.favourites).toEqual(['vms', 's1', 's2', 's3']);
+      expect(written[written.length - 1]).toEqual(['vms', 's1', 's2', 's3']);
+    });
+
+    it('does not write over what is stored when the first read fails', async () => {
+      const { api, written } = slow([{ presence: 'absent' }, { presence: 'present', value: ['vms', 'zones'] }]);
+      show(api);
+      await wait(20);
+      act(() => state.toggle('images'));
+      await wait(6000);
+      expect(written).toEqual([['vms', 'zones', 'images']]);
+      expect(state.favourites).toEqual(['vms', 'zones', 'images']);
+    });
+
+    it('keeps the first change of someone who has nothing stored', async () => {
+      const { api, written } = slow([{ presence: 'absent' }]);
+      show(api);
+      await wait(20);
+      act(() => state.toggle('images'));
+      await wait(6000);
+      expect(written).toEqual([[...DEFAULT_FAVOURITES, 'images']]);
+    });
+  });
+
   it('works with the defaults when the storage fails or holds something else', async () => {
     const bucket = { snapshot: () => ({ key: 'x', presence: 'present', value: 'not a list' }), observe$: () => ({ subscribe: () => ({ unsubscribe() {} }) }), set: async () => { throw new Error('down'); } };
     show({ forBucket: () => bucket });

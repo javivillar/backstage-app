@@ -23,11 +23,23 @@ export const clusterFrameUrl = (base: string, lang: Lang, mode: 'light' | 'dark'
 
 const KEY = 'rq-console-embedded';
 
-/** The embedding of this console: from the address, then remembered for the session of the frame (its links lose the query). */
-export function readEmbed(search: string): Embed {
+const inFrame = () => {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+};
+
+/**
+ * The embedding of this console: from the address, then remembered for the session of the frame (its links lose the
+ * query). Only inside a frame: the tab around it can share this storage, and there the console is always whole.
+ */
+export function readEmbed(search: string, framed = inFrame()): Embed {
   const asked = embedParams(search);
   try {
-    if (asked.embedded) sessionStorage.setItem(KEY, JSON.stringify(asked));
+    if (!framed) sessionStorage.removeItem(KEY);
+    else if (asked.embedded) sessionStorage.setItem(KEY, JSON.stringify(asked));
     else {
       const kept = JSON.parse(sessionStorage.getItem(KEY) ?? 'null') as Embed | null;
       if (kept && typeof kept === 'object') return kept;

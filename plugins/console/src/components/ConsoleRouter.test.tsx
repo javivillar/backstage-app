@@ -2,7 +2,7 @@ import { configApiRef, discoveryApiRef, fetchApiRef, identityApiRef, storageApiR
 import { catalogApiRef } from '@backstage/plugin-catalog-react';
 import { MockConfigApi, MockStorageApi, renderInTestApp, TestApiProvider } from '@backstage/test-utils';
 import { useEntity } from '@backstage/plugin-catalog-react';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import { ConsoleRouter } from './ConsoleRouter';
 
@@ -37,8 +37,9 @@ const Cards = () => {
   return <a href="/catalog/default/api/petstore-api">cards of {entity.metadata.name}</a>;
 };
 
-const PAGES = [{ id: 'costs', title: 'Costs', layer: 'portal' as const, classicPath: '/costs', element: <p>costs page</p> }];
-const show = (consoleCfg: object, refs: string[], route: string, cat: object = catalog) =>
+const PAGES = [{ id: 'costs', title: 'Costs', layer: 'portal' as const, classicPath: '/costs', element: <p>costs page</p> }, { id: 'images', title: 'Images', layer: 'cluster' as const, classicPath: '/images', element: <p>images</p> }];
+const down = async (_url: string) => new Response(JSON.stringify({ error: 'not in this test' }), { status: 503 });
+const show = (consoleCfg: object, refs: string[], route: string, cat: object = catalog, answer = down) =>
   renderInTestApp(
     <TestApiProvider
       apis={[
@@ -47,7 +48,7 @@ const show = (consoleCfg: object, refs: string[], route: string, cat: object = c
         [catalogApiRef, cat],
         [storageApiRef, MockStorageApi.create()],
         [discoveryApiRef, { getBaseUrl: async (id: string) => `http://b/api/${id}` }],
-        [fetchApiRef, { fetch: async () => new Response(JSON.stringify({ error: 'not in this test' }), { status: 503 }) }],
+        [fetchApiRef, { fetch: async (u: any) => answer(String(u)) }],
       ]}
     >
       <Routes>
@@ -60,6 +61,17 @@ const render = (consoleCfg: object, refs: string[] = ['user:default/ana'], route
 /** The console, open for Ana, at a path. */
 const open = (route: string, cat?: object) =>
   show({ enabled: true, allowedGroups: ['console-beta'], cluster: { id: 'nato-sirtap', kind: 'program', zone: 'nato', program: 'sirtap' } }, ['user:default/ana', 'group:default/console-beta'], route, cat);
+
+/** The same with the permissions of a person; gives the addresses that were asked for. */
+const openAs = async (permissions: object, route: string) => {
+  const asked: string[] = [];
+  const answer = async (url: string) => {
+    asked.push(url);
+    return url.includes('/permissions') ? new Response(JSON.stringify(permissions)) : down(url);
+  };
+  await show({ enabled: true, allowedGroups: ['console-beta'], cluster: { id: 'nato-sirtap', kind: 'program' } }, ['group:default/console-beta'], route, catalog, answer);
+  return asked;
+};
 
 beforeEach(() => {
   sessionStorage.clear();
@@ -149,6 +161,44 @@ describe('ConsoleRouter', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(button).toHaveFocus();
+  });
+
+  it('keeps the pages the app passes in the console of their service', async () => {
+    const { container } = await open('/console/images');
+    expect((await tabs())[1]).toHaveAttribute('aria-current', 'page');
+    expect(container.querySelector('.rq-console-root')).toHaveAttribute('data-console', 'cluster');
+  });
+
+  it('takes the message of the change of console away, even after a click on the tab', async () => {
+    await open('/console/cluster');
+    const box = await screen.findByRole('combobox', { name: 'Search the console' });
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: 'catalogue' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(await screen.findByText('You are now in')).toBeInTheDocument();
+    fireEvent.click((await tabs())[2]);
+    await waitFor(() => expect(screen.queryByText('You are now in')).not.toBeInTheDocument(), { timeout: 4800 });
+  }, 12000);
+
+  it('closes the help with Escape and gives the focus back', async () => {
+    await open('/console/network');
+    const button = await screen.findByRole('button', { name: 'Help' });
+    fireEvent.click(button);
+    expect(await screen.findByRole('complementary', { name: 'Help' })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(screen.queryByRole('complementary', { name: 'Help' })).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+  });
+
+  it('does not ask for the costs for who may not see them', async () => {
+    const asked = await openAs({ areas: [{ id: 'costs', access: 'hidden' }] }, '/console/home/portal');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Portal' })).toBeInTheDocument();
+    await waitFor(() => expect(asked.some(u => u.includes('/permissions'))).toBe(true));
+    await act(async () => { await new Promise(r => setTimeout(r, 50)); });
+    expect(asked.filter(u => u.includes('opencost'))).toEqual([]);
+    expect(screen.queryByText('cost of the last 7 days')).not.toBeInTheDocument();
+    // nothing is read twice when the permissions arrive
+    expect(asked.filter(u => u.includes('/changes'))).toHaveLength(1);
   });
 
   it('says so when a result of the search is in another console', async () => {

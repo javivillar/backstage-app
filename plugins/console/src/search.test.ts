@@ -51,6 +51,10 @@ describe('the search of the console', () => {
     expect(actionDocs(() => true, framed, 'en').some(a => a.to.includes('/infrastructure/'))).toBe(false);
   });
 
+  it('does not offer to open an incident where the support application is not deployed', () => {
+    expect(actionDocs(() => true, services('en'), 'en').map(a => a.to)).not.toContain('/console/app/support');
+  });
+
   it('lists the entities and each VM once', () => {
     const e = { apiVersion: 'v1', kind: 'Component', metadata: { name: 'petstore-oneke', title: 'Petstore', annotations: { 'refresquito.io/application': 'petstore' } } } as Entity;
     expect(entityDocs([e], k => translate('es', k))[0]).toMatchObject({ title: 'Petstore', sub: 'Aplicación de negocio', to: '/console/entity/default/component/petstore-oneke', console: 'portal' });

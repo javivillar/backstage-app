@@ -90,7 +90,8 @@ export const SearchBox = ({ services, recents, canOpen, embedded }: { services: 
     navigate(h.to);
   }, [navigate]);
   const groupTitle = (h: Hit) => t(!typed && h.kind === 'page' ? 'frame.recent' : `search.${h.kind}`);
-  const reading = !!typed && wanted && !entities.value && !entities.failed;
+  const waits = (s: Source<unknown>) => !s.value && !s.failed;
+  const reading = !!typed && wanted && (waits(entities) || (!embedded && waits(zone)));
 
   return (
     <Box sx={{ position: 'relative', flex: '1 1 200px', maxWidth: { md: 460 }, minWidth: { md: 150 }, mx: { md: 'auto' }, order: { xs: 8, md: 0 }, width: { xs: '100%', md: 'auto' }, flexBasis: { xs: '100%', md: 200 } }}>
@@ -155,7 +156,7 @@ export const SearchBox = ({ services, recents, canOpen, embedded }: { services: 
           </Box>
           <Box role="status" sx={{ color: rq.muted, '& > p': { m: 0, px: 1.25, py: 1 } }}>
             {typed && !hits.length && !reading && <p>{t('search.nothing', { text: typed })}</p>}
-            {reading && <p>{t('shell.reading')}</p>}
+            {reading && <p>{t('search.reading')}</p>}
             {entities.failed && <p>{t('search.noCatalogue')}</p>}
             {zone.failed && <p>{t('search.noVms')}</p>}
           </Box>

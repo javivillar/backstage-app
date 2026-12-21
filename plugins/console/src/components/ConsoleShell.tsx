@@ -1,4 +1,5 @@
 import Box from '@mui/material/Box';
+import useMediaQuery from '@mui/material/useMediaQuery';
 import { type PropsWithChildren, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useFrameState } from '../frameState';
@@ -39,8 +40,6 @@ export const ConsoleShell = ({ embedded, children }: PropsWithChildren<{ embedde
   const { t, has } = useI18n();
   const { pathname, state } = useLocation();
   const path = pathname.replace(/\/+$/, '') || '/console';
-  const layer = layerOf(path);
-  const colours = useConsoleColours(layer);
   const pages = useConsolePages();
   const apps = usePortalApps();
   const links = usePortalLinks();
@@ -50,6 +49,8 @@ export const ConsoleShell = ({ embedded, children }: PropsWithChildren<{ embedde
   const byId = useMemo(() => new Map(services.map(s => [s.id, s])), [services]);
   const those = (ids: string[]) => ids.map(id => byId.get(id)).filter((s): s is Service => !!s);
   const service = serviceOf(path, services);
+  const layer = service?.console ?? layerOf(path, pages);
+  const colours = useConsoleColours(layer);
   const last = those(recents);
 
   // the global CSS of the classic portal restyles MUI buttons and chips; body.rq-console keeps the console out of it
@@ -68,12 +69,15 @@ export const ConsoleShell = ({ embedded, children }: PropsWithChildren<{ embedde
   const [crossed, setCrossed] = useState(false);
   const byTab = !!(state as { byTab?: boolean } | null)?.byTab;
   useEffect(() => {
-    if (before.current === layer) return undefined;
+    if (before.current === layer) return;
     before.current = layer;
     setCrossed(!byTab);
+  }, [layer, byTab]);
+  useEffect(() => {
+    if (!crossed) return undefined;
     const timer = setTimeout(() => setCrossed(false), CROSSING_MS);
     return () => clearTimeout(timer);
-  }, [layer, byTab]);
+  }, [crossed, layer]);
 
   // the panel of services: Escape gives the focus back to its button, a click elsewhere or a new page closes it
   const [panel, setPanel] = useState(false);
@@ -99,12 +103,17 @@ export const ConsoleShell = ({ embedded, children }: PropsWithChildren<{ embedde
       document.removeEventListener('mousedown', onDown);
     };
   }, [panel]);
+
+  // beside the page the help is as the person left it; over the page (a narrower screen) it opens when asked for
+  const beside = useMediaQuery('(min-width:1200px)', { noSsr: true });
+  const [drawer, setDrawer] = useState(false);
+  const helpOpen = beside ? help : drawer;
+  const showHelp = helpOpen && !embedded;
+  const openHelp = (on: boolean) => (beside ? setHelp(on) : setDrawer(on));
   const closeHelp = () => {
-    setHelp(false);
+    openHelp(false);
     helpButton.current?.focus();
   };
-
-  const showHelp = help && !embedded;
   const showMenu = !!service && service.entries.length > 1;
   const columns = [showMenu && '232px', 'minmax(0, 1fr)'].filter(Boolean).join(' ');
   const wide = embedded ? { bar: 44, frame: 44 } : { bar: 56, frame: 97 };
@@ -132,7 +141,7 @@ export const ConsoleShell = ({ embedded, children }: PropsWithChildren<{ embedde
           onPanel={() => setPanel(o => !o)}
           servicesButton={servicesButton}
           help={showHelp}
-          onHelp={() => setHelp(!help)}
+          onHelp={() => openHelp(!helpOpen)}
           helpButton={helpButton}
         />
         {panel && <ServicesPanel layer={layer} services={services} recents={last} favourites={favourites} onStar={toggle} onClose={closePanel} embedded={embedded} />}
@@ -143,7 +152,7 @@ export const ConsoleShell = ({ embedded, children }: PropsWithChildren<{ embedde
         <Box component="main" sx={{ minWidth: 0, minHeight: 'calc(100vh - var(--rq-frame))', boxSizing: 'border-box', borderLeft: { md: showMenu ? `1px solid ${rq.border}` : 0 }, borderRight: { lg: showHelp ? `1px solid ${rq.border}` : 0 }, px: { xs: 2, md: 3.5 }, py: { xs: 2, md: 3 } }}>
           <FrameContext.Provider value={{ services, recents: last }}>{children}</FrameContext.Provider>
         </Box>
-        {showHelp && <HelpPanel layer={layer} service={service} assistants={byId.get('assistants')} onClose={closeHelp} />}
+        {showHelp && <HelpPanel layer={layer} service={service} assistants={byId.get('assistants')} onClose={closeHelp} over={!beside} />}
       </Box>
       <Box role="status" sx={{ position: 'fixed', left: '50%', bottom: 24, transform: 'translateX(-50%)', zIndex: 1400 }}>
         {crossed && (

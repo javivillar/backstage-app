@@ -41,7 +41,7 @@ const TEXTS: Record<string, Texts> = {
     ],
   },
   vms: {
-    what: ['The virtual machines of the zones, with their state, size and addresses, and the templates they are made from.', 'Las máquinas virtuales de las zonas, con su estado, tamaño y direcciones, y las plantillas con las que se crean.'],
+    what: ['The virtual machines of the zone of this cluster, with their state, size and addresses, and the templates they are made from.', 'Las máquinas virtuales de la zona de este clúster, con su estado, tamaño y direcciones, y las plantillas con las que se crean.'],
     how: [
       ['Open a machine by its name to see its networks and disks.', 'Abre una máquina por su nombre para ver sus redes y discos.'],
       ['Templates can only be read here.', 'Las plantillas solo se pueden consultar aquí.'],
@@ -63,7 +63,7 @@ const TEXTS: Record<string, Texts> = {
   zones: {
     what: ['The zones of the platform, the segregations of each programme, their networks and the rules that say who may talk to whom.', 'Las zonas de la plataforma, las segregaciones de cada programa, sus redes y las reglas que dicen quién puede hablar con quién.'],
     how: [
-      ['Choose the zone at the top of Networks and Security groups.', 'Elige la zona arriba, en Redes y en Grupos de seguridad.'],
+      ['Zones and segregations lists every zone. Networks and Security groups show the zone of this cluster.', 'Zonas y segregaciones lista todas las zonas. Redes y Grupos de seguridad muestran la zona de este clúster.'],
       ['Order a segregation in Marketplace.', 'Pide una segregación en Marketplace.'],
     ],
     words: [
@@ -121,10 +121,11 @@ const TEXTS: Record<string, Texts> = {
     ],
   },
   scaling: {
-    what: ['Add nodes to the cluster, or remove workers and storage nodes.', 'Añade nodos al clúster, o quita workers y nodos de almacenamiento.'],
+    what: ['Add nodes to the cluster, or remove workers.', 'Añade nodos al clúster, o quita workers.'],
     how: [['Check the free memory of the hosts first: a node that does not fit waits.', 'Mira antes la memoria libre de los hosts: un nodo que no cabe se queda esperando.']],
     words: [
-      ['Master: runs the control of the cluster. Masters are only added, never removed.', 'Master: lleva el control del clúster. Los masters solo se añaden, nunca se quitan.'],
+      ['Master: runs the control of the cluster. It is only added, never removed.', 'Master: lleva el control del clúster. Solo se añade, nunca se quita.'],
+      ['Storage node: keeps the copies of the volumes. It is only added, never removed.', 'Nodo de almacenamiento: guarda las copias de los volúmenes. Solo se añade, nunca se quita.'],
       ['Worker: runs the applications.', 'Worker: ejecuta las aplicaciones.'],
     ],
   },
