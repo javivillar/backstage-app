@@ -57,7 +57,7 @@ import {
   usageOf,
 } from './protectionModel';
 
-const items = (r: unknown): any[] => (r as any)?.body?.items ?? (r as any)?.items ?? [];
+const items = (r: unknown): any[] => (r as any)?.items ?? [];
 
 export default createBackendPlugin({
   pluginId: 'protection',
@@ -97,9 +97,6 @@ export default createBackendPlugin({
           else {
             const core = kc.makeApiClient(CoreV1Api);
             const custom = kc.makeApiClient(CustomObjectsApi);
-            const list = custom.listNamespacedCustomObject as unknown as (g: string, v: string, ns: string, plural: string) => Promise<unknown>;
-            const readMap = core.readNamespacedConfigMap as unknown as (name: string, ns: string) => Promise<unknown>;
-            const listMaps = core.listNamespacedConfigMap as unknown as (ns: string) => Promise<unknown>;
             const soft = async (what: string, f: () => Promise<unknown>) => {
               try {
                 return items(await f());
@@ -110,8 +107,8 @@ export default createBackendPlugin({
             };
             let declared: Declared | undefined;
             try {
-              const r = (await readMap.call(core, 'protection-plans', namespace)) as any;
-              declared = readDeclared((r?.body?.data ?? r?.data ?? {})['protection.json'] ?? '');
+              const r = await core.readNamespacedConfigMap({ name: 'protection-plans', namespace });
+              declared = readDeclared((r.data ?? {})['protection.json'] ?? '');
             } catch (e) {
               logger.info(`protection: no plans in ${namespace}: ${(e as Error).message}`);
             }
@@ -119,13 +116,13 @@ export default createBackendPlugin({
             else {
               const [pvcs, snaps, backups, uploads, locations, maps, restores] = await Promise.all([
                 soft('volumes', () => core.listPersistentVolumeClaimForAllNamespaces()),
-                soft('Longhorn snapshots', () => list.call(custom, 'longhorn.io', 'v1beta2', longhorn, 'snapshots')),
-                soft('Velero backups', () => list.call(custom, 'velero.io', 'v1', namespace, 'backups')),
-                soft('Velero data uploads', () => list.call(custom, 'velero.io', 'v2alpha1', namespace, 'datauploads')),
-                soft('the backup store', () => list.call(custom, 'velero.io', 'v1', namespace, 'backupstoragelocations')),
+                soft('Longhorn snapshots', () => custom.listNamespacedCustomObject({ group: 'longhorn.io', version: 'v1beta2', namespace: longhorn, plural: 'snapshots' })),
+                soft('Velero backups', () => custom.listNamespacedCustomObject({ group: 'velero.io', version: 'v1', namespace, plural: 'backups' })),
+                soft('Velero data uploads', () => custom.listNamespacedCustomObject({ group: 'velero.io', version: 'v2alpha1', namespace, plural: 'datauploads' })),
+                soft('the backup store', () => custom.listNamespacedCustomObject({ group: 'velero.io', version: 'v1', namespace, plural: 'backupstoragelocations' })),
                 // the requests on demand (ConfigMaps Argo CD applies) and what the chart did with them
-                declared.requests ? soft('the requests on demand', () => listMaps.call(core, namespace)) : [],
-                declared.requests ? soft('Velero restores', () => list.call(custom, 'velero.io', 'v1', namespace, 'restores')) : [],
+                declared.requests ? soft('the requests on demand', () => core.listNamespacedConfigMap({ namespace })) : [],
+                declared.requests ? soft('Velero restores', () => custom.listNamespacedCustomObject({ group: 'velero.io', version: 'v1', namespace, plural: 'restores' })) : [],
               ]);
               const demand: Demand = {
                 requests: maps.map(requestOf).filter((r): r is Request => Boolean(r)),
