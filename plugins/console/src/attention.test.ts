@@ -1,3 +1,4 @@
+import { translate, MESSAGES } from './i18n';
 import { needsAttention } from './attention';
 import type { ClusterNetwork } from './network';
 import type { ClusterOverview } from './overview';
@@ -45,5 +46,28 @@ describe('needsAttention', () => {
   it('works with only one of the two sources', () => {
     expect(needsAttention(undefined, undefined)).toEqual([]);
     expect(needsAttention(overview).length).toBe(5);
+  });
+
+  it('gives each item as a key that reads the same in English, and is written in Spanish', () => {
+    const more: ClusterOverview = {
+      ...overview,
+      nodes: [...overview.nodes, { ...overview.nodes[1], name: 'n3', schedulable: false }],
+      apps: [...overview.apps, { name: 'x', sync: 'OutOfSync', health: 'Healthy', autosync: false }],
+      restarting: ['p1', 'p2', 'p3', 'p4'].map(pod => ({ namespace: 'a', pod, restarts1h: 5 })),
+    };
+    const broken = { ...network, certificate: { ...network.certificate!, ready: false } };
+    const items = [...needsAttention(more, broken, new Date('2026-11-01T00:00:00Z')), ...needsAttention(overview, network, new Date('2026-11-01T00:00:00Z'))];
+    expect(new Set(items.map(i => i.key)).size).toBe(12);
+    for (const i of items) {
+      expect(translate('en', i.key, i.vars)).toBe(i.title);
+      expect(MESSAGES[i.key].es).toEqual(expect.any(String));
+      // a detail with a key reads the same too; one without is data (a namespace, a name)
+      expect(MESSAGES[`${i.key}.detail`]?.en ?? i.detail).toBe(i.detail);
+    }
+  });
+
+  it('says what each item is about: an application or a namespace, not the cluster', () => {
+    const items = needsAttention(overview, network, new Date('2026-11-01T00:00:00Z'));
+    expect(items.map(i => i.about)).toEqual([undefined, 'datahub-oneke', 'a', undefined, undefined, undefined, undefined]);
   });
 });

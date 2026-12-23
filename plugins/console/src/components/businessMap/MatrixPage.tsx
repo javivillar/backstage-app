@@ -174,7 +174,7 @@ export const BusinessMatrixPage = () => {
         <EmptyState title={t('bmd.noProcesses')}>{t('bmd.mx.empty')}</EmptyState>
       ) : (
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 2 }}>
-          <Box sx={{ flex: '999 1 640px', minWidth: 0, overflow: 'auto', maxHeight: 'calc(100vh - 24px)', border: 1, borderColor: 'divider', borderRadius: '8px' }}>
+          <Box sx={{ flex: '999 1 640px', minWidth: 0, overflow: 'auto', maxHeight: 'calc(100vh - 24px - var(--rq-top, 0px))', border: 1, borderColor: 'divider', borderRadius: '8px' }}>
             <Box component="table" sx={{ borderCollapse: 'separate', borderSpacing: 0, width: '100%', fontSize: 13, '& th, & td': { p: 1, borderBottom: 1, borderColor: 'divider' }, '& td': { textAlign: 'center' } }}>
               <thead>
                 <tr>

@@ -398,7 +398,7 @@ export const DependencyExplorer = () => {
           </Box>
         </Box>
 
-        <Box component="section" aria-label={t('dx.graph')} sx={{ position: 'relative', border: 1, borderColor: 'divider', borderRadius: '8px', bgcolor: 'background.paper', overflow: 'hidden', height: { xs: '70vh', lg: 'calc(100vh - 230px)' }, minHeight: 560 }}>
+        <Box component="section" aria-label={t('dx.graph')} sx={{ position: 'relative', border: 1, borderColor: 'divider', borderRadius: '8px', bgcolor: 'background.paper', overflow: 'hidden', height: { xs: '70vh', lg: 'calc(100vh - 178px - var(--rq-frame, 52px))' }, minHeight: 560 }}>
           <Box role="group" aria-label={t('dx.view')} sx={{ position: 'absolute', left: 10, top: 10, zIndex: 2, display: 'flex', gap: 0.5, bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: '8px', p: 0.4 }}>
             {(['graph', 'stack'] as const).map(m => (
               <Button key={m} size="small" variant={mode === m ? 'contained' : 'text'} disableElevation aria-pressed={mode === m} onClick={() => setMode(m)} sx={{ minWidth: 0, px: 1.5 }}>

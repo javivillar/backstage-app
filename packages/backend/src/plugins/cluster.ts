@@ -39,8 +39,8 @@ async function podsByNamespace(query?: Query): Promise<Record<string, { ready: n
   return out;
 }
 
-/** Items of a list answer of @kubernetes/client-node 0.20 ({ body }) or 1.x (the list itself). */
-const items = <T>(r: unknown): T[] => (r as { body?: { items?: T[] } }).body?.items ?? (r as { items?: T[] }).items ?? [];
+/** Items of a list answer of @kubernetes/client-node. */
+const items = <T>(r: unknown): T[] => (r as { items?: T[] }).items ?? [];
 
 /** Deployments, StatefulSets, DaemonSets and Warning events of one namespace. */
 async function readWorkloads(kc: KubeConfig, ns: string): Promise<NamespaceWorkloads> {
@@ -51,18 +51,16 @@ async function readWorkloads(kc: KubeConfig, ns: string): Promise<NamespaceWorkl
     try {
       return await f();
     } catch (e) {
-      const code = (e as { statusCode?: number; response?: { statusCode?: number } }).statusCode ?? (e as { response?: { statusCode?: number } }).response?.statusCode;
+      const code = (e as { code?: number }).code;
       warnings.push(`${what} could not be read${code ? ` (${code})` : ''}`);
       return [];
     }
   };
-  // 0.20 takes the namespace as the first argument (1.x takes { namespace }): call them positionally, as 0.20 expects
-  const call = (f: unknown, self: unknown) => (f as (namespace: string) => Promise<unknown>).call(self, ns);
   const [deployments, statefulSets, daemonSets, events] = await Promise.all([
-    soft('Deployments', async () => items<K8sWorkload>(await call(apps.listNamespacedDeployment, apps))),
-    soft('StatefulSets', async () => items<K8sWorkload>(await call(apps.listNamespacedStatefulSet, apps))),
-    soft('DaemonSets', async () => items<K8sWorkload>(await call(apps.listNamespacedDaemonSet, apps))),
-    soft('Events', async () => items<K8sEvent>(await call(core.listNamespacedEvent, core))),
+    soft('Deployments', async () => items<K8sWorkload>(await apps.listNamespacedDeployment({ namespace: ns }))),
+    soft('StatefulSets', async () => items<K8sWorkload>(await apps.listNamespacedStatefulSet({ namespace: ns }))),
+    soft('DaemonSets', async () => items<K8sWorkload>(await apps.listNamespacedDaemonSet({ namespace: ns }))),
+    soft('Events', async () => items<K8sEvent>(await core.listNamespacedEvent({ namespace: ns }))),
   ]);
   return summariseWorkloads({ namespace: ns, deployments, statefulSets, daemonSets, events, warnings });
 }
@@ -77,20 +75,19 @@ async function readNetwork(kc: KubeConfig, query?: Query): Promise<ClusterNetwor
     try {
       return await f();
     } catch (e) {
-      const code = (e as { statusCode?: number; response?: { statusCode?: number } }).statusCode ?? (e as { response?: { statusCode?: number } }).response?.statusCode;
+      const code = (e as { code?: number }).code;
       warnings.push(`${what} could not be read${code ? ` (${code})` : ''}`);
       return [];
     }
   };
-  const listCustom = custom.listClusterCustomObject as unknown as (group: string, version: string, plural: string) => Promise<unknown>;
   const [namespaces, ingresses, policies, services, calico, tlsStores, certificates, pods] = await Promise.all([
     soft('Namespaces', async () => items<K8sNamespace>(await core.listNamespace())),
     soft('Ingresses', async () => items<K8sIngress>(await net.listIngressForAllNamespaces())),
     soft('NetworkPolicies', async () => items<K8sNetworkPolicy>(await net.listNetworkPolicyForAllNamespaces())),
     soft('Services', async () => items<K8sService>(await core.listServiceForAllNamespaces())),
-    soft('Calico global policies', async () => items<CalicoGlobalPolicy>(await listCustom.call(custom, 'crd.projectcalico.org', 'v1', 'globalnetworkpolicies'))),
-    soft('Traefik TLS stores', async () => items<TraefikTlsStore>(await listCustom.call(custom, 'traefik.io', 'v1alpha1', 'tlsstores'))),
-    soft('cert-manager certificates', async () => items<CertManagerCertificate>(await listCustom.call(custom, 'cert-manager.io', 'v1', 'certificates'))),
+    soft('Calico global policies', async () => items<CalicoGlobalPolicy>(await custom.listClusterCustomObject({ group: 'crd.projectcalico.org', version: 'v1', plural: 'globalnetworkpolicies' }))),
+    soft('Traefik TLS stores', async () => items<TraefikTlsStore>(await custom.listClusterCustomObject({ group: 'traefik.io', version: 'v1alpha1', plural: 'tlsstores' }))),
+    soft('cert-manager certificates', async () => items<CertManagerCertificate>(await custom.listClusterCustomObject({ group: 'cert-manager.io', version: 'v1', plural: 'certificates' }))),
     podsByNamespace(query).catch(() => {
       warnings.push('Pods per namespace could not be read (Prometheus)');
       return {};
@@ -225,9 +222,8 @@ export default createBackendPlugin({
         const readWorkspaces = async () => {
           if (!kc || !ownNamespace) return new Map<string, ReturnType<typeof workspaceState>>();
           const custom = kc.makeApiClient(CustomObjectsApi);
-          const list = custom.listNamespacedCustomObject as unknown as (g: string, v: string, ns: string, plural: string) => Promise<unknown>;
           try {
-            const r = await list.call(custom, 'tf.m.upbound.io', 'v1beta1', ownNamespace, 'workspaces');
+            const r = await custom.listNamespacedCustomObject({ group: 'tf.m.upbound.io', version: 'v1beta1', namespace: ownNamespace, plural: 'workspaces' });
             const workspaces = items<Parameters<typeof workspaceState>[0]>(r);
             return new Map(workspaces.filter(w => w.metadata.labels?.['refresquito.io/console-vm'] === 'true').map(w => [w.metadata.name, workspaceState(w)]));
           } catch {
@@ -240,9 +236,8 @@ export default createBackendPlugin({
           if (!kc || !ownNamespace) return undefined;
           if (!zoneCache || Date.now() - zoneCache.at > 60_000) {
             const core = kc.makeApiClient(CoreV1Api);
-            const read = core.readNamespacedConfigMap as unknown as (name: string, namespace: string) => Promise<unknown>;
-            const r = (await read.call(core, zoneConfigMap, ownNamespace)) as { body?: { data?: Record<string, string> }; data?: Record<string, string> };
-            const json = (r.body?.data ?? r.data ?? {})['topology.json'];
+            const r = await core.readNamespacedConfigMap({ name: zoneConfigMap, namespace: ownNamespace });
+            const json = (r.data ?? {})['topology.json'];
             if (!json) return undefined;
             zoneCache = { at: Date.now(), body: summariseZone(JSON.parse(json)) };
           }
@@ -417,29 +412,27 @@ export default createBackendPlugin({
           const batch = kc.makeApiClient(BatchV1Api);
           const net = kc.makeApiClient(NetworkingV1Api);
           const auto = kc.makeApiClient(AutoscalingV2Api);
-          type Lister = (n: string) => Promise<unknown>;
-          const call = (api: object, fn: unknown) => (fn as Lister).bind(api);
-          const kinds: Array<[string, Lister]> = [
-            ['deployments', call(apps, apps.listNamespacedDeployment)],
-            ['statefulsets', call(apps, apps.listNamespacedStatefulSet)],
-            ['daemonsets', call(apps, apps.listNamespacedDaemonSet)],
-            ['services', call(core, core.listNamespacedService)],
-            ['pods', call(core, core.listNamespacedPod)],
-            ['configmaps', call(core, core.listNamespacedConfigMap)],
-            ['ingresses', call(net, net.listNamespacedIngress)],
-            ['netpols', call(net, net.listNamespacedNetworkPolicy)],
-            ['jobs', call(batch, batch.listNamespacedJob)],
-            ['cronjobs', call(batch, batch.listNamespacedCronJob)],
-            ['hpas', call(auto, auto.listNamespacedHorizontalPodAutoscaler)],
+          const kinds: Array<[string, () => Promise<unknown>]> = [
+            ['deployments', () => apps.listNamespacedDeployment({ namespace: ns })],
+            ['statefulsets', () => apps.listNamespacedStatefulSet({ namespace: ns })],
+            ['daemonsets', () => apps.listNamespacedDaemonSet({ namespace: ns })],
+            ['services', () => core.listNamespacedService({ namespace: ns })],
+            ['pods', () => core.listNamespacedPod({ namespace: ns })],
+            ['configmaps', () => core.listNamespacedConfigMap({ namespace: ns })],
+            ['ingresses', () => net.listNamespacedIngress({ namespace: ns })],
+            ['netpols', () => net.listNamespacedNetworkPolicy({ namespace: ns })],
+            ['jobs', () => batch.listNamespacedJob({ namespace: ns })],
+            ['cronjobs', () => batch.listNamespacedCronJob({ namespace: ns })],
+            ['hpas', () => auto.listNamespacedHorizontalPodAutoscaler({ namespace: ns })],
           ];
           const lists: Record<string, Array<Record<string, unknown>>> = {};
           const errors: string[] = [];
           await Promise.all(
             kinds.map(async ([k, list]) => {
               try {
-                lists[k] = items<Record<string, unknown>>(await list(ns));
+                lists[k] = items<Record<string, unknown>>(await list());
               } catch (e) {
-                errors.push(`${k}: ${(e as { statusCode?: number }).statusCode ?? (e as Error).message}`);
+                errors.push(`${k}: ${(e as { code?: number }).code ?? (e as Error).message}`);
               }
             }),
           );

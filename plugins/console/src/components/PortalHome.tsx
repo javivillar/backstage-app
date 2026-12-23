@@ -22,7 +22,8 @@ import { Seg } from './ui-portal';
 
 const FIELDS = ['kind', 'metadata.name', 'metadata.namespace', 'metadata.title', 'metadata.annotations', 'metadata.labels', 'metadata.tags', 'spec.type', 'spec.lifecycle', 'spec.system', 'spec.owner', 'relations'];
 
-function useComponents() {
+/** The components of the catalogue, and how many APIs it has. */
+export function useComponents() {
   const catalog = useApi(catalogApiRef);
   const [state, setState] = useState<{ loading: boolean; items: Entity[]; apis: number; error?: string }>({ loading: true, items: [], apis: 0 });
   useEffect(() => {

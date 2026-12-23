@@ -34,7 +34,8 @@ import { ProgrammePage, VmDetailPage } from './InfraDetail';
 import { CisClusterPage } from './CisClusterPage';
 import { ManageHubPage, ManageServicePage } from './ManagePages';
 import { ClustersPage, YourClustersPage } from './ClustersPage';
-import { ConsoleShell, useEmbedded } from './ConsoleShell';
+import { ConsoleShell } from './ConsoleShell';
+import { readEmbed } from '../embed';
 import { ConsoleTheme } from '../theme/consoleTheme';
 import { I18nProvider } from '../i18n';
 import { DependencyExplorer } from './DependencyExplorer';
@@ -61,6 +62,7 @@ import { HeatmapPage } from './frameworks/HeatmapPage';
 import { NewFrameworkPage } from './frameworks/NewFrameworkPage';
 import { NewAppWizard } from './NewAppWizard';
 import { PortalHome } from './PortalHome';
+import { ClusterHome, PlatformHome, PortalFront } from './home/homes';
 import { PortalApisPage, PortalDocsPage, PortalQualityPage, ResolutionGroupsPage } from './PortalIndexes';
 
 /** Pages of the classic list (App) that the console has its own version of. */
@@ -86,7 +88,7 @@ const Message = ({ title, children }: { title: string; children: React.ReactNode
 export const ConsoleRouter = ({ entityContent, pages = [], apiDefinition }: { entityContent?: React.ReactNode; pages?: ConsoleClassicPage[]; apiDefinition?: React.ReactNode }) => {
   const access = useConsoleAccess();
   const cfg = useConsoleConfig();
-  const embedded = useEmbedded(useLocation().search);
+  const { embedded, lang, mode } = readEmbed(useLocation().search);
   if (access.loading) return <Progress />;
   if (!access.enabled) {
     return (
@@ -105,14 +107,17 @@ export const ConsoleRouter = ({ entityContent, pages = [], apiDefinition }: { en
   }
   return (
     <ConsolePagesContext.Provider value={pages}>
-      <I18nProvider>
-      <ConsoleTheme>
+      <I18nProvider forced={lang}>
+      <ConsoleTheme forced={mode}>
       <PortalPermissionsProvider>
       <ConsoleShell embedded={embedded}>
         {/* a page of the portal is only for who may use its area (the one table of permissions) */}
         <AreaGuard>
         <Routes>
         <Route path="/" element={<PortalHome />} />
+        <Route path="/home/platform" element={<PlatformHome />} />
+        <Route path="/home/cluster" element={<ClusterHome />} />
+        <Route path="/home/portal" element={<PortalFront />} />
         <Route path="/entity/:namespace/:kind/:name/*" element={<ConsoleEntityPage content={entityContent} apiDefinition={apiDefinition} />} />
         {/* pages the console draws itself; their classic version stays at its classic path */}
         <Route path="/cis-nodes" element={<CisNodesPage />} />

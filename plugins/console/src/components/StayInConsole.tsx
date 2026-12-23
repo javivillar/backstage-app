@@ -29,5 +29,5 @@ export const StayInConsole = ({ pages }: { pages: ConsoleClassicPage[] }) => {
 export const ConsoleHomeRedirect = () => {
   const access = useConsoleAccess();
   if (access.loading) return <Progress />;
-  return <Navigate to={access.enabled && access.allowed ? '/console' : '/home'} replace />;
+  return <Navigate to={access.enabled && access.allowed ? '/console/home/portal' : '/home'} replace />;
 };

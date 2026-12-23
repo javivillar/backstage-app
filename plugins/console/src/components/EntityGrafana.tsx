@@ -128,7 +128,7 @@ export const EntityGrafanaContent = ({ kind }: { kind: GrafanaKind }) => {
         component="iframe"
         title={`${entity.metadata.name} ${kind}`}
         src={frame}
-        sx={{ width: '100%', height: 'calc(100vh - 280px)', minHeight: 560, border: `1px solid ${rq.border}`, borderRadius: '8px', bgcolor: rq.raised }}
+        sx={{ width: '100%', height: 'calc(100vh - 228px - var(--rq-frame, 52px))', minHeight: 560, border: `1px solid ${rq.border}`, borderRadius: '8px', bgcolor: rq.raised }}
       />
       <Typography variant="caption" color="text.secondary">{t('graf.hint', { app: ann['refresquito.io/application'] || entity.metadata.name })}</Typography>
     </Box>

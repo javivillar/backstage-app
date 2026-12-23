@@ -1,4 +1,3 @@
-import { errorHandler } from '@backstage/backend-common';
 import { LoggerService } from '@backstage/backend-plugin-api';
 import { Config } from '@backstage/config';
 import express from 'express';
@@ -125,6 +124,6 @@ export async function createRouter(
     }
   });
 
-  router.use(errorHandler());
+  // errors go to the error handler of the root router of Backstage
   return router;
 }

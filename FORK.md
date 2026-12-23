@@ -47,12 +47,12 @@ upstream can realistically conflict on:**
   `@internal/plugin-keycloak` / `@internal/backstage-plugin-keycloak-backend`
   dependency line each.
 
-**Confirmed byte-identical to upstream (verified with `git diff`, not
-assumed):** `Dockerfile`, `app-config.yaml`, `app-config.production.yaml`,
-`.github/workflows/*`, and — since the 2026-09-03 extraction into
-`plugins/keycloak-backend` — `packages/backend/src/modules/scaffolder.ts`
-(it briefly carried the Keycloak scaffolder actions inline; extracting them
-restored it to upstream's exact content).
+**No longer as upstream (2026-12-23):** the image is built on Docker Hardened Images (`Dockerfile`) on the host by
+`scripts/release.sh`, because dhi.io asks for a login that GitHub does not hold; `.github/workflows` keeps only the
+checks of a pull request. The scaffolder actions of CNOE (`packages/backend/src/modules`: gitea, argocd, k8s-apply,
+sanitize, verify), `cnoe-cli`, `kubectl` and the copy of the GitLab scaffolder module are gone: no template uses them.
+The GitLab modules of Backstage stay, for the forge of a zone.
+The image is `ghcr.io/javivillar/refresquito-backstage`, private; the clusters take it from Harbor (project `refresquito`).
 
 Where the Keycloak self-service catalog templates (`javivillar/backstage-templates`)
 and the real `catalog.locations`/`keycloakAdmin` config get wired in is

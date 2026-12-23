@@ -93,9 +93,8 @@ export default createBackendPlugin({
           if (!fresh && hostKept && Date.now() - hostKept.at < 60_000) return hostKept.value;
           try {
             const core = kc.makeApiClient(CoreV1Api);
-            const read = core.readNamespacedConfigMap as unknown as (name: string, namespace: string) => Promise<unknown>;
-            const r = (await read.call(core, zoneConfigMap, ownNamespace)) as { body?: { data?: Record<string, string> }; data?: Record<string, string> };
-            const rc = JSON.parse((r.body?.data ?? r.data ?? {})['topology.json'] ?? '{}').reconcile as
+            const r = await core.readNamespacedConfigMap({ name: zoneConfigMap, namespace: ownNamespace });
+            const rc = JSON.parse((r.data ?? {})['topology.json'] ?? '{}').reconcile as
               | { error?: string | null; main?: { commit?: string; at?: string }; segregation?: { state: string; at?: string } | null; clusters?: Array<{ file?: string; state: string }> }
               | undefined;
             const value = rc?.main?.commit ? { commit: rc.main.commit, at: rc.main.at, error: rc.error ?? null, segregation: rc.segregation ?? null, clusters: Array.isArray(rc.clusters) ? rc.clusters : [] } : undefined;

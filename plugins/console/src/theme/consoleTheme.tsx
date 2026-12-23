@@ -5,6 +5,7 @@ import plex400 from '../fonts/ibm-plex-sans-latin-400-normal.woff2';
 import plex500 from '../fonts/ibm-plex-sans-latin-500-normal.woff2';
 import plex600 from '../fonts/ibm-plex-sans-latin-600-normal.woff2';
 import mono400 from '../fonts/ibm-plex-mono-latin-400-normal.woff2';
+import type { Layer } from '../layers';
 import mono500 from '../fonts/ibm-plex-mono-latin-500-normal.woff2';
 
 /**
@@ -35,6 +36,24 @@ export const DARK: RqTokens = {
   pos: { bg: '#15301f', fg: '#8fe0b2' }, neg: { bg: '#3a1a1a', fg: '#ffb3ab' }, warn: { bg: '#3a2a12', fg: '#f6c98a' }, info: { bg: '#1b3550', fg: '#9cc4f5' }, neu: { bg: '#252e38', fg: '#c9d1da' },
   shadow: '0 6px 20px rgba(0,0,0,0.5)',
 };
+
+/**
+ * The colour of each console: its bar, the deeper tone of the band of its home, its accent (menu, icons) and a soft
+ * ground for it. White text on bar and deep, and the accent on its soft ground, pass 4.5:1. The bar is the same by night.
+ */
+export type ConsoleColours = { bar: string; deep: string; accent: string; soft: string };
+const CONSOLE_COLOURS: Record<Layer, { bar: string; deep: string; light: [accent: string, soft: string]; dark: [accent: string, soft: string] }> = {
+  infra: { bar: '#2b333d', deep: '#1c222a', light: ['#2b333d', '#e3e7ec'], dark: ['#c3ccd6', '#2a333d'] },
+  cluster: { bar: '#0c4595', deep: '#08336f', light: ['#0c4595', '#d9e6f6'], dark: ['#8dbbf5', '#18334f'] },
+  portal: { bar: '#ad4300', deep: '#873400', light: ['#ad4300', '#fde6d6'], dark: ['#ffa669', '#46260f'] },
+};
+export function consoleColours(layer: Layer, mode: 'light' | 'dark'): ConsoleColours {
+  const c = CONSOLE_COLOURS[layer];
+  const [accent, soft] = c[mode];
+  return { bar: c.bar, deep: c.deep, accent, soft };
+}
+/** The colours of a console in the current theme. */
+export const useConsoleColours = (layer: Layer): ConsoleColours => consoleColours(layer, useTheme().palette.mode);
 
 export const FONT = '"IBM Plex Sans", "Helvetica Neue", Arial, system-ui, sans-serif';
 export const MONO = '"IBM Plex Mono", ui-monospace, "DejaVu Sans Mono", monospace';
@@ -131,9 +150,10 @@ const fontFaces = `
 `;
 
 /** Gives the console its own theme on top of the portal's (same mode), the fonts and the frame colour. */
-export const ConsoleTheme = ({ children }: PropsWithChildren) => {
+export const ConsoleTheme = ({ children, forced }: PropsWithChildren<{ forced?: 'light' | 'dark' }>) => {
   const outer = useTheme();
-  const theme = useMemo(() => consoleTheme(outer), [outer]);
+  // forced: the mode of the console that frames this one, for this frame only (the theme of the person is not changed)
+  const theme = useMemo(() => consoleTheme(forced && forced !== outer.palette.mode ? createTheme({ palette: { mode: forced } }) : outer), [outer, forced]);
   const t = theme.palette.mode === 'dark' ? DARK : LIGHT;
   return (
     <ThemeProvider theme={theme}>

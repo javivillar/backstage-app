@@ -22,6 +22,8 @@ import { PULLS } from './messages/pulls';
 import { NAVIGATOR } from './messages/navigator';
 import { NETWORKS } from './messages/networks';
 import { SERVERS } from './messages/servers';
+import { FRAME } from './messages/frame';
+import { HELP } from './messages/help';
 
 /**
  * The languages of the console: English and Spanish. Texts live in MESSAGES by key; a page calls t('key', {n: 3}).
@@ -131,7 +133,7 @@ const SHELL: Messages = {
   'page.activepieces': { en: 'Workflow integration', es: 'Integración de flujos' },
 };
 
-export const MESSAGES: Messages = { ...SHELL, ...ZONE, ...CLUSTER, ...PORTAL, ...ENTITY, ...CONTINUITY, ...MONITORING, ...MANAGE, ...BUSINESS_MAP, ...BUSINESS_MAP_DASHBOARDS, ...DEVELOPMENT, ...INTERCONNECTION, ...ACCESS_ADMIN, ...PROGRAMMES, ...ORGANISATION, ...PRICES, ...PROTECTION, ...SECRETS, ...NAVIGATOR, ...PULLS, ...NETWORKS, ...CHANGES, ...SERVERS };
+export const MESSAGES: Messages = { ...SHELL, ...ZONE, ...CLUSTER, ...PORTAL, ...ENTITY, ...CONTINUITY, ...MONITORING, ...MANAGE, ...BUSINESS_MAP, ...BUSINESS_MAP_DASHBOARDS, ...DEVELOPMENT, ...INTERCONNECTION, ...ACCESS_ADMIN, ...PROGRAMMES, ...ORGANISATION, ...PRICES, ...PROTECTION, ...SECRETS, ...NAVIGATOR, ...PULLS, ...NETWORKS, ...CHANGES, ...SERVERS, ...FRAME, ...HELP };
 
 const KEY = 'rq-console-lang';
 
@@ -157,8 +159,9 @@ type I18n = { lang: Lang; setLang: (l: Lang) => void; t: (key: string, vars?: Re
 
 const Ctx = createContext<I18n>({ lang: 'en', setLang: () => {}, t: (k, v) => translate('en', k, v), has: k => k in MESSAGES });
 
-export const I18nProvider = ({ children }: PropsWithChildren) => {
-  const [lang, set] = useState<Lang>(firstLang);
+/** forced: the language of the console that frames this one; it is not saved. */
+export const I18nProvider = ({ children, forced }: PropsWithChildren<{ forced?: Lang }>) => {
+  const [lang, set] = useState<Lang>(() => forced ?? firstLang());
   const setLang = useCallback((l: Lang) => {
     set(l);
     try {

@@ -35,7 +35,7 @@
  */
 import { coreServices, createBackendPlugin } from '@backstage/backend-plugin-api';
 import { catalogServiceRef } from '@backstage/plugin-catalog-node';
-import { AppsV1Api, BatchV1Api, CoreV1Api, CustomObjectsApi, KubeConfig } from '@kubernetes/client-node';
+import { AppsV1Api, BatchV1Api, CoreV1Api, CustomObjectsApi, KubeConfig, PatchStrategy, setHeaderOptions } from '@kubernetes/client-node';
 import express from 'express';
 import Router from 'express-promise-router';
 import { mayAct, ownerRef, ownsEntity } from './clusterActions';
@@ -82,10 +82,10 @@ import {
 import { ensureViewsTable, ViewStore } from './appSecretsStore';
 
 const NAMESPACE = 'backstage.io/kubernetes-namespace';
-const items = (r: unknown): unknown[] => (r as { body?: { items?: unknown[] } })?.body?.items ?? (r as { items?: unknown[] })?.items ?? [];
-const MERGE_PATCH = { headers: { 'Content-Type': 'application/merge-patch+json' } };
+const items = (r: unknown): unknown[] => (r as { items?: unknown[] })?.items ?? [];
+const MERGE_PATCH = setHeaderOptions('Content-Type', PatchStrategy.MergePatch);
 const APPLICATION = 'refresquito.io/application';
-const codeOf = (e: unknown) => (e as { statusCode?: number }).statusCode ?? (e as { response?: { statusCode?: number } }).response?.statusCode ?? (e as { code?: number }).code;
+const codeOf = (e: unknown) => (e as { code?: number }).code;
 
 export default createBackendPlugin({
   pluginId: 'app-secrets',
@@ -168,10 +168,8 @@ export default createBackendPlugin({
         const declarationsOf = async (w: Pick<Asks, 'namespace' | 'instance'>): Promise<Declarations | undefined> => {
           if (!kc || !w.instance) return undefined;
           const core = kc.makeApiClient(CoreV1Api);
-          const read = core.readNamespacedConfigMap as unknown as (name: string, namespace: string) => Promise<unknown>;
           try {
-            const r = (await read.call(core, declaredMapName(w.instance.release), w.namespace)) as { body?: unknown };
-            const map = (r?.body ?? r) as { data?: Record<string, string> };
+            const map = await core.readNamespacedConfigMap({ name: declaredMapName(w.instance.release), namespace: w.namespace });
             return readDeclarations(map.data?.[DECLARED_MAP_KEY], w.instance.release);
           } catch (e) {
             const code = codeOf(e);
@@ -211,12 +209,11 @@ export default createBackendPlugin({
             const apps = kc.makeApiClient(AppsV1Api);
             const batch = kc.makeApiClient(BatchV1Api);
             const custom = kc.makeApiClient(CustomObjectsApi);
-            // 0.20 takes the namespace as the first argument (1.x takes { namespace }): called positionally
-            const call = (f: unknown, self: unknown) => (f as (namespace: string) => Promise<unknown>).call(self, w.namespace);
+            const ns = { namespace: w.namespace };
             let secrets: RawSecret[];
             try {
               // the values come with the list and stop here: secretOf keeps the names only
-              secrets = items(await call(core.listNamespacedSecret, core)).map(secretOf).filter((s): s is RawSecret => Boolean(s));
+              secrets = items(await core.listNamespacedSecret(ns)).map(secretOf).filter((s): s is RawSecret => Boolean(s));
             } catch (e) {
               const code = codeOf(e);
               if (code !== 403 && code !== 404) throw e;
@@ -233,17 +230,16 @@ export default createBackendPlugin({
                 return [];
               }
             };
-            const list = custom.listNamespacedCustomObject as unknown as (g: string, v: string, ns: string, plural: string) => Promise<unknown>;
-            const kinds: Array<[string, unknown, unknown]> = [
-              ['Deployment', apps.listNamespacedDeployment, apps],
-              ['StatefulSet', apps.listNamespacedStatefulSet, apps],
-              ['DaemonSet', apps.listNamespacedDaemonSet, apps],
-              ['CronJob', batch.listNamespacedCronJob, batch],
-              ['Job', batch.listNamespacedJob, batch],
+            const kinds: Array<[string, () => Promise<unknown>]> = [
+              ['Deployment', () => apps.listNamespacedDeployment(ns)],
+              ['StatefulSet', () => apps.listNamespacedStatefulSet(ns)],
+              ['DaemonSet', () => apps.listNamespacedDaemonSet(ns)],
+              ['CronJob', () => batch.listNamespacedCronJob(ns)],
+              ['Job', () => batch.listNamespacedJob(ns)],
             ];
             const [externals, ...workloads] = await Promise.all([
-              soft('ExternalSecrets', () => list.call(custom, 'external-secrets.io', 'v1', w.namespace, 'externalsecrets')),
-              ...kinds.map(([kind, f, self]) => soft(`${kind}s`, () => call(f, self))),
+              soft('ExternalSecrets', () => custom.listNamespacedCustomObject({ group: 'external-secrets.io', version: 'v1', plural: 'externalsecrets', ...ns })),
+              ...kinds.map(([kind, list]) => soft(`${kind}s`, list)),
             ]);
             const uses: RawUse[] = workloads.flatMap((found, i) => found.flatMap(x => usesOf(kinds[i][0], x)));
             const declared = await declarationsOf(w);
@@ -299,8 +295,7 @@ export default createBackendPlugin({
               let platform = true;
               try {
                 const custom = kc.makeApiClient(CustomObjectsApi);
-                const list = custom.listNamespacedCustomObject as unknown as (g: string, v: string, ns: string, plural: string) => Promise<unknown>;
-                const ext = items(await list.call(custom, 'external-secrets.io', 'v1', w.namespace, 'externalsecrets')).map(externalOf).find(e => e?.target === ask.secret);
+                const ext = items(await custom.listNamespacedCustomObject({ group: 'external-secrets.io', version: 'v1', namespace: w.namespace, plural: 'externalsecrets' })).map(externalOf).find(e => e?.target === ask.secret);
                 platform = Boolean(ext && !ext.generator);
               } catch (e) {
                 logger.warn(`app-secrets: the ExternalSecrets of ${w.namespace} could not be read: ${(e as Error).message}`);
@@ -313,11 +308,9 @@ export default createBackendPlugin({
               }
             }
             const core = kc.makeApiClient(CoreV1Api);
-            const read = core.readNamespacedSecret as unknown as (name: string, namespace: string) => Promise<unknown>;
             let found: { type?: string; data?: Record<string, string> };
             try {
-              const r = (await read.call(core, ask.secret, w.namespace)) as { body?: unknown };
-              found = (r?.body ?? r) as typeof found;
+              found = await core.readNamespacedSecret({ name: ask.secret, namespace: w.namespace });
             } catch (e) {
               const code = codeOf(e);
               if (code === 404) throw new SecretError(`There is no secret ${ask.secret} in ${w.namespace}.`);
@@ -356,9 +349,8 @@ export default createBackendPlugin({
         const holds = async (namespace: string, secret: string): Promise<boolean | undefined> => {
           if (!kc) return undefined;
           const core = kc.makeApiClient(CoreV1Api);
-          const read = core.readNamespacedSecret as unknown as (name: string, namespace: string) => Promise<unknown>;
           try {
-            await read.call(core, secret, namespace);
+            await core.readNamespacedSecret({ name: secret, namespace });
             return true;
           } catch (e) {
             return codeOf(e) === 404 ? false : undefined;
@@ -399,10 +391,9 @@ export default createBackendPlugin({
             const row = { user: w.user, entity: entityOf(req), namespace: w.namespace, secret, key: '*', reason: 'Removed from the tab Secrets', action: 'removed' as const };
             const at = await store.add({ ...row, result: 'done' });
             const core = kc.makeApiClient(CoreV1Api);
-            const remove = core.deleteNamespacedSecret as unknown as (name: string, namespace: string) => Promise<unknown>;
             let deleted = false;
             try {
-              await remove.call(core, secret, w.namespace);
+              await core.deleteNamespacedSecret({ name: secret, namespace: w.namespace });
               deleted = true;
             } catch (e) {
               const code = codeOf(e);
@@ -455,9 +446,7 @@ export default createBackendPlugin({
             // the record first: a value is never set without its row
             const at = await store.add({ ...row, result: 'done' });
             const core = kc.makeApiClient(CoreV1Api);
-            const patch = core.patchNamespacedSecret as unknown as (name: string, namespace: string, body: object, pretty?: string, dryRun?: string, fieldManager?: string, fieldValidation?: string, force?: boolean, options?: typeof MERGE_PATCH) => Promise<unknown>;
-            const create = core.createNamespacedSecret as unknown as (namespace: string, body: object) => Promise<unknown>;
-            const patchIt = () => patch.call(core, one.secret, w.namespace, valuePatch(ask.key, ask.value), undefined, undefined, undefined, undefined, undefined, MERGE_PATCH);
+            const patchIt = () => core.patchNamespacedSecret({ name: one.secret, namespace: w.namespace, body: valuePatch(ask.key, ask.value) }, MERGE_PATCH);
             let created = false;
             try {
               try {
@@ -465,7 +454,7 @@ export default createBackendPlugin({
               } catch (e) {
                 if (codeOf(e) !== 404) throw e;
                 try {
-                  await create.call(core, w.namespace, valueSecret(one.secret, ask.key, ask.value));
+                  await core.createNamespacedSecret({ namespace: w.namespace, body: valueSecret(one.secret, ask.key, ask.value) });
                   created = true;
                 } catch (e2) {
                   // someone made it meanwhile: set the value in theirs
@@ -485,10 +474,9 @@ export default createBackendPlugin({
             const notRestarted: string[] = [];
             if (ask.restart) {
               const apps = kc.makeApiClient(AppsV1Api);
-              const roll = apps.patchNamespacedDeployment as unknown as typeof patch;
               for (const d of one.workloads.filter(x => x.kind === 'Deployment')) {
                 try {
-                  await roll.call(apps, d.name, w.namespace, restartPatch(new Date()), undefined, undefined, undefined, undefined, undefined, MERGE_PATCH);
+                  await apps.patchNamespacedDeployment({ name: d.name, namespace: w.namespace, body: restartPatch(new Date()) }, MERGE_PATCH);
                   restarted.push(d.name);
                 } catch (e) {
                   logger.warn(`app-secrets: ${w.namespace}/${d.name} could not be restarted: ${codeOf(e) ?? (e as Error).message}`);

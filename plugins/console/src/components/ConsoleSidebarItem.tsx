@@ -6,5 +6,5 @@ import { useConsoleAccess } from '../access';
 export const ConsoleSidebarItem = () => {
   const { enabled, allowed } = useConsoleAccess();
   if (!enabled || !allowed) return null;
-  return <SidebarItem icon={DashboardCustomizeIcon} to="console" text="Console (beta)" />;
+  return <SidebarItem icon={DashboardCustomizeIcon} to="console/home/portal" text="Console (beta)" />;
 };

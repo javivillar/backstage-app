@@ -225,7 +225,7 @@ export const ManageObjectsView = ({ kind }: { kind: Kind }) => {
           {rows.length === 0 && <Typography color="text.secondary" sx={{ p: 1 }}>{q ? tx('Nothing matches.', 'Nada coincide.') : tx('None yet.', 'Aún no hay ninguno.')}</Typography>}
         </Box>
         {picked && (
-          <Box sx={{ border: 1, borderColor: 'divider', borderRadius: '8px', p: 2, bgcolor: 'background.paper', display: 'grid', gap: 1, position: { lg: 'sticky' }, top: 12 }}>
+          <Box sx={{ border: 1, borderColor: 'divider', borderRadius: '8px', p: 2, bgcolor: 'background.paper', display: 'grid', gap: 1, position: { lg: 'sticky' }, top: 'calc(var(--rq-top, 0px) + 12px)' }}>
             <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{kind.title(picked.r)}</Typography>
             <Box>{where(picked)}</Box>
             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>

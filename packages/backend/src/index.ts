@@ -1,5 +1,4 @@
 import { createBackend } from '@backstage/backend-defaults';
-import { cnoeScaffolderActions } from './modules/scaffolder';
 import {
   authModuleKeycloakOIDCProvider,
   catalogKeycloakModule,
@@ -82,9 +81,6 @@ if (process.env.GITHUB_TOKEN) {
   backend.add(import('@backstage/plugin-scaffolder-backend-module-github'));
 }
 backend.add(import('@backstage/plugin-scaffolder-backend-module-gitlab'));
-
-// CNOE custom scaffolder actions (gitea publish, argocd, k8s-apply, sanitize, verify)
-backend.add(cnoeScaffolderActions);
 
 // Keycloak self-service scaffolder actions (create/update/delete users,
 // groups, clients) — see plugins/keycloak-backend.

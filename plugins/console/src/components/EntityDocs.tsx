@@ -96,7 +96,7 @@ export const EntityDocsContent = () => {
   const source = entity.metadata.annotations?.['backstage.io/techdocs-ref']?.replace(/^url:|^dir:/, '');
   return (
     <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: '230px minmax(0, 1fr) 200px' }, alignItems: 'start' }}>
-      <Box component="nav" aria-label="Pages" sx={{ border: 1, borderColor: 'divider', borderRadius: '8px', p: 1.25, bgcolor: 'background.paper', display: 'grid', gap: 0.25, position: { lg: 'sticky' }, top: 12 }}>
+      <Box component="nav" aria-label="Pages" sx={{ border: 1, borderColor: 'divider', borderRadius: '8px', p: 1.25, bgcolor: 'background.paper', display: 'grid', gap: 0.25, position: { lg: 'sticky' }, top: 'calc(var(--rq-top, 0px) + 12px)' }}>
         <TextField size="small" placeholder="Find a page" value={q} onChange={e => setQ(e.target.value)} inputProps={{ 'aria-label': 'Find a page' }} sx={{ mb: 0.5 }} />
         {nav.length === 0 && (
           <Typography variant="body2" color="text.secondary" sx={{ p: 1 }}>
@@ -148,7 +148,7 @@ export const EntityDocsContent = () => {
           </>
         )}
       </Box>
-      <Box component="aside" aria-label="On this page" sx={{ display: { xs: 'none', lg: 'grid' }, gap: 0.5, position: 'sticky', top: 12, fontSize: 13.5 }}>
+      <Box component="aside" aria-label="On this page" sx={{ display: { xs: 'none', lg: 'grid' }, gap: 0.5, position: 'sticky', top: 'calc(var(--rq-top, 0px) + 12px)', fontSize: 13.5 }}>
         <Typography variant="caption" sx={{ fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase' }} color="text.secondary">
           On this page
         </Typography>

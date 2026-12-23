@@ -248,7 +248,7 @@ export const MonitoringPage = () => {
                 component="iframe"
                 title={`${target.title} · ${board.title}`}
                 src={grafanaUrl(base, board.uid, { range, theme, kiosk: true })}
-                sx={{ width: '100%', height: 'calc(100vh - 330px)', minHeight: 560, border: `1px solid ${rq.border}`, borderRadius: '8px', bgcolor: rq.raised }}
+                sx={{ width: '100%', height: 'calc(100vh - 278px - var(--rq-frame, 52px))', minHeight: 560, border: `1px solid ${rq.border}`, borderRadius: '8px', bgcolor: rq.raised }}
               />
               <Typography variant="caption" color="text.secondary">{t('mon.hint')}</Typography>
             </>

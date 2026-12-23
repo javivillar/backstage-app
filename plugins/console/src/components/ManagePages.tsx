@@ -579,7 +579,7 @@ const SectionView = ({ section, product }: { section: Section; product: string }
         {rows.length === 0 && <Typography color="text.secondary">Nothing{q ? ' matches' : ''}.</Typography>}
       </Box>
       {picked && (
-        <Box sx={{ border: 1, borderColor: 'divider', borderRadius: '8px', p: 2, bgcolor: 'background.paper', display: 'grid', gap: 1, position: { lg: 'sticky' }, top: 12 }}>
+        <Box sx={{ border: 1, borderColor: 'divider', borderRadius: '8px', p: 2, bgcolor: 'background.paper', display: 'grid', gap: 1, position: { lg: 'sticky' }, top: 'calc(var(--rq-top, 0px) + 12px)' }}>
           <Typography sx={{ fontWeight: 600 }}>{section.title(picked)}</Typography>
           {section.manage && <ManageRowActions key={nameOf(picked)} m={section.manage} name={nameOf(picked)} />}
           {urlOf(picked) && (

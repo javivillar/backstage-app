@@ -273,7 +273,7 @@ const QualityMatrix = ({ rows, checks, all, passed, components, check, setCheck 
       <Section title={tr('q.matrix')} meta={tr('q.score', { pct, passed, all, n: components })} action={check ? <Button size="small" onClick={() => setCheck(undefined)}>{tr('q.showAll')}</Button> : undefined} flush>
         {/* the table scrolls inside its box, so the names of the checks stay in sight; opacity 1: the classic theme
             fades every table header, and a see-through sticky header shows the rows behind it */}
-        <Box sx={{ maxHeight: 'calc(100vh - 32px)', overflow: 'auto' }}>
+        <Box sx={{ maxHeight: 'calc(100vh - 32px - var(--rq-top, 0px))', overflow: 'auto' }}>
         <Box component="table" sx={{ width: '100%', borderCollapse: 'separate', borderSpacing: 0, fontSize: 14, '& th, & td': { borderBottom: `1px solid ${t.rule}` }, '& thead th': { position: 'sticky', top: 0, zIndex: 1, bgcolor: t.sheet, opacity: 1 } }}>
           <thead>
             <tr>
