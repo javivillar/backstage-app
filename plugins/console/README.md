@@ -107,9 +107,9 @@ App passes `consoleEntityPage` (entityPage plus those tabs); the classic portal 
 
 ## Trying a branch before merging
 
-`build-and-push.yaml` also runs by hand on any branch (`gh workflow run build-and-push.yaml --ref <branch>`) and tags
-that image `preview-<sha>`. Put it on the preview instance only (`backstage.consolePreview.image.tag`), with the chart
-that is already deployed; the Backstage in use only takes main images (`<sha>`), so a preview image never reaches it.
+`scripts/release.sh --preview` builds, tests and scans the checked-out commit on the host and pushes it with the tag
+`preview-<sha>`. Put it on the preview instance only (`backstage.consolePreview.image.tag`), with the chart
+that is already deployed; the Backstage in use only takes images of main (`<sha>`), so a preview image never reaches it.
 
 ## Classic pages in the console
 
