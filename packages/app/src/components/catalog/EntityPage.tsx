@@ -151,10 +151,6 @@ import {
   isApacheSparkAvailable,
 } from '@internal/plugin-apache-spark';
 import {
-  EntityTerraformContent,
-  isTerraformAvailable,
-} from '@internal/plugin-terraform';
-import {
   EntityArgoCDHistoryCard,
   EntityArgoCDOverviewCard,
   isArgocdAvailable,
@@ -494,13 +490,6 @@ const serviceEntityPageWith = (extra?: ReactNode, overview?: ReactElement, Layou
       <EntityApacheSparkContent />
     </EntityLayout.Route>
     <EntityLayout.Route
-      path="/terraform"
-      title={tabLabel(<Storage />, 'Terraform')}
-      if={isTerraformAvailable}
-    >
-      <EntityTerraformContent />
-    </EntityLayout.Route>
-    <EntityLayout.Route
       path="/datahub"
       title={tabLabel(<Dataset />, 'Data governance')}
       if={isDatahubAvailable}
@@ -564,13 +553,6 @@ const websiteEntityPageWith = (extra?: ReactNode, overview?: ReactElement, Layou
       if={isApacheSparkAvailable}
     >
       <EntityApacheSparkContent />
-    </EntityLayout.Route>
-    <EntityLayout.Route
-      path="/terraform"
-      title={tabLabel(<Storage />, 'Terraform')}
-      if={isTerraformAvailable}
-    >
-      <EntityTerraformContent />
     </EntityLayout.Route>
     <EntityLayout.Route
       path="/datahub"
