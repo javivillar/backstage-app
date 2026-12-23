@@ -52,6 +52,7 @@ upstream can realistically conflict on:**
 checks of a pull request. The scaffolder actions of CNOE (`packages/backend/src/modules`: gitea, argocd, k8s-apply,
 sanitize, verify), `cnoe-cli`, `kubectl` and the copy of the GitLab scaffolder module are gone: no template uses them.
 The GitLab modules of Backstage stay, for the forge of a zone.
+The image is `ghcr.io/javivillar/refresquito-backstage`, private; the clusters take it from Harbor (project `refresquito`).
 
 Where the Keycloak self-service catalog templates (`javivillar/backstage-templates`)
 and the real `catalog.locations`/`keycloakAdmin` config get wired in is
