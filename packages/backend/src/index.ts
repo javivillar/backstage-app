@@ -260,11 +260,7 @@ backend.add(techInsightsModuleSupplyChain);
 // configured -- see plugins/gravitee-backend/README.md.
 backend.add(graviteeManagerPlugin);
 
-// Terraform backend
-if (process.env.MOCK_MODE !== 'true') {
-  backend.add(import('@internal/backstage-plugin-terraform-backend'));
-} else {
-  backend.add(import('./plugins/mock-terraform'));
+if (process.env.MOCK_MODE === 'true') {
   backend.add(import('./plugins/mock-argocd'));
 }
 

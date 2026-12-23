@@ -109,17 +109,6 @@ export default createBackendPlugin({
             return res.json(argoWorkflows);
           }
 
-          // Secrets (for terraform)
-          if (proxyPath.includes('/secrets/')) {
-            logger.info(`Mock K8s: serving mock secret for ${proxyPath}`);
-            const terraformState = loadFixture('terraform-state.json');
-            return res.json({
-              data: {
-                tfstate: Buffer.from(JSON.stringify(terraformState)).toString('base64'),
-              },
-            });
-          }
-
           logger.warn(`Mock K8s: no fixture for proxy path: ${proxyPath}`);
           return res.status(404).json({ error: 'No mock fixture for this path' });
         });
