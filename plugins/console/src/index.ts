@@ -5,6 +5,7 @@ export { ConsoleHomeRedirect, StayInConsole } from './components/StayInConsole';
 export type { ConsoleClassicPage } from './pages';
 export { EntityNetworkContent, EntityUserJourneyContent } from './components/EntityNetwork';
 export { EntityLiveContent } from './components/EntityLive';
+export { EntityCallsContent, hasCalls } from './components/EntityCalls';
 export { EntityLoggingContent, EntityPerformanceContent, hasGrafanaDashboard } from './components/EntityGrafana';
 export { EntityDataContent, hasDataProduct } from './components/EntityData';
 export { EntityProtectionContent } from './components/protection/Protection';
