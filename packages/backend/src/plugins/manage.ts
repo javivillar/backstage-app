@@ -3,7 +3,7 @@ import { coreServices, createBackendPlugin } from '@backstage/backend-plugin-api
 import { catalogServiceRef } from '@backstage/plugin-catalog-node';
 import express, { Router } from 'express';
 import { mayAct, ownsEntity } from './clusterActions';
-import { GitHubFiles, PlatformReadOnlyError, platformReadOnly, PR_PREFIX } from './clusterVms';
+import { GitHubFiles, githubRefusal, platformRefusal, PR_PREFIX, ReadOnlyError } from './clusterVms';
 import { cancelHandler, PullReader, pullsHandler } from './consolePulls';
 // the kinds of object of IAM, API management, Data management and Business intelligence (each file registers its own)
 import './manageHandlersIam';
@@ -106,8 +106,8 @@ export default createBackendPlugin({
       async init({ httpRouter, httpAuth, userInfo, config, logger, catalog }) {
         const groups = config.getOptionalStringArray('console.actions.groups') ?? PORTAL_ADMIN_GROUPS;
         const token = config.getOptionalConfigArray('integrations.github')?.[0]?.getOptionalString('token');
-        const readOnly = platformReadOnly(config);
-        const services = new GitHubFiles(config.getOptionalString('console.manage.repo') ?? 'javivillar/refresquito-services', config.getOptionalString('console.manage.branch') ?? 'main', token, undefined, readOnly);
+        const refusal = platformRefusal(config);
+        const services = new GitHubFiles(config.getOptionalString('console.manage.repo') ?? 'javivillar/refresquito-services', config.getOptionalString('console.manage.branch') ?? 'main', token, undefined, refusal);
 
         /** The repository of an application (`repository` of its file of the app-of-apps), at its default branch. */
         const repos = new Map<string, { at: number; files: GitHubFiles }>();
@@ -123,7 +123,7 @@ export default createBackendPlugin({
           });
           if (!res.ok) throw new ChangeError(404, `GitHub answered ${res.status} for the repository ${repo} of ${app}.`);
           const branch = ((await res.json()) as { default_branch?: string }).default_branch ?? 'main';
-          const files = new GitHubFiles(repo, branch, token);
+          const files = new GitHubFiles(repo, branch, token, undefined, githubRefusal(config));
           repos.set(app, { at: Date.now(), files });
           return files;
         };
@@ -158,13 +158,13 @@ export default createBackendPlugin({
         const router = Router();
         // the Manage pull requests of refresquito-services and where each one stands (those of the repositories of
         // the applications, their dashboards, are only in /pending)
-        const managePulls = new PullReader(config.getOptionalString('console.manage.repo') ?? 'javivillar/refresquito-services', config.getOptionalString('console.manage.branch') ?? 'main', token, undefined, undefined, readOnly);
+        const managePulls = new PullReader(config.getOptionalString('console.manage.repo') ?? 'javivillar/refresquito-services', config.getOptionalString('console.manage.branch') ?? 'main', token, undefined, undefined, refusal);
         router.get('/pulls', pullsHandler(managePulls, () => [`${PR_PREFIX}${SLUG}`], who, m => logger.warn(`manage: ${m}`)));
         router.post('/pulls/:number/cancel', cancelHandler(managePulls, () => [`${PR_PREFIX}${SLUG}`], who, m => logger.info(`manage: ${m}`)));
         router.use(express.json({ limit: '1mb' })); // a dashboard exported from Grafana
         const fail = (res: express.Response, e: unknown) => {
           if (e instanceof ChangeError) res.status(e.status).json({ error: e.message, errors: e.errors });
-          else if (e instanceof PlatformReadOnlyError) res.status(e.status).json({ error: e.message });
+          else if (e instanceof ReadOnlyError) res.status(e.status).json({ error: e.message });
           else {
             logger.warn(`manage: ${(e as Error).message}`);
             res.status(502).json({ error: (e as Error).message });

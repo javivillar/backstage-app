@@ -1,7 +1,7 @@
 import { ConfigReader } from '@backstage/config';
 import type { Entity } from '@backstage/catalog-model';
-import { PLATFORM_READ_ONLY, platformReadOnly } from './clusterVms';
-import { changesPlatformRepository, PlatformTemplatesProcessor } from './platformReadOnly';
+import { GITHUB_READ_ONLY, githubRefusal, PLATFORM_READ_ONLY, platformRefusal } from './clusterVms';
+import { changesPlatformRepository, PlatformTemplatesProcessor, writesGitHub } from './platformReadOnly';
 
 const template = (...steps: Array<{ action: string; repoUrl?: string }>): Entity => ({
   apiVersion: 'scaffolder.backstage.io/v1beta3',
@@ -29,15 +29,36 @@ describe('software templates of a portal that cannot change the platform reposit
     expect(changesPlatformRepository({ apiVersion: 'v1', kind: 'Component', metadata: { name: 'c' }, spec: {} })).toBe(false);
   });
 
-  it('the catalog refuses those templates, saying why', async () => {
-    const p = new PlatformTemplatesProcessor();
-    await expect(p.preProcessEntity(template(pr('refresquito-services')))).rejects.toThrow(PLATFORM_READ_ONLY);
-    const other = template(pr('orders'));
-    await expect(p.preProcessEntity(other)).resolves.toBe(other);
+  it('knows the ones that write GitHub at all', () => {
+    for (const action of ['publish:github', 'publish:github:pull-request', 'github:actions:dispatch', 'github:repo:push', 'refresquito:business-model:pull-request', 'datahub:request-vocabulary']) {
+      expect(writesGitHub(template({ action: 'fetch:template' }, { action }))).toBe(true);
+    }
+    for (const action of ['keycloak:create-user', 'fetch:plain:file', 'catalog:register', 'publish:gitlab', 'datahub:deprecate']) {
+      expect(writesGitHub(template({ action }))).toBe(false);
+    }
   });
 
-  it('is off unless console.platformRepoReadOnly', () => {
-    expect(platformReadOnly(new ConfigReader({}))).toBe(false);
-    expect(platformReadOnly(new ConfigReader({ console: { platformRepoReadOnly: true } }))).toBe(true);
+  it('the catalog refuses the templates each setting is about, saying why', async () => {
+    const platform = template(pr('refresquito-services'));
+    const app = template(pr('orders'));
+    const other = template({ action: 'keycloak:create-user' });
+    const p = new PlatformTemplatesProcessor({ platform: true, github: false });
+    await expect(p.preProcessEntity(platform)).rejects.toThrow(PLATFORM_READ_ONLY);
+    await expect(p.preProcessEntity(app)).resolves.toBe(app);
+    const both = new PlatformTemplatesProcessor({ platform: true, github: true });
+    await expect(both.preProcessEntity(platform)).rejects.toThrow(PLATFORM_READ_ONLY);
+    await expect(both.preProcessEntity(app)).rejects.toThrow(GITHUB_READ_ONLY);
+    await expect(both.preProcessEntity(other)).resolves.toBe(other);
+    const github = new PlatformTemplatesProcessor({ platform: false, github: true });
+    await expect(github.preProcessEntity(platform)).rejects.toThrow(GITHUB_READ_ONLY);
+  });
+
+  it('is off unless console.platformRepoReadOnly / console.githubReadOnly, each on its own', () => {
+    expect(platformRefusal(new ConfigReader({}))).toBeUndefined();
+    expect(githubRefusal(new ConfigReader({}))).toBeUndefined();
+    const platform = new ConfigReader({ console: { platformRepoReadOnly: true } });
+    expect([platformRefusal(platform), githubRefusal(platform)]).toEqual([PLATFORM_READ_ONLY, undefined]);
+    const github = new ConfigReader({ console: { githubReadOnly: true } });
+    expect([platformRefusal(github), githubRefusal(github)]).toEqual([undefined, GITHUB_READ_ONLY]);
   });
 });

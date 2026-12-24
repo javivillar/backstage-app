@@ -8,7 +8,7 @@ import { catalogServiceRef } from '@backstage/plugin-catalog-node';
 import { type ActionRecord, ArgoClient, type ArgoInstance, mayAct, NAME, ownsEntity, WORKLOAD_KINDS } from './clusterActions';
 import { summariseZone, type ZoneView } from './clusterZone';
 import { cancelHandler, PullReader, pullsHandler } from './consolePulls';
-import { type ComponentRequest, componentName, type ConsolePull, GitHubFiles, PlatformReadOnlyError, platformReadOnly, refuse, refuseComponent, type VmPolicy, type VmRequest, vmFileName, workspaceState } from './clusterVms';
+import { type ComponentRequest, componentName, type ConsolePull, GitHubFiles, ReadOnlyError, platformRefusal, refuse, refuseComponent, type VmPolicy, type VmRequest, vmFileName, workspaceState } from './clusterVms';
 import { actionRequest, addSegregation, type ClusterFile, clusterFileName, deleteCluster, refuseCluster, removeSegregation, scaleCluster, segregationNetworks, segregationPullText } from './clusterInfra';
 import { deleteServer, jumpListsOf, refuseServer, type ServerFile, serverDeletePullText, serverFileName, serverPullText, serverSlug, serverVmName } from './clusterServers';
 import { type ClusterOverview, prometheusQuery, type Query, readOverview } from './clusterOverview';
@@ -210,8 +210,8 @@ export default createBackendPlugin({
 
         // the VMs requested from the console, as code: files of console-vms-oneke in refresquito-services (main)
         const ghToken = config.getOptionalConfigArray('integrations.github')?.[0]?.getOptionalString('token');
-        const readOnly = platformReadOnly(config);
-        const vmRepo = new GitHubFiles(config.getOptionalString('console.vms.repo') ?? 'javivillar/refresquito-services', config.getOptionalString('console.vms.branch') ?? 'main', ghToken, undefined, readOnly);
+        const refusal = platformRefusal(config);
+        const vmRepo = new GitHubFiles(config.getOptionalString('console.vms.repo') ?? 'javivillar/refresquito-services', config.getOptionalString('console.vms.branch') ?? 'main', ghToken, undefined, refusal);
         const vmChart = config.getOptionalString('console.vms.chart') ?? 'charts/console-vms-oneke';
         const readRequests = async (): Promise<{ policy: VmPolicy; vms: Array<VmRequest & { file: string; sha: string }> }> => {
           const [policy, files] = await Promise.all([vmRepo.get(`${vmChart}/policy.json`), vmRepo.list(`${vmChart}/vms`)]);
@@ -245,7 +245,7 @@ export default createBackendPlugin({
           return zoneCache.body;
         };
         // the infrastructure as code: network.toml and clusters/*.json of the opennebula repository (the host follows main)
-        const infraRepo = new GitHubFiles(config.getOptionalString('console.infra.repo') ?? 'javivillar/opennebula', config.getOptionalString('console.infra.branch') ?? 'main', ghToken, undefined, readOnly);
+        const infraRepo = new GitHubFiles(config.getOptionalString('console.infra.repo') ?? 'javivillar/opennebula', config.getOptionalString('console.infra.branch') ?? 'main', ghToken, undefined, refusal);
         const infraDir = config.getOptionalString('console.infra.dir') ?? 'configuration';
         const readClusterFiles = async (): Promise<Array<ClusterFile & { file: string; sha: string }>> => {
           const files = (await infraRepo.list(`${infraDir}/clusters`)).filter(f => f.name.endsWith('.json'));
@@ -268,8 +268,8 @@ export default createBackendPlugin({
         // where the requests of the console stand (the checks of each open pull request), for the lists of requests:
         // repo=infra (segregations, clusters, interconnection) | repo=vms (virtual machines and components)
         const requestPulls: Record<string, { reader: PullReader; prefixes: string[] }> = {
-          infra: { reader: new PullReader(config.getOptionalString('console.infra.repo') ?? 'javivillar/opennebula', config.getOptionalString('console.infra.branch') ?? 'main', ghToken, undefined, undefined, readOnly), prefixes: ['console/'] },
-          vms: { reader: new PullReader(config.getOptionalString('console.vms.repo') ?? 'javivillar/refresquito-services', config.getOptionalString('console.vms.branch') ?? 'main', ghToken, undefined, undefined, readOnly), prefixes: ['console/vm-'] },
+          infra: { reader: new PullReader(config.getOptionalString('console.infra.repo') ?? 'javivillar/opennebula', config.getOptionalString('console.infra.branch') ?? 'main', ghToken, undefined, undefined, refusal), prefixes: ['console/'] },
+          vms: { reader: new PullReader(config.getOptionalString('console.vms.repo') ?? 'javivillar/refresquito-services', config.getOptionalString('console.vms.branch') ?? 'main', ghToken, undefined, undefined, refusal), prefixes: ['console/vm-'] },
         };
         // who reads them: whoever may act from the console (console.actions.groups) may cancel any request, the rest their own
         const requester = async (r: express.Request) => {
@@ -608,7 +608,7 @@ export default createBackendPlugin({
               record({ at: new Date().toISOString(), user: who.user, action: what, target: out.message, result: 'done', ...(out.pull ? { message: `pull request #${out.pull.number}` } : {}) });
               res.json({ ok: true, ...out });
             } catch (e) {
-              res.status(e instanceof PlatformReadOnlyError ? e.status : 502).json({ error: (e as Error).message });
+              res.status(e instanceof ReadOnlyError ? e.status : 502).json({ error: (e as Error).message });
             }
           });
         const body = (fields: Record<string, unknown>, user: string) =>

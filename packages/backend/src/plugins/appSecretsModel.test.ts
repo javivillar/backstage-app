@@ -1,5 +1,7 @@
+import { GitHubFiles, PLATFORM_READ_ONLY } from './clusterVms';
 import {
   declareChange,
+  deleteValueFirst,
   declaredBranchPrefix,
   externalOf,
   instanceOf,
@@ -471,5 +473,20 @@ describe('removing a declared secret', () => {
     expect(removalOf([])).toEqual({ holding: [], unchecked: [], removes: true });
     expect(removalOf([{ stage: 'dev', namespace: 'a', holds: false }, { stage: 'pre', namespace: 'b', holds: undefined }])).toEqual({ holding: [], unchecked: ['pre'], removes: true });
     expect(removalOf([{ stage: 'dev', namespace: 'a', holds: true }, { stage: 'pre', namespace: 'b', holds: false }])).toEqual({ holding: ['dev'], unchecked: [], removes: false });
+  });
+});
+
+describe('the removal of a declared secret, whose value is deleted before the pull request', () => {
+  const repo = (refusal?: string) => new GitHubFiles('javivillar/refresquito-services', 'main', 't', fetch, refusal);
+
+  it('is refused before the live value is deleted when the pull request cannot be opened', async () => {
+    const deleteValue = jest.fn(async () => 'deleted');
+    await expect(deleteValueFirst(repo(PLATFORM_READ_ONLY), true, deleteValue)).rejects.toThrow(PLATFORM_READ_ONLY);
+    expect(deleteValue).not.toHaveBeenCalled();
+  });
+
+  it('deletes the value when no pull request follows, or one can be opened', async () => {
+    await expect(deleteValueFirst(repo(PLATFORM_READ_ONLY), false, async () => 'deleted')).resolves.toBe('deleted');
+    await expect(deleteValueFirst(repo(), true, async () => 'deleted')).resolves.toBe('deleted');
   });
 });

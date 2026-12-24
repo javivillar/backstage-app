@@ -42,6 +42,19 @@ export function requestSettings(config: Config): RequestSettings {
   return { repo: c?.getOptionalString('repo') ?? DEFAULT_REPO, label: c?.getOptionalString('label') ?? DEFAULT_LABEL };
 }
 
+/**
+ * A portal with a GitHub token that cannot write says so instead of showing GitHub's 403: console.githubReadOnly, or
+ * console.platformRepoReadOnly when the issues go to a repository of the platform. The same messages as the console
+ * (packages/backend/src/plugins/clusterVms.ts).
+ */
+function refusal(config: Config, repo: string): string | undefined {
+  if (config.getOptionalBoolean('console.githubReadOnly')) return 'This portal can only read GitHub. Ask for it in the platform portal.';
+  if (config.getOptionalBoolean('console.platformRepoReadOnly') && /\/(refresquito-services|opennebula)$/.test(repo)) {
+    return 'This portal cannot change the platform repository. Ask for it in the platform portal.';
+  }
+  return undefined;
+}
+
 const norm = (s: string) => s.trim().toLowerCase().replace(/[\s_-]+/g, ' ');
 
 /** Where the requested thing already exists (so we tell the user instead of opening a duplicate request). */
@@ -126,9 +139,11 @@ export async function requestVocabulary(
   const { title, body } = buildIssue(req, requester, settings.publicUrl);
   if (dryRun) return { dryRun: true, title, body, alreadyRequested: false };
 
+  const { repo, label } = requestSettings(config);
+  const refused = refusal(config, repo);
+  if (refused) throw new VocabularyRequestError(refused);
   const token = githubToken(config);
   if (!token) throw new VocabularyRequestError('No GitHub token configured (integrations.github), so the request cannot be filed.');
-  const { repo, label } = requestSettings(config);
   const dup = await findOpenIssue(token, repo, label, title);
   if (dup) return { dryRun: false, title, body, issueUrl: dup.url, issueNumber: dup.number, alreadyRequested: true };
   const issue = await createIssue(token, repo, title, body, [label]);

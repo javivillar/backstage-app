@@ -9,6 +9,15 @@ import { applyChange, ChangeError, entriesOf, type Handler, list, setIn } from '
  */
 
 /** A refusal, with the HTTP status the route answers. */
+/**
+ * The removal of a declared secret deletes its value and then asks for the declaration to be removed by pull request:
+ * when one follows, a repository that cannot be written refuses before anything is deleted.
+ */
+export async function deleteValueFirst<T>(repo: { assertWritable(): void }, opensPull: boolean, deleteValue: () => Promise<T>): Promise<T> {
+  if (opensPull) repo.assertWritable();
+  return deleteValue();
+}
+
 export class SecretError extends Error {
   constructor(message: string, readonly status: number = 400) {
     super(message);

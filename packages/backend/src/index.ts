@@ -131,8 +131,8 @@ backend.add(import('@backstage/plugin-catalog-backend'));
 // (plugins/businessMap/kinds.ts, docs/business-map.md)
 backend.add(businessMapCatalogModule);
 
-// a portal that cannot change the platform repository (console.platformRepoReadOnly) does not register the software
-// templates that open a pull request there (plugins/platformReadOnly.ts)
+// a portal that cannot write (console.platformRepoReadOnly, console.githubReadOnly) does not register the software
+// templates that would (plugins/platformReadOnly.ts)
 backend.add(platformReadOnlyCatalogModule);
 
 // Discover catalog-info.yaml files in the repositories of a GitHub owner. Does nothing until

@@ -70,6 +70,18 @@ function mockWorld(opts: { openIssues?: Array<{ number: number; html_url: string
 }
 
 describe('requestVocabulary', () => {
+  const portal = (console: Record<string, boolean>) => new ConfigReader({ integrations: { github: [{ host: 'github.com', token: 'tok' }] }, console });
+
+  it.each([
+    [{ githubReadOnly: true }, 'This portal can only read GitHub. Ask for it in the platform portal.'],
+    [{ githubReadOnly: true, platformRepoReadOnly: true }, 'This portal can only read GitHub. Ask for it in the platform portal.'],
+    [{ platformRepoReadOnly: true }, 'This portal cannot change the platform repository. Ask for it in the platform portal.'],
+  ])('a portal with %j asks GitHub nothing and says so', async (settingsOfPortal, message) => {
+    const calls = mockWorld();
+    await expect(requestVocabulary(portal(settingsOfPortal), settings, req(), requester, false)).rejects.toThrow(message);
+    expect(calls.some(c => c.url.includes('api.github.com'))).toBe(false);
+  });
+
   it('dryRun renders the issue and touches neither GitHub nor DataHub writes', async () => {
     const calls = mockWorld();
     const r = await requestVocabulary(config('tok'), settings, req(), requester, true);

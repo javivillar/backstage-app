@@ -39,11 +39,12 @@ import { AppsV1Api, BatchV1Api, CoreV1Api, CustomObjectsApi, KubeConfig, PatchSt
 import express from 'express';
 import Router from 'express-promise-router';
 import { mayAct, ownerRef, ownsEntity } from './clusterActions';
-import { GitHubFiles, PlatformReadOnlyError, platformReadOnly } from './clusterVms';
+import { GitHubFiles, ReadOnlyError, platformRefusal } from './clusterVms';
 import { cancelHandler, PullReader, pullsHandler } from './consolePulls';
 import {
   declareChange,
   declaredBranchPrefix,
+  deleteValueFirst,
   declaredFile,
   declaredMapName,
   DECLARED_MAP_KEY,
@@ -113,9 +114,9 @@ export default createBackendPlugin({
         const repoName = config.getOptionalString('console.manage.repo') ?? 'javivillar/refresquito-services';
         const branch = config.getOptionalString('console.manage.branch') ?? 'main';
         const token = config.getOptionalConfigArray('integrations.github')?.[0]?.getOptionalString('token');
-        const readOnly = platformReadOnly(config);
-        const repo = new GitHubFiles(repoName, branch, token, undefined, readOnly);
-        const pulls = new PullReader(repoName, branch, token, undefined, undefined, readOnly);
+        const refusal = platformRefusal(config);
+        const repo = new GitHubFiles(repoName, branch, token, undefined, refusal);
+        const pulls = new PullReader(repoName, branch, token, undefined, undefined, refusal);
 
         let store: ViewStore | undefined;
         try {
@@ -188,7 +189,7 @@ export default createBackendPlugin({
           return { ...w, instance: w.instance, declared };
         };
         const failed = (res: express.Response, e: unknown) => {
-          if (e instanceof SecretError || e instanceof PlatformReadOnlyError) res.status(e.status).json({ error: e.message });
+          if (e instanceof SecretError || e instanceof ReadOnlyError) res.status(e.status).json({ error: e.message });
           else if ((e as Error)?.name === 'AuthenticationError') res.status(401).json({ error: 'Sign in to see the secrets of the application' });
           else {
             logger.warn(`app-secrets: ${(e as Error).message}`);
@@ -389,25 +390,27 @@ export default createBackendPlugin({
             }
             const removal = removalOf(others);
             // the value is not deleted when the declaration that goes with it cannot be removed
-            if (change && removal.removes) repo.assertWritable();
-            // the row first, then the Secret of this stage
-            const row = { user: w.user, entity: entityOf(req), namespace: w.namespace, secret, key: '*', reason: 'Removed from the tab Secrets', action: 'removed' as const };
-            const at = await store.add({ ...row, result: 'done' });
-            const core = kc.makeApiClient(CoreV1Api);
-            let deleted = false;
-            try {
-              await core.deleteNamespacedSecret({ name: secret, namespace: w.namespace });
-              deleted = true;
-            } catch (e) {
-              const code = codeOf(e);
-              // declared in the file but not yet in the cluster: the portal may not touch it, and never set it either
-              const absent = code === 404 || (code === 403 && !w.declared.secrets.some(d => d.name === name));
-              if (!absent) {
-                await store.add({ ...row, result: 'failed' }).catch(() => undefined);
-                throw new SecretError(code === 403 ? `The portal may not delete ${secret} in ${w.namespace}.` : `${secret} could not be deleted: ${(e as Error).message}`, code === 403 ? 403 : 502);
+            const { at, deleted } = await deleteValueFirst(repo, Boolean(change) && removal.removes, async () => {
+              // the row first, then the Secret of this stage
+              const row = { user: w.user, entity: entityOf(req), namespace: w.namespace, secret, key: '*', reason: 'Removed from the tab Secrets', action: 'removed' as const };
+              const recorded = await store.add({ ...row, result: 'done' });
+              const core = kc.makeApiClient(CoreV1Api);
+              let gone = false;
+              try {
+                await core.deleteNamespacedSecret({ name: secret, namespace: w.namespace });
+                gone = true;
+              } catch (e) {
+                const code = codeOf(e);
+                // declared in the file but not yet in the cluster: the portal may not touch it, and never set it either
+                const absent = code === 404 || (code === 403 && !w.declared.secrets.some(d => d.name === name));
+                if (!absent) {
+                  await store.add({ ...row, result: 'failed' }).catch(() => undefined);
+                  throw new SecretError(code === 403 ? `The portal may not delete ${secret} in ${w.namespace}.` : `${secret} could not be deleted: ${(e as Error).message}`, code === 403 ? 403 : 502);
+                }
               }
-            }
-            logger.info(`app-secrets: ${w.user} removed ${w.namespace}/${secret}${deleted ? '' : ' (it had no value)'}`);
+              logger.info(`app-secrets: ${w.user} removed ${w.namespace}/${secret}${gone ? '' : ' (it had no value)'}`);
+              return { at: recorded, deleted: gone };
+            });
             let pull: { number: number; url: string; branch: string } | undefined;
             if (change && removal.removes) {
               try {

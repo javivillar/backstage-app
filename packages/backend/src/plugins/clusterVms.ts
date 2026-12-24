@@ -6,24 +6,28 @@
  * fail is refused at once; the state of each VM is read from its Workspace.
  */
 
-/** What a portal that may only read the platform repositories answers to whatever would change one. */
+/**
+ * What a portal with a GitHub token that cannot write answers to whatever would: refresquito-services and opennebula
+ * have their own message and setting; the other one is for every other repository (those of the applications and of
+ * the specifications).
+ */
 export const PLATFORM_READ_ONLY = 'This portal cannot change the platform repository. Ask for it in the platform portal.';
+export const GITHUB_READ_ONLY = 'This portal can only read GitHub. Ask for it in the platform portal.';
 
 /** status 403, and the name statusOf of the business map answers as 403. */
-export class PlatformReadOnlyError extends Error {
+export class ReadOnlyError extends Error {
   readonly status = 403;
-  constructor() {
-    super(PLATFORM_READ_ONLY);
+  constructor(message: string) {
+    super(message);
     this.name = 'NotAllowedError';
   }
 }
 
-/**
- * console.platformRepoReadOnly: the portal of a cluster whose GitHub token cannot write refresquito-services or
- * opennebula. It is for those two repositories only, never for the repository of an application.
- */
-export const platformReadOnly = (config: { getOptionalBoolean(key: string): boolean | undefined }) =>
-  config.getOptionalBoolean('console.platformRepoReadOnly') ?? false;
+type Settings = { getOptionalBoolean(key: string): boolean | undefined };
+/** The refusal of the writes to refresquito-services and opennebula (console.platformRepoReadOnly), if any. */
+export const platformRefusal = (config: Settings) => (config.getOptionalBoolean('console.platformRepoReadOnly') ? PLATFORM_READ_ONLY : undefined);
+/** The refusal of the writes to any other repository (console.githubReadOnly), if any. */
+export const githubRefusal = (config: Settings) => (config.getOptionalBoolean('console.githubReadOnly') ? GITHUB_READ_ONLY : undefined);
 
 /**
  * A component (policy.json "components"): its fixed image, the kinds of segregation it goes in, what may be chosen,
@@ -150,12 +154,13 @@ export class GitHubFiles {
     private readonly branch: string,
     private readonly token: string | undefined,
     private readonly fetchFn: typeof fetch = fetch,
-    private readonly readOnly = false,
+    /** why nothing is written here; undefined: it is */
+    private readonly refusal?: string,
   ) {}
 
-  /** Throws PlatformReadOnlyError when this repository cannot be changed: before anything that the change goes with. */
+  /** Throws ReadOnlyError when this repository cannot be changed: before anything that the change goes with. */
   assertWritable() {
-    if (this.readOnly) throw new PlatformReadOnlyError();
+    if (this.refusal) throw new ReadOnlyError(this.refusal);
   }
 
   private headers() {

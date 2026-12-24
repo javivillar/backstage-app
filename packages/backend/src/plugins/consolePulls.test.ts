@@ -1,4 +1,5 @@
-import { askedBy, askerOf, mayCancel, openState, PullError, PullReader } from './consolePulls';
+import { GITHUB_READ_ONLY } from './clusterVms';
+import { askedBy, askerOf, cancelHandler, mayCancel, openState, PullError, PullReader } from './consolePulls';
 
 const NOW = Date.parse('2026-11-15T12:00:00Z');
 const pull = (number: number, ref: string, extra: Record<string, unknown> = {}) => ({
@@ -13,6 +14,26 @@ const pull = (number: number, ref: string, extra: Record<string, unknown> = {}) 
 });
 
 describe('pending changes of the console', () => {
+  it('a portal that cannot write the repository cancels nothing: 403 and no request to GitHub', async () => {
+    const fetched = jest.fn();
+    const reader = new PullReader('o/r', 'main', 't', fetched as unknown as typeof fetch, () => NOW, GITHUB_READ_ONLY);
+    const answer = { status: 0, body: undefined as unknown };
+    const res = {
+      status(code: number) {
+        answer.status = code;
+        return this;
+      },
+      json(body: unknown) {
+        answer.body = body;
+        return this;
+      },
+    };
+    const handler = cancelHandler(reader, () => ['console/'], async () => ({ user: 'user:default/ana', may: true }), () => undefined);
+    await handler({ params: { number: '3' }, query: {} } as never, res as never);
+    expect(answer).toEqual({ status: 403, body: { error: GITHUB_READ_ONLY } });
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
   it('says where an open pull request stands', () => {
     expect(openState('dirty', [{ status: 'completed', conclusion: 'success' }])).toBe('conflict');
     expect(openState('blocked', [{ status: 'completed', conclusion: 'success' }, { status: 'completed', conclusion: 'failure' }])).toBe('failed');

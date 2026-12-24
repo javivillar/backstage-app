@@ -1,5 +1,5 @@
 import express, { Router } from 'express';
-import { GitHubFiles } from '../clusterVms';
+import { GitHubFiles, githubRefusal } from '../clusterVms';
 import { cancelHandler, PullReader, pullsHandler } from '../consolePulls';
 import { ExerciseError, exercisePath, exercisePull, exerciseSlug, exerciseYaml, readExercise } from './exercisesModel';
 import { type BusinessMapRouteDeps, statusOf, whoAsks } from './previewRouter';
@@ -29,11 +29,16 @@ export function createExercisesRouter(deps: BusinessMapRouteDeps): Router {
     config.getOptionalString('businessMap.exercises.repo') ?? 'javivillar/refresquito-specs',
     config.getOptionalString('businessMap.exercises.branch') ?? 'main',
     token,
+    undefined,
+    githubRefusal(config),
   );
   const pulls = new PullReader(
     config.getOptionalString('businessMap.exercises.repo') ?? 'javivillar/refresquito-specs',
     config.getOptionalString('businessMap.exercises.branch') ?? 'main',
     token,
+    undefined,
+    undefined,
+    githubRefusal(config),
   );
 
   const router = Router();
