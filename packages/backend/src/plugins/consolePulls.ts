@@ -70,9 +70,10 @@ export function openState(mergeable: string | undefined, checks: CheckRun[] | un
   return mergeable === 'clean' ? 'ready' : 'open';
 }
 
-/** Who asked for the change: the console writes "by user:<namespace>/<name>" in the text of its pull requests. */
+/** Who asked for the change: the console writes "by user:<namespace>/<name>" in the text of its pull requests, some
+ * with the name between backticks. */
 export function askedBy(body: string | null | undefined): string | undefined {
-  const m = /\bby\s+user:[\w.-]+\/([\w.@-]+)/i.exec(body ?? '');
+  const m = /\bby\s+`?user:[\w.-]+\/([\w.@-]+)/i.exec(body ?? '');
   return m ? m[1].replace(/\.$/, '') : undefined;
 }
 

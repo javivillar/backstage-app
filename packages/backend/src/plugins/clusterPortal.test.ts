@@ -123,13 +123,14 @@ describe('the register of changes', () => {
 });
 
 /** GitHub as the two routes use it: the files of main, the open pull requests, and what is written. */
-const github = (files: Record<string, string>, open: string[] = []) => {
+const github = (files: Record<string, string>, open: string[] = [], fails = '') => {
   const written: Array<{ path: string; text: string; branch: string }> = [];
   const pulls: Array<{ title: string; head: string; body: string }> = [];
   const answer = (body: unknown, status = 200) => ({ ok: status < 300, status, json: async () => body }) as Response;
   const fetched = jest.fn(async (input: unknown, init?: RequestInit) => {
     const url = new URL(String(input));
     const path = url.pathname.replace('/repos/javivillar/refresquito-services/', '');
+    if (fails && path === fails) return answer({ message: 'Server Error' }, 500);
     const sent = init?.body ? JSON.parse(String(init.body)) : undefined;
     if (path.startsWith('contents/')) {
       const file = path.slice('contents/'.length);
@@ -173,10 +174,10 @@ describe('GET and POST /api/cluster/infra/portal', () => {
   });
 
   const start = async (
-    { portal = published() as Record<string, unknown> | null, files = {} as Record<string, string>, open = [] as string[], console = {} as Record<string, unknown> } = {},
+    { portal = published() as Record<string, unknown> | null, files = {} as Record<string, string>, open = [] as string[], fails = '', console = {} as Record<string, unknown> } = {},
   ) => {
     mockHost.topology = topologyOf(portal ?? undefined);
-    const git = github({ [VALUES_PATH]: VALUES, ...files }, open);
+    const git = github({ [VALUES_PATH]: VALUES, ...files }, open, fails);
     global.fetch = git.fetched as unknown as typeof fetch;
     const { server } = await startTestBackend({
       features: [
@@ -223,6 +224,31 @@ describe('GET and POST /api/cluster/infra/portal', () => {
     const res = await post({ apps: 'protection-oneke' });
     expect(res.body.message).toBe('console: add protection-oneke to the portal of nato/nuevo');
     expect(parse(written[0].text).onlyApps).toBe([...BASE, 'superset-oneke', 'seaweedfs-oneke', 'protection-oneke'].join(' '));
+  });
+
+  it('restores a list that lost a service the cluster has', async () => {
+    const { post, written, pulls } = await start({ portal: published({ state: 'installed', apps: [...BASE, 'superset-oneke'] }), files: { [LIST_PATH]: listOf() } });
+    const res = await post({ apps: '' });
+    expect(res.status).toBe(200);
+    expect(res.body.message).toBe('console: restore the list of the portal of nato/nuevo');
+    expect(written).toHaveLength(1);
+    expect(parse(written[0].text).onlyApps).toBe([...BASE, 'superset-oneke'].join(' '));
+    expect(pulls[0].title).toBe('console: restore the list of the portal of nato/nuevo');
+  });
+
+  it.each([
+    ['the open pull requests', 'pulls'],
+    ['the services', `contents/${VALUES_PATH}`],
+    ['the folder of the lists', 'contents/bootstrap/app-of-apps/clusters'],
+    ['the list of the cluster', `contents/${LIST_PATH}`],
+  ])('writes nothing when GitHub does not give %s', async (_what, fails) => {
+    const { post, fetched, written, pulls } = await start({ files: { [LIST_PATH]: listOf() }, fails });
+    const res = await post({ apps: 'superset-oneke' });
+    expect(res.status).toBe(502);
+    expect(res.body.error).toBeTruthy();
+    expect(written).toHaveLength(0);
+    expect(pulls).toHaveLength(0);
+    expect(fetched.mock.calls.filter(([, init]) => init?.method && init.method !== 'GET')).toHaveLength(0);
   });
 
   it('takes protection-oneke with a backup server or with seaweedfs', async () => {

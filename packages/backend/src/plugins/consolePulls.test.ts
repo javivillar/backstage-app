@@ -48,6 +48,9 @@ describe('pending changes of the console', () => {
   it('reads who asked for the change from the text of the pull request', () => {
     expect(askedBy('Prices changed from the console (FinOps › Prices) by user:default/ana.')).toBe('ana');
     expect(askedBy('Asked by User:acme/javi.villar from the console')).toBe('javi.villar');
+    // as adminAction of cluster.ts writes it
+    expect(askedBy('Asked from the Refresquito console by `user:default/ana`.\n\n```json\n{}\n```\n')).toBe('ana');
+    expect(askedBy('Asked from the Refresquito console by `user:default/javi.villar`.')).toBe('javi.villar');
     expect(askedBy('Opened by pull request')).toBeUndefined();
     expect(askedBy('No author here')).toBeUndefined();
     expect(askedBy(null)).toBeUndefined();
