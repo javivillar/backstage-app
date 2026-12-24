@@ -55,6 +55,18 @@ export type ClusterServer = {
   /** jump: the administrator networks that reach its port 22, its operators by name, the fingerprint of its key towards the cluster */
   adminCidrs?: string[]; operators?: string[]; keyFingerprint?: string;
 };
+/** The portal of a cluster, installed by the host from its list in git (configuration/portal.py of opennebula). */
+export type PortalState = 'none' | 'waiting' | 'installing' | 'installed' | 'failed';
+export type PortalInfo = {
+  state: PortalState;
+  /** what the host needs before it installs; [] until it has looked */
+  prerequisites: Array<{ id: string; ok: boolean; detail: string }>;
+  /** the services the portal has, [] while it has none */
+  apps: string[];
+  url: string; phase: string; started: string; finished: string; detail: string; log: string;
+  /** the programme has a backup server */
+  backupServer: boolean;
+};
 export type ZoneProgram = {
   name: string;
   id: string;
@@ -73,6 +85,8 @@ export type ZoneProgram = {
   servers?: { core?: ClusterServer; backup?: ClusterServer; jump?: ClusterServer };
   /** data disks kept after a server was deleted */
   keptDisks?: ServerDisk[];
+  /** missing when the host does not install the portal of this programme, or is older than that function */
+  portal?: PortalInfo;
 };
 export type Zone = {
   name: string;
@@ -237,6 +251,19 @@ function serversPolicy(raw: Raw | undefined | null): ZoneView['servers'] {
   return { policy };
 }
 
+const PORTAL_STATES: readonly string[] = ['none', 'waiting', 'installing', 'installed', 'failed'];
+/** The portal of a programme as the host publishes it (portal.view of the host); undefined without one, or in a state not known here. */
+function portalInfo(x: Raw | null | undefined): PortalInfo | undefined {
+  if (!x || typeof x !== 'object' || !PORTAL_STATES.includes(x.state)) return undefined;
+  return {
+    state: x.state as PortalState,
+    prerequisites: list(x.prerequisites).map(c => ({ id: str(c.id), ok: c.ok === true, detail: str(c.detail) })),
+    apps: strs(x.apps),
+    url: str(x.url), phase: str(x.phase), started: str(x.started), finished: str(x.finished), detail: str(x.detail), log: str(x.log),
+    backupServer: x.backup_server === true,
+  };
+}
+
 /** The inventory of topology.json in the shape of the console (undefined when the host did not read OpenNebula). */
 export function inventory(raw: Raw | undefined | null): Inventory | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
@@ -293,11 +320,13 @@ export function summariseZone(raw: Raw): ZoneView {
         const c = p.cluster;
         const cluster = c ? { name: str(c.name), state: str(c.state), vip: c.vip || undefined, roles: c.roles ?? {}, fqdn: c.fqdn || undefined } : undefined;
         if (cluster && /not read|failed|error/i.test(cluster.state)) drift.push({ zone, program, kind: 'cluster', name: cluster.name, detail: `OneFlow says: ${cluster.state}` });
+        const portal = portalInfo(p.portal);
         return { name: program, id: str(p.id), status: str(p.status), ok: typeof p.ok === 'boolean' ? p.ok : null, kind: p.kind ? str(p.kind) : undefined, fqdn: p.fqdn || undefined, cluster, networks, securityGroups, vms: (p.vms ?? []).map(vm),
           // the cluster servers (only what a newer host publishes: nothing is added for an older one)
           ...(typeof p.vm_ca === 'boolean' ? { vmCa: p.vm_ca } : {}),
           ...(p.servers && typeof p.servers === 'object' ? { servers: { core: server(p.servers.core), backup: server(p.servers.backup), jump: server(p.servers.jump) } } : {}),
           ...(Array.isArray(p.kept_disks) ? { keptDisks: p.kept_disks.map(disk) } : {}),
+          ...(portal ? { portal } : {}),
         };
       });
       return { name: zone, label: z.label || undefined, status: str(z.status), block: z.block || undefined, router, transit, programs };

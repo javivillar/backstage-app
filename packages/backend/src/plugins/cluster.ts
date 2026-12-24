@@ -10,6 +10,7 @@ import { summariseZone, type ZoneView } from './clusterZone';
 import { cancelHandler, PullReader, pullsHandler } from './consolePulls';
 import { type ComponentRequest, componentName, type ConsolePull, GitHubFiles, ReadOnlyError, platformRefusal, refuse, refuseComponent, type VmPolicy, type VmRequest, vmFileName, workspaceState } from './clusterVms';
 import { actionRequest, addSegregation, type ClusterFile, clusterFileName, deleteCluster, refuseCluster, removeSegregation, scaleCluster, segregationNetworks, segregationPullText } from './clusterInfra';
+import { askPortal, portalListsIn, readPortals } from './clusterPortal';
 import { deleteServer, jumpListsOf, refuseServer, type ServerFile, serverDeletePullText, serverFileName, serverPullText, serverSlug, serverVmName } from './clusterServers';
 import { type ClusterOverview, prometheusQuery, type Query, readOverview } from './clusterOverview';
 import { NAMESPACE_NAME, type NamespaceLive, readNamespace } from './clusterNamespace';
@@ -126,6 +127,10 @@ async function readNetwork(kc: KubeConfig, query?: Query): Promise<ClusterNetwor
  *   POST /api/cluster/infra/clusters/delete      { zone, program }                  PR with delete: true (host: cluster-destroy)
  *   POST /api/cluster/infra/servers         { zone, program, kind, cpu, memory_mb, data_gb, vault? }  PR adding servers/<zone>-<program>-<kind>.json
  *   POST /api/cluster/infra/servers/delete  { zone, program, kind }                 PR with delete: true (host: server-destroy, the data disk is kept)
+ *   GET  /api/cluster/infra/portal          { services, files, pulls }: what a portal may have, the list of each cluster
+ *        ("<zone>-<program>": names) in bootstrap/app-of-apps/clusters of console.vms.repo, and its open PRs
+ *   POST /api/cluster/infra/portal          { zone, program, apps }  PR adding that list, or services to it (apps: names
+ *        separated by spaces; the base and what they need are added). The host installs it (configuration/portal.py).
  *   POST /api/cluster/infra/actions  { kind, zone, program, vm? }  one-off: vm-poweroff|resume|reboot, cluster-stop|start|restart
  *                                     (file of configuration/actions committed to main; the host runs it once)
  *        In console.infra.repo (javivillar/opennebula), console.infra.dir (configuration): the host follows main
@@ -262,14 +267,17 @@ export default createBackendPlugin({
         const ownProgram = [config.getOptionalString('console.cluster.zone'), config.getOptionalString('console.cluster.program')];
         const admins = ownProgram[0] && ownProgram[1] ? [`${ownProgram[0]}/${ownProgram[1]}`] : [];
 
+        // the list of services of each cluster (the portal the host installs): for now all in the repository of the VMs
+        const portalListOf = portalListsIn(vmRepo);
         const zonePrograms = async (): Promise<string[]> => ((await readZone())?.zones ?? []).flatMap(z => z.programs.map(p => `${z.name}/${p.name}`));
 
         const router = Router();
         // where the requests of the console stand (the checks of each open pull request), for the lists of requests:
-        // repo=infra (segregations, clusters, interconnection) | repo=vms (virtual machines and components)
+        // repo=infra (segregations, clusters, interconnection) | repo=vms (virtual machines and components) | repo=portal
         const requestPulls: Record<string, { reader: PullReader; prefixes: string[] }> = {
           infra: { reader: new PullReader(config.getOptionalString('console.infra.repo') ?? 'javivillar/opennebula', config.getOptionalString('console.infra.branch') ?? 'main', ghToken, undefined, undefined, refusal), prefixes: ['console/'] },
           vms: { reader: new PullReader(config.getOptionalString('console.vms.repo') ?? 'javivillar/refresquito-services', config.getOptionalString('console.vms.branch') ?? 'main', ghToken, undefined, undefined, refusal), prefixes: ['console/vm-'] },
+          portal: { reader: new PullReader(config.getOptionalString('console.vms.repo') ?? 'javivillar/refresquito-services', config.getOptionalString('console.vms.branch') ?? 'main', ghToken, undefined, undefined, refusal), prefixes: ['console/portal-'] },
         };
         // who reads them: whoever may act from the console (console.actions.groups) may cancel any request, the rest their own
         const requester = async (r: express.Request) => {
@@ -583,9 +591,18 @@ export default createBackendPlugin({
           }
         });
 
+        router.get('/infra/portal', async (req, res) => {
+          try {
+            await actor(req);
+            res.json(await readPortals(await readZone(), vmRepo, portalListOf));
+          } catch (e) {
+            res.status(502).json({ error: (e as Error).message });
+          }
+        });
+
         /** What backstage-admin may change from the console: run() answers the outcome or "!reason". */
         type Outcome = { message: string; pull?: { number: number; url: string } };
-        const adminAction = (path: string, what: string, run: (b: Record<string, string>, user: string) => Promise<Outcome | string>) =>
+        const adminAction = (path: string, what: string, run: (b: Record<string, string>, user: string, raw: Record<string, unknown>) => Promise<Outcome | string>) =>
           router.post(path, async (req, res) => {
             let who: Awaited<ReturnType<typeof actor>>;
             try {
@@ -600,7 +617,7 @@ export default createBackendPlugin({
             }
             try {
               const body = Object.fromEntries(Object.entries(req.body ?? {}).map(([k, v]) => [k, String(v)]));
-              const out = await run(body, who.user);
+              const out = await run(body, who.user, req.body ?? {});
               if (typeof out === 'string') {
                 res.status(400).json({ error: out });
                 return;
@@ -758,6 +775,15 @@ export default createBackendPlugin({
           const pull = await infraRepo.pullRequest(serverSlug(b.zone, b.program, clean.kind, true), message, `${body(clean, user)}\n${serverDeletePullText(clean)}`,
             [{ path: `${infraDir}/servers/${serverFileName(b.zone, b.program, clean.kind)}`, text: `${JSON.stringify(clean, null, 2)}\n` }]);
           return { message, pull };
+        });
+
+        adminAction('/infra/portal', 'install the portal of a cluster', async (b, user, raw) => {
+          const view = await readZone();
+          if (!view) return 'The host has not published the topology yet.';
+          const out = await askPortal(view, admins, vmRepo, portalListOf, { zone: b.zone, program: b.program, apps: raw.apps }, user);
+          if (typeof out === 'string') return out;
+          const pull = await out.repo.pullRequest(out.slug, out.message, `${body(out.fields, user)}\n${out.text}`, [out.change]);
+          return { message: out.message, pull };
         });
 
         adminAction('/infra/clusters/scale', 'scale Kubernetes clusters', async (b, user) => {
