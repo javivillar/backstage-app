@@ -1,4 +1,4 @@
-import { componentKinds, type ComponentRequest, componentName, GitHubFiles, refuse, refuseComponent, type VmPolicy, type VmRequest, vmFileName, workspaceState } from './clusterVms';
+import { componentKinds, type ComponentRequest, componentName, GitHubFiles, PLATFORM_READ_ONLY, PlatformReadOnlyError, refuse, refuseComponent, type VmPolicy, type VmRequest, vmFileName, workspaceState } from './clusterVms';
 
 const policy: VmPolicy = {
   images: { 'ubuntu-22.04-cis': 'oneke-cis' },
@@ -57,6 +57,43 @@ describe('VMs of the console as code', () => {
     expect(calls.find(c => c.method === 'DELETE')?.body).toMatchObject({ branch, sha: 'o1' });
     expect(calls.at(-1)?.body).toMatchObject({ head: branch, base: 'main' });
     expect((await gh.openPulls()).map(p => p.number)).toEqual([7]);
+  });
+
+  it('a portal that cannot change the platform repository says so and asks GitHub nothing', async () => {
+    const calls: string[] = [];
+    const fake = (async (url: string) => {
+      calls.push(url);
+      return new Response('{}');
+    }) as unknown as typeof fetch;
+    const gh = new GitHubFiles('javivillar/refresquito-services', 'main', 't', fake, true);
+    const message = 'This portal cannot change the platform repository. Ask for it in the platform portal.';
+    expect(PLATFORM_READ_ONLY).toBe(message);
+    const change = [{ path: 'a.json', text: '{}' }];
+    for (const write of [
+      () => gh.put('a.json', '{}', 'm'),
+      () => gh.remove('a.json', 's', 'm'),
+      () => gh.pullRequest('slug', 't', 'b', change),
+      () => gh.pullRequestInOneCommit('console/x', 't', 'b', change),
+    ]) {
+      await expect(write()).rejects.toThrow(message);
+      await expect(write()).rejects.toBeInstanceOf(PlatformReadOnlyError);
+    }
+    expect(() => gh.assertWritable()).toThrow(message);
+    // the business map answers the status of an error by its name, the other handlers by its class
+    expect(new PlatformReadOnlyError()).toMatchObject({ name: 'NotAllowedError', status: 403 });
+    expect(calls).toEqual([]);
+  });
+
+  it('a portal that cannot change the platform repository still reads it', async () => {
+    const fake = (async (url: string) => {
+      if (url.includes('/pulls?')) return new Response(JSON.stringify([{ number: 3, title: 't', html_url: 'u', created_at: 'c', head: { ref: 'console/x' } }]));
+      if (url.includes('/dir?')) return new Response(JSON.stringify([{ name: 'x.json', path: 'dir/x.json', sha: 's', type: 'file' }]));
+      return new Response(JSON.stringify({ content: Buffer.from('hello').toString('base64'), sha: 's' }));
+    }) as unknown as typeof fetch;
+    const gh = new GitHubFiles('javivillar/opennebula', 'main', 't', fake, true);
+    expect((await gh.get('a.json')).text).toBe('hello');
+    expect((await gh.list('dir')).map(f => f.name)).toEqual(['x.json']);
+    expect((await gh.openPulls()).map(p => p.number)).toEqual([3]);
   });
 
   it('reads the state of a VM from its Workspace', () => {

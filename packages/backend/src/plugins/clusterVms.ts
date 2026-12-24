@@ -6,6 +6,25 @@
  * fail is refused at once; the state of each VM is read from its Workspace.
  */
 
+/** What a portal that may only read the platform repositories answers to whatever would change one. */
+export const PLATFORM_READ_ONLY = 'This portal cannot change the platform repository. Ask for it in the platform portal.';
+
+/** status 403, and the name statusOf of the business map answers as 403. */
+export class PlatformReadOnlyError extends Error {
+  readonly status = 403;
+  constructor() {
+    super(PLATFORM_READ_ONLY);
+    this.name = 'NotAllowedError';
+  }
+}
+
+/**
+ * console.platformRepoReadOnly: the portal of a cluster whose GitHub token cannot write refresquito-services or
+ * opennebula. It is for those two repositories only, never for the repository of an application.
+ */
+export const platformReadOnly = (config: { getOptionalBoolean(key: string): boolean | undefined }) =>
+  config.getOptionalBoolean('console.platformRepoReadOnly') ?? false;
+
 /**
  * A component (policy.json "components"): its fixed image, the kinds of segregation it goes in, what may be chosen,
  * and one_per_zone for a service of the zone (the ClamAV server: one per zone, at a fixed address).
@@ -131,7 +150,13 @@ export class GitHubFiles {
     private readonly branch: string,
     private readonly token: string | undefined,
     private readonly fetchFn: typeof fetch = fetch,
+    private readonly readOnly = false,
   ) {}
+
+  /** Throws PlatformReadOnlyError when this repository cannot be changed: before anything that the change goes with. */
+  assertWritable() {
+    if (this.readOnly) throw new PlatformReadOnlyError();
+  }
 
   private headers() {
     return { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}) };
@@ -179,11 +204,13 @@ export class GitHubFiles {
   }
 
   async put(path: string, text: string, message: string, sha?: string, branch = this.branch): Promise<void> {
+    this.assertWritable();
     const res = await this.send(this.url(path), 'PUT', { message, branch, content: Buffer.from(text, 'utf8').toString('base64'), ...(sha ? { sha } : {}) });
     await this.check(res, path);
   }
 
   async remove(path: string, sha: string, message: string, branch = this.branch): Promise<void> {
+    this.assertWritable();
     const res = await this.send(this.url(path), 'DELETE', { message, branch, sha });
     await this.check(res, path);
   }
@@ -193,6 +220,7 @@ export class GitHubFiles {
    * file, then the pull request. Returns its number and address.
    */
   async pullRequest(slug: string, title: string, body: string, changes: FileChange[]): Promise<{ number: number; url: string }> {
+    this.assertWritable();
     const ref = await this.fetchFn(this.api(`git/ref/heads/${encodeURIComponent(this.branch)}`), { headers: this.headers() });
     await this.check(ref, `branch ${this.branch}`);
     const base = ((await ref.json()) as { object: { sha: string } }).object.sha;
@@ -219,6 +247,7 @@ export class GitHubFiles {
    * would take hours. A text of null deletes the file.
    */
   async pullRequestInOneCommit(branch: string, title: string, body: string, changes: FileChange[]): Promise<{ number: number; url: string; branch: string }> {
+    this.assertWritable();
     const ref = await this.fetchFn(this.api(`git/ref/heads/${encodeURIComponent(this.branch)}`), { headers: this.headers() });
     await this.check(ref, `branch ${this.branch}`);
     const base = ((await ref.json()) as { object: { sha: string } }).object.sha;

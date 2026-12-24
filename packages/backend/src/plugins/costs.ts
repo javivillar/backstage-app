@@ -1,7 +1,7 @@
 import { coreServices, createBackendPlugin } from '@backstage/backend-plugin-api';
 import express, { Router } from 'express';
 import { mayAct } from './clusterActions';
-import { GitHubFiles } from './clusterVms';
+import { GitHubFiles, PlatformReadOnlyError, platformReadOnly } from './clusterVms';
 import { cancelHandler, PullReader, pullsHandler } from './consolePulls';
 import { PriceError, priceChange, pricePaths, readChanges, readPrices, type PriceFiles } from './costPrices';
 import { currentMonth, DeploymentStore, ensureTables, lookback, parseSweep, sweepQuery } from './costDeployments';
@@ -101,9 +101,10 @@ export default createBackendPlugin({
           chart: config.getOptionalString('costs.prices.chart') ?? 'cnoe-oneke',
           groups: [...new Set(['backstage-admin', ...(config.getOptionalStringArray('console.actions.groups') ?? []), ...(config.getOptionalStringArray('costs.prices.groups') ?? ['finops'])])],
         };
-        const repo = new GitHubFiles(prices.repo, prices.branch, config.getOptionalConfigArray('integrations.github')?.[0]?.getOptionalString('token'));
+        const readOnly = platformReadOnly(config);
+        const repo = new GitHubFiles(prices.repo, prices.branch, config.getOptionalConfigArray('integrations.github')?.[0]?.getOptionalString('token'), undefined, readOnly);
         const paths = pricePaths(prices.chart);
-        const pulls = new PullReader(prices.repo, prices.branch, config.getOptionalConfigArray('integrations.github')?.[0]?.getOptionalString('token'));
+        const pulls = new PullReader(prices.repo, prices.branch, config.getOptionalConfigArray('integrations.github')?.[0]?.getOptionalString('token'), undefined, undefined, readOnly);
         const asks = async (req: express.Request) => {
           const credentials = await httpAuth.credentials(req, { allow: ['user'] });
           const info = await userInfo.getUserInfo(credentials);
@@ -112,6 +113,7 @@ export default createBackendPlugin({
         const failed = (res: express.Response, e: unknown) => {
           const name = (e as Error)?.name;
           if (e instanceof PriceError) res.status(400).json({ error: e.message });
+          else if (e instanceof PlatformReadOnlyError) res.status(e.status).json({ error: e.message });
           else if (name === 'AuthenticationError') res.status(401).json({ error: 'Sign in to read the prices' });
           else {
             logger.warn(`costs: prices: ${(e as Error).message}`);

@@ -39,7 +39,7 @@ import { AppsV1Api, BatchV1Api, CoreV1Api, CustomObjectsApi, KubeConfig, PatchSt
 import express from 'express';
 import Router from 'express-promise-router';
 import { mayAct, ownerRef, ownsEntity } from './clusterActions';
-import { GitHubFiles } from './clusterVms';
+import { GitHubFiles, PlatformReadOnlyError, platformReadOnly } from './clusterVms';
 import { cancelHandler, PullReader, pullsHandler } from './consolePulls';
 import {
   declareChange,
@@ -113,8 +113,9 @@ export default createBackendPlugin({
         const repoName = config.getOptionalString('console.manage.repo') ?? 'javivillar/refresquito-services';
         const branch = config.getOptionalString('console.manage.branch') ?? 'main';
         const token = config.getOptionalConfigArray('integrations.github')?.[0]?.getOptionalString('token');
-        const repo = new GitHubFiles(repoName, branch, token);
-        const pulls = new PullReader(repoName, branch, token);
+        const readOnly = platformReadOnly(config);
+        const repo = new GitHubFiles(repoName, branch, token, undefined, readOnly);
+        const pulls = new PullReader(repoName, branch, token, undefined, undefined, readOnly);
 
         let store: ViewStore | undefined;
         try {
@@ -187,7 +188,7 @@ export default createBackendPlugin({
           return { ...w, instance: w.instance, declared };
         };
         const failed = (res: express.Response, e: unknown) => {
-          if (e instanceof SecretError) res.status(e.status).json({ error: e.message });
+          if (e instanceof SecretError || e instanceof PlatformReadOnlyError) res.status(e.status).json({ error: e.message });
           else if ((e as Error)?.name === 'AuthenticationError') res.status(401).json({ error: 'Sign in to see the secrets of the application' });
           else {
             logger.warn(`app-secrets: ${(e as Error).message}`);
@@ -387,6 +388,8 @@ export default createBackendPlugin({
               others.push({ stage: other.stage, namespace: ns, holds: await holds(ns, `${releaseOf(other.app, other.stage)}-${name}`) });
             }
             const removal = removalOf(others);
+            // the value is not deleted when the declaration that goes with it cannot be removed
+            if (change && removal.removes) repo.assertWritable();
             // the row first, then the Secret of this stage
             const row = { user: w.user, entity: entityOf(req), namespace: w.namespace, secret, key: '*', reason: 'Removed from the tab Secrets', action: 'removed' as const };
             const at = await store.add({ ...row, result: 'done' });

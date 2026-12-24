@@ -1,4 +1,5 @@
 import type express from 'express';
+import { PLATFORM_READ_ONLY } from './clusterVms';
 
 /**
  * The pull requests the console opens for a kind of change (prices, protection plans, organisations, process
@@ -89,6 +90,7 @@ export class PullReader {
     private readonly token: string | undefined,
     private readonly fetchFn: typeof fetch = fetch,
     private readonly now: () => number = Date.now,
+    private readonly readOnly = false,
   ) {}
 
   private headers() {
@@ -108,6 +110,7 @@ export class PullReader {
    * open pull request whose branch starts with one of the prefixes; `allowed` decides from who asked for it.
    */
   async cancel(number: number, prefixes: string[], by: string, allowed: (pull: Pick<ChangePull, 'state' | 'by'>) => boolean): Promise<ChangePull> {
+    if (this.readOnly) throw new PullError(PLATFORM_READ_ONLY, 403);
     const p = await this.get<Listed>(`pulls/${number}`);
     if (!p || !prefixes.some(x => p.head.ref.startsWith(x))) throw new PullError(`There is no such change #${number} here.`, 404);
     if (p.state !== 'open') throw new PullError(`#${number} is not open any more: it was ${p.merged_at ? 'accepted' : 'closed'}.`, 409);
