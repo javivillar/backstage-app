@@ -11,7 +11,7 @@ import { cancelHandler, PullReader, pullsHandler } from './consolePulls';
 import { type ComponentRequest, componentName, type ConsolePull, GitHubFiles, ReadOnlyError, platformRefusal, refuse, refuseComponent, type VmPolicy, type VmRequest, vmFileName, workspaceState } from './clusterVms';
 import { actionRequest, addSegregation, type ClusterFile, clusterFileName, deleteCluster, refuseCluster, removeSegregation, scaleCluster, segregationNetworks, segregationPullText } from './clusterInfra';
 import { askPortal, portalListsIn, readPortals } from './clusterPortal';
-import { deleteServer, jumpListsOf, refuseServer, type ServerFile, serverDeletePullText, serverFileName, serverPullText, serverSlug, serverVmName } from './clusterServers';
+import { deleteServer, jumpListsOf, refuseServer, serverDeleteMessage, type ServerFile, serverDeletePullText, serverFileName, serverMessage, serverPullText, serverSlug } from './clusterServers';
 import { type ClusterOverview, prometheusQuery, type Query, readOverview } from './clusterOverview';
 import { NAMESPACE_NAME, type NamespaceLive, readNamespace } from './clusterNamespace';
 import { type K8sEvent, type K8sWorkload, type NamespaceWorkloads, summariseWorkloads } from './clusterWorkloads';
@@ -126,7 +126,7 @@ async function readNetwork(kc: KubeConfig, query?: Query): Promise<ClusterNetwor
  *   POST /api/cluster/infra/segregations/delete  { zone, program }                  PR removing the programme (host: destroy)
  *   POST /api/cluster/infra/clusters/delete      { zone, program }                  PR with delete: true (host: cluster-destroy)
  *   POST /api/cluster/infra/servers         { zone, program, kind, cpu, memory_mb, data_gb, vault? }  PR adding servers/<zone>-<program>-<kind>.json
- *   POST /api/cluster/infra/servers/delete  { zone, program, kind }                 PR with delete: true (host: server-destroy, the data disk is kept)
+ *   POST /api/cluster/infra/servers/delete  { zone, program, kind }                 PR with delete: true (host: server-destroy, the data disk is kept; ids has none)
  *   GET  /api/cluster/infra/portal          { services, files, pulls }: what a portal may have, the list of each cluster
  *        ("<zone>-<program>": names) in bootstrap/app-of-apps/clusters of console.vms.repo, and its open PRs
  *   POST /api/cluster/infra/portal          { zone, program, apps }  PR adding that list, or services to it (apps: names
@@ -757,7 +757,7 @@ export default createBackendPlugin({
           const no = refuseServer(view, files, pulls, req);
           if (no) return no;
           const file: ServerFile = { ...req, kind: req.kind as ServerFile['kind'], requested_by: user, requested_at: new Date().toISOString() };
-          const message = `console: new ${file.kind} server of ${file.zone}/${file.program} (${serverVmName(file.zone, file.program, file.kind)}, ${file.cpu} vCPU, ${file.memory_mb} MB, ${file.data_gb} GB data)`;
+          const message = serverMessage(file);
           const pull = await infraRepo.pullRequest(serverSlug(file.zone, file.program, file.kind), message, `${body(file, user)}\n${serverPullText(view, file)}`,
             [{ path: `${infraDir}/servers/${serverFileName(file.zone, file.program, file.kind)}`, text: `${JSON.stringify(file, null, 2)}\n` }]);
           return { message, pull };
@@ -771,7 +771,7 @@ export default createBackendPlugin({
           const out = deleteServer(view, current, b.zone, b.program, b.kind, user, clusters, pulls);
           if (typeof out === 'string') return out;
           const { file: _f, sha: _s, ...clean } = out as ServerFile & { file?: string; sha?: string };
-          const message = `console: delete the ${clean.kind} server of ${b.zone}/${b.program} (${serverVmName(b.zone, b.program, clean.kind)}; its data disk is kept)`;
+          const message = serverDeleteMessage(clean);
           const pull = await infraRepo.pullRequest(serverSlug(b.zone, b.program, clean.kind, true), message, `${body(clean, user)}\n${serverDeletePullText(clean)}`,
             [{ path: `${infraDir}/servers/${serverFileName(b.zone, b.program, clean.kind)}`, text: `${JSON.stringify(clean, null, 2)}\n` }]);
           return { message, pull };

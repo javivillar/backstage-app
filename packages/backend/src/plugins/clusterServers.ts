@@ -1,23 +1,28 @@
 /**
  * The cluster servers of a programme (design 2026-12-01): one core server (Keycloak + step-ca + OpenBao), one
- * backup server (S3 store) and one jump server (the operation workstation), VMs outside Kubernetes created by the
- * OpenNebula host. Each one is a request file
- * configuration/servers/<zone>-<programme>-<kind>.json of the opennebula repository, written by pull request; the
- * host follows main (configuration.py reconcile → server-create / server-destroy). The checks here repeat the ones of
+ * backup server (S3 store), one jump server (the operation workstation) and one network sensor (ids: Suricata on a
+ * copy of the traffic of the public network, design 2026-12-24), VMs outside Kubernetes created by the OpenNebula
+ * host. Each one is a request file configuration/servers/<zone>-<programme>-<kind>.json of the opennebula
+ * repository, written by pull request; the host follows main (configuration.py reconcile → server-create / server-destroy). The checks here repeat the ones of
  * the host that can be made from the topology view, so a request that would be refused there is refused at once.
  */
 import type { ClusterFile } from './clusterInfra';
 import { kindOf } from './clusterInfra';
-import type { ClusterServer, ServerKind, ZoneProgram, ZoneView } from './clusterZone';
+import type { ClusterServer, ServerKind, ServerPolicy, ZoneProgram, ZoneView } from './clusterZone';
 import type { ConsolePull } from './clusterVms';
 
-export const SERVER_KINDS: readonly ServerKind[] = ['core', 'backup', 'jump'];
+export const SERVER_KINDS: readonly ServerKind[] = ['core', 'backup', 'jump', 'ids'];
 /** The interfaces of a core or backup server in order (eth0, eth1, eth2): each on the network of that role, at the fixed address. */
 export const SERVER_NICS = ['common', 'backup', 'admin'] as const;
 /** The interfaces of a jump server (host servers.py NICS): eth0 public (the default route), eth1 admin. */
 export const JUMP_NICS = ['public', 'admin'] as const;
-export type ServerNic = (typeof SERVER_NICS)[number] | (typeof JUMP_NICS)[number];
-export const serverNics = (kind: string): readonly ServerNic[] => (kind === 'jump' ? JUMP_NICS : SERVER_NICS);
+/** The interfaces of a network sensor: eth0 common, eth1 the bridge with the copy of the traffic (no address), eth2 admin. */
+export const IDS_NICS = ['common', 'span', 'admin'] as const;
+export type ServerNic = (typeof SERVER_NICS)[number] | (typeof JUMP_NICS)[number] | (typeof IDS_NICS)[number];
+export function serverNics(kind: string): readonly ServerNic[] {
+  if (kind === 'jump') return JUMP_NICS;
+  return kind === 'ids' ? IDS_NICS : SERVER_NICS;
+}
 
 /** An operator of a jump server: a personal Linux account with one public key. */
 export type JumpOperator = { name: string; ssh_key: string };
@@ -49,7 +54,7 @@ const roleOf = (n: { name: string; role?: string }): string | undefined => (n.ro
 
 const liveOf = (view: ZoneView, zone: string, program: string): ZoneProgram | undefined => view.zones.find(z => z.name === zone)?.programs.find(p => p.name === program);
 
-/** The fixed addresses of a server: the host octet of the policy on each of its networks (common, backup and admin; public and admin for jump). */
+/** The fixed addresses of a server: the host octet of the policy on each of its networks (common, backup and admin; public and admin for jump; common and admin for ids). */
 export function serverAddresses(view: ZoneView, zone: string, program: string, kind: string): Partial<Record<ServerNic, string>> {
   const octet = view.servers?.policy[kind as ServerKind]?.address;
   const nets = liveOf(view, zone, program)?.networks ?? [];
@@ -201,6 +206,15 @@ export function jumpListsOf(b: Record<string, string | undefined>): Pick<ServerR
   return out;
 }
 
+const gib = (mb?: number) => (typeof mb === 'number' ? `${Math.round((mb / 1024) * 10) / 10} GiB` : '—');
+
+/** Why the host cannot have a network sensor now, or undefined: the function is off, or it cannot copy the traffic. */
+function refuseSpan(policy: ServerPolicy): string | undefined {
+  if (!policy.enabled) return 'The network sensor is off on this host: [servers.ids] enabled of network.toml.';
+  if (!policy.spanReady) return `The host cannot copy the traffic to a sensor yet: ${policy.spanWhy || 'it gives no reason'}`;
+  return undefined;
+}
+
 /** Why a new server cannot be asked, or undefined. files: the server files in git; pulls: the open pull requests. */
 export function refuseServer(view: ZoneView, files: ServerFile[], pulls: Array<Pick<ConsolePull, 'branch'>>, req: ServerRequest): string | undefined {
   const policies = view.servers?.policy;
@@ -218,11 +232,15 @@ export function refuseServer(view: ZoneView, files: ServerFile[], pulls: Array<P
   const have = new Set((live?.networks ?? []).filter(n => n.exists).map(roleOf));
   const lacking = FIVE.filter(r => !have.has(r));
   if (lacking.length) return `${id} does not have its five networks in OpenNebula yet (missing: ${lacking.join(', ')}): the host creates them at its next apply.`;
+  if (kind === 'ids') {
+    const no = refuseSpan(policy);
+    if (no) return no;
+  }
   if (live?.vmCa === false) return `${id} has no VM certificate authority on the host yet: run \`sudo ./configuration.py vm-pki ${req.zone} ${req.program}\` there first (it asks for the root passphrase).`;
   if (!policy.registered) return `The image ${policy.image} is not registered in OpenNebula yet.`;
   if (!policy.cpu.includes(req.cpu)) return `vCPU is one of ${policy.cpu.join(', ')}.`;
   if (!policy.memoryMb.includes(req.memory_mb)) return `Memory (MB) is one of ${policy.memoryMb.join(', ')}.`;
-  if (!policy.dataGb.includes(req.data_gb)) return `The data disk (GB) is one of ${policy.dataGb.join(', ')}.`;
+  if (!policy.dataGb.includes(req.data_gb)) return `The ${kind === 'ids' ? 'system' : 'data'} disk (GB) is one of ${policy.dataGb.join(', ')}.`;
   if (kind === 'backup') {
     const offered = policy.vault ?? [];
     if (req.vault === undefined || !offered.includes(req.vault)) return offered.length ? `The protected copies (vault) go to one of ${offered.join(', ')}.` : 'This host offers no place for the protected copies of a backup server.';
@@ -235,11 +253,15 @@ export function refuseServer(view: ZoneView, files: ServerFile[], pulls: Array<P
   if (server) return `${id} already has its ${kind} server (${server.name}): one of each per programme.`;
   if (files.some(f => f.zone === req.zone && f.program === req.program && f.kind === kind && !f.delete)) return `The ${kind} server of ${id} is already asked in git.`;
   if (hasPull(pulls, serverSlug(req.zone, req.program, kind))) return `There is already a pull request for the ${kind} server of ${id}.`;
+  // the sensor is an extra of a host that is nearly full: it never takes memory that is not there
+  const free = view.capacity?.freeMemoryMb;
+  if (kind === 'ids' && typeof free === 'number' && req.memory_mb > free) return `The sensor takes ${gib(req.memory_mb)} of memory and the host has ${gib(free)} free.`;
   return undefined;
 }
 
 /**
- * Deleting a server: its file with delete = true (the host terminates the VM and keeps its data disk). A core server
+ * Deleting a server: its file with delete = true (the host terminates the VM and keeps its data disk; a
+ * network sensor has none: what it holds goes with it). A core server
  * stays while its programme has a Kubernetes cluster, running or asked in git; a backup server can go.
  * file: the request file in git, if any; clusters: the cluster files in git; pulls: the open pull requests.
  */
@@ -257,7 +279,8 @@ export function deleteServer(view: ZoneView, file: ServerFile | undefined, zone:
   }
   if (hasPull(pulls, serverSlug(zone, program, k, true))) return `There is already a pull request deleting the ${k} server of ${id}.`;
   // a server made by hand on the host has no file: the sizes of the VM, so the file says what there was
-  const data = server?.disks.find(d => d.kind === 'data')?.gb;
+  // (a network sensor has one disk, the one of the system)
+  const data = server?.disks.find(d => d.kind === (k === 'ids' ? 'system' : 'data'))?.gb;
   const base: ServerFile = file ?? {
     zone, program, kind: k,
     ...(typeof server?.cpu === 'number' ? { cpu: server.cpu } : {}),
@@ -268,7 +291,9 @@ export function deleteServer(view: ZoneView, file: ServerFile | undefined, zone:
   return { ...base, delete: true, requested_by: user, requested_at: new Date().toISOString() };
 }
 
-const gib = (mb?: number) => (typeof mb === 'number' ? `${Math.round((mb / 1024) * 10) / 10} GiB` : '—');
+/** The title of the pull request that asks a server, and of the one that deletes it. */
+export const serverMessage = (f: ServerFile) => `console: new ${f.kind} server of ${f.zone}/${f.program} (${serverVmName(f.zone, f.program, f.kind)}, ${f.cpu} vCPU, ${f.memory_mb} MB, ${f.data_gb} GB ${f.kind === 'ids' ? 'system disk' : 'data'})`;
+export const serverDeleteMessage = (f: Pick<ServerFile, 'zone' | 'program' | 'kind'>) => `console: delete the ${f.kind} server of ${f.zone}/${f.program} (${serverVmName(f.zone, f.program, f.kind)}; ${f.kind === 'ids' ? 'its history is lost' : 'its data disk is kept'})`;
 
 /** What the pull request of a new server says after its fields: what the host creates once it is merged. */
 export function serverPullText(view: ZoneView, f: ServerFile): string {
@@ -277,16 +302,20 @@ export function serverPullText(view: ZoneView, f: ServerFile): string {
   const policy = view.servers?.policy[f.kind];
   const names = (policy?.aliases ?? []).map(a => `\`${a}.${f.zone}.${f.program}${view.domain ? `.${view.domain}` : ''}\``);
   const nics = serverNics(f.kind);
+  const addressOf = (role: ServerNic) => (role === 'span' ? 'no address: it only listens to the copy' : at[role] ?? `host address .${policy?.address ?? '?'}`);
+  const disks = f.kind === 'ids'
+    ? `One disk, the one of the system, of ${f.data_gb} GB: there is no data disk, so the history of the sensor goes with the VM.`
+    : `Persistent data disk \`${vm}-data\` of ${f.data_gb} GB: created once, and reused as it is when it already exists.${f.vault === 'disk' ? ` A second persistent disk \`${vm}-vault\` of the same size, on another datastore, holds the protected copies.` : ''}${f.vault === 'folder' ? ' The protected copies go to a folder of the data disk.' : ''}`;
   const lines = [
     `Once merged, the host creates the VM \`${vm}\` within 5 minutes (configuration.py reconcile → server-create ${f.zone} ${f.program} ${f.kind}), from the fixed image \`${policy?.image ?? '?'}\`, with ${f.cpu} vCPU and ${gib(f.memory_mb)} of memory.`,
     '',
-    `${nics.length === 2 ? 'Two' : 'Three'} interfaces, each at a fixed address below the range OpenNebula hands out${f.kind === 'jump' ? ' (eth0 has the default route)' : ''}:`,
+    `${nics.length === 2 ? 'Two' : 'Three'} interfaces, ${f.kind === 'ids' ? 'two of them' : 'each'} at a fixed address below the range OpenNebula hands out${f.kind === 'jump' ? ' (eth0 has the default route)' : ''}:`,
     '',
     '| Interface | Network | Address |',
     '|---|---|---|',
-    ...nics.map((role, i) => `| eth${i} | ${role} | ${at[role] ?? `host address .${policy?.address ?? '?'}`} |`),
+    ...nics.map((role, i) => `| eth${i} | ${role} | ${addressOf(role)} |`),
     '',
-    `Persistent data disk \`${vm}-data\` of ${f.data_gb} GB: created once, and reused as it is when it already exists.${f.vault === 'disk' ? ` A second persistent disk \`${vm}-vault\` of the same size, on another datastore, holds the protected copies.` : ''}${f.vault === 'folder' ? ' The protected copies go to a folder of the data disk.' : ''}`,
+    disks,
   ];
   if (f.kind === 'jump') {
     const cidrs = f.admin_cidrs ?? [];
@@ -298,6 +327,7 @@ export function serverPullText(view: ZoneView, f: ServerFile): string {
     core: 'Steps by hand after the merge, on the host: sign the intermediate CA request of the server with the platform root; initialise and unseal OpenBao with the key shares.',
     backup: 'Step by hand after the merge: hand each client key of the store to the secret store.',
     jump: `No step by hand: the operators log in with \`ssh <name>@${at.public ?? 'its public address'}\` from an administrator network. A later change of the two lists in this file is applied to the running server (server-update); its size is never changed in place.`,
+    ids: 'No step by hand: the host copies the traffic of the public network of the programme to the sensor, and gives it the address of Wazuh. It does not block, and if it stops the applications do not notice. Its alerts are read in Wazuh.',
   };
   lines.push('', steps[f.kind]);
   return `${lines.join('\n')}\n`;
@@ -306,5 +336,6 @@ export function serverPullText(view: ZoneView, f: ServerFile): string {
 /** What the pull request that deletes a server says after its fields. */
 export function serverDeletePullText(f: Pick<ServerFile, 'zone' | 'program' | 'kind'>): string {
   const vm = serverVmName(f.zone, f.program, f.kind);
+  if (f.kind === 'ids') return `Once merged, the host terminates the VM \`${vm}\` within 5 minutes (configuration.py reconcile → server-destroy ${f.zone} ${f.program} ${f.kind}) and removes the copy of the traffic. There is no data disk: the history of the sensor is lost. The alerts Wazuh already has stay there.\n`;
   return `Once merged, the host terminates the VM \`${vm}\` within 5 minutes (configuration.py reconcile → server-destroy ${f.zone} ${f.program} ${f.kind}). Its data disk \`${vm}-data\` is KEPT: creating the server again finds it and attaches it. Removing the disk is a separate command on the host (\`sudo ./configuration.py server-destroy ${f.zone} ${f.program} ${f.kind} --purge-data\`), never done from the console.\n`;
 }

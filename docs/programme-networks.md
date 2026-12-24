@@ -59,6 +59,8 @@ The console never shows as existing something the host has not published:
   architecture, with the subnet and VLAN the formula gives.
 - The three interfaces of the nodes are shown as existing only when every node of the cluster has them.
 - The backup server, Harbor and Keycloak, and the jump server are always drawn as planned.
+- The network sensor (Suricata) is never drawn as planned. When the host publishes one it is drawn beside the public
+  network, joined to it by a copy of the traffic: it has an address on common and admin, and none on public.
 
 ## Where the data comes from
 

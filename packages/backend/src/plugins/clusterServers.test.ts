@@ -1,5 +1,5 @@
-import type { ZoneView } from './clusterZone';
-import { cidrErrors, deleteServer, jumpListsOf, keyError, operatorErrors, refuseServer, serverAddresses, serverDeletePullText, serverFileName, type ServerFile, serverPullText, type ServerRequest, serverSlug, serverVmName } from './clusterServers';
+import { summariseZone, type ZoneView } from './clusterZone';
+import { cidrErrors, deleteServer, jumpListsOf, keyError, operatorErrors, refuseServer, serverAddresses, serverDeleteMessage, serverDeletePullText, serverFileName, type ServerFile, serverMessage, serverPullText, type ServerRequest, serverSlug, serverVmName } from './clusterServers';
 
 const net = (program: string, suffix: string, role: string, octet: number, exists = true) => ({ name: `nato-${program}-${suffix}`, role, cidr: `10.102.${octet}.0/24`, vlan: 2000 + octet, exists, leases: 0, drift: [] });
 const five = (program: string, n: number) => [net(program, 'pub', 'public', n), net(program, 'common', 'common', 50 + n), net(program, 'priv', 'private', 100 + n), net(program, 'admin', 'admin', 150 + n), net(program, 'backup', 'backup', 200 + n)];
@@ -240,5 +240,105 @@ describe('the jump server asked from the console', () => {
     expect(text).not.toContain('AAAAC3');
     expect(text).toContain('`jump.nato.cistest.iaas.refresquito.io`');
     expect(text).toContain('ssh <name>@10.102.2.7');
+  });
+});
+
+describe('the network sensor asked from the console', () => {
+  /** What the host publishes for the kind (servers.policy.ids of topology.json): on and ready, unless a test says otherwise. */
+  const rawPolicy = { image: 'refresquito-ids-ubuntu2404-0.1.1', registered: true, cpu: [2, 4], memory_mb: [4096, 8192], data_gb: [30, 60, 100], address: 9, aliases: ['ids'], enabled: true, span_ready: true, span_why: '' };
+  const rawSensor = {
+    name: 'vm-nato-sirtap-ids-0', kind: 'ids', id: '43', state: 'RUNNING', image: 'refresquito-ids-ubuntu2404-0.1.1', cpu: 2, memory_mb: 4096, disks: [{ name: 'vm-nato-sirtap-ids-0-system', gb: 60, kind: 'system' }],
+    addresses: { common: '10.102.51.9', admin: '10.102.151.9' }, aliases: ['ids.nato.sirtap.iaas.refresquito.io'],
+    checks: [
+      { id: 'suricata', label: 'Suricata', ok: true, detail: '' },
+      { id: 'copy', label: 'Copy of the traffic', ok: false, detail: 'nothing for 12 minutes' },
+      { id: 'rules', label: 'Rules', ok: true, detail: '2026-12-20' },
+      { id: 'wazuh', label: 'Wazuh', ok: null, detail: '' },
+    ],
+  };
+  const published = (policy: object, servers: object = {}) => summariseZone({ servers: { policy }, zones: [{ name: 'nato', programs: [{ name: 'sirtap', id: 'nato-sirtap', networks: [], servers }] }] });
+  /** The view of the other tests, with the policy of the sensor and 8 GB free. */
+  const withIds = (more: object = {}, freeMemoryMb: number | undefined = 8192): ZoneView => {
+    const v = view();
+    v.servers!.policy.ids = published({ ids: { ...rawPolicy, ...more } }).servers!.policy.ids;
+    v.capacity = { freeMemoryMb };
+    return v;
+  };
+  const ids = (more: Partial<ServerRequest> = {}): ServerRequest => ({ zone: 'nato', program: 'cistest', kind: 'ids', cpu: 2, memory_mb: 4096, data_gb: 30, ...more });
+  const file: ServerFile = { zone: 'nato', program: 'sirtap', kind: 'ids', cpu: 2, memory_mb: 4096, data_gb: 60 };
+
+  it('asks for a sensor', () => {
+    expect(refuseServer(withIds(), [], [], ids())).toBeUndefined();
+    expect(serverFileName('nato', 'cistest', 'ids')).toBe('nato-cistest-ids.json');
+    expect(serverVmName('nato', 'cistest', 'ids')).toBe('vm-nato-cistest-ids-0');
+    // common and admin at .9; the interface that listens to the copy has no address
+    expect(serverAddresses(withIds(), 'nato', 'cistest', 'ids')).toEqual({ common: '10.102.52.9', admin: '10.102.152.9' });
+    expect(refuseServer(withIds(), [], [], ids({ data_gb: 40 }))).toMatch(/system disk \(GB\) is one of 30, 60, 100/);
+    expect(refuseServer(withIds(), [], [], ids({ vault: 'folder' }))).toMatch(/Only the backup server/);
+    expect(refuseServer(withIds(), [file], [], ids({ program: 'sirtap' }))).toMatch(/already asked in git/);
+  });
+
+  it('refuses it when off, not ready (with span_why), or with too little free memory', () => {
+    expect(refuseServer(withIds({ enabled: false, span_ready: false, span_why: 'off' }), [], [], ids())).toMatch(/network sensor is off on this host.*\[servers\.ids\]/);
+    expect(refuseServer(withIds({ span_ready: false, span_why: 'another KVM host is enabled: kvm-b' }), [], [], ids())).toBe('The host cannot copy the traffic to a sensor yet: another KVM host is enabled: kvm-b');
+    // anything that is not a clear yes is a no
+    expect(refuseServer(withIds({ enabled: 'yes' }), [], [], ids())).toMatch(/is off/);
+    expect(refuseServer(withIds({ span_ready: undefined, span_why: undefined }), [], [], ids())).toMatch(/cannot copy the traffic to a sensor yet/);
+    expect(refuseServer(withIds({}, 4000), [], [], ids())).toMatch(/4 GiB of memory.*3\.9 GiB free/);
+    expect(refuseServer(withIds({}, 4096), [], [], ids())).toBeUndefined();
+    // a capacity the host could not read refuses nothing, and the other kinds are asked as before
+    const unread = withIds();
+    unread.capacity = undefined;
+    expect(refuseServer(unread, [], [], ids())).toBeUndefined();
+    expect(refuseServer(withIds({ enabled: false }, 100), [], [], core())).toBeUndefined();
+  });
+
+  it('reads the four checks', () => {
+    const v = published({ ids: rawPolicy }, { ids: rawSensor });
+    expect(v.servers?.policy.ids).toEqual({ image: 'refresquito-ids-ubuntu2404-0.1.1', registered: true, cpu: [2, 4], memoryMb: [4096, 8192], dataGb: [30, 60, 100], address: 9, aliases: ['ids'], enabled: true, spanReady: true, spanWhy: '' });
+    const sensor = v.zones[0].programs[0].servers?.ids;
+    expect(sensor).toMatchObject({ name: 'vm-nato-sirtap-ids-0', addresses: { common: '10.102.51.9', admin: '10.102.151.9' } });
+    expect(sensor?.disks).toEqual([{ name: 'vm-nato-sirtap-ids-0-system', gb: 60, kind: 'system' }]);
+    expect(sensor?.checks.map(c => [c.id, c.ok, c.detail])).toEqual([['suricata', true, undefined], ['copy', false, 'nothing for 12 minutes'], ['rules', true, '2026-12-20'], ['wazuh', null, undefined]]);
+  });
+
+  it('a host without the kind gives no error', () => {
+    const v = published({ jump: { image: 'refresquito-jump-ubuntu2404-0.1.0' } }, { core: null, backup: null, jump: null });
+    expect(v.servers?.policy.ids).toBeUndefined();
+    expect(v.servers?.policy.jump).not.toHaveProperty('enabled');
+    expect(v.zones[0].programs[0].servers?.ids).toBeUndefined();
+    expect(refuseServer(view(), [], [], ids())).toMatch(/no policy for the ids server/);
+    expect(refuseServer(view(), [], [], jump())).toBeUndefined();
+  });
+
+  it('deletes a sensor, also with a cluster, with the sizes it had', () => {
+    expect(deleteServer(withIds(), file, 'nato', 'sirtap', 'ids', 'u', [{ zone: 'nato', program: 'sirtap' }])).toMatchObject({ ...file, delete: true, requested_by: 'u' });
+    // made by hand on the host: no file, and its only disk is the one of the system
+    const v = withIds();
+    v.zones[0].programs[0].servers = { ids: { ...backupServer, name: 'vm-nato-sirtap-ids-0', kind: 'ids', disks: [{ name: 'system', gb: 30, kind: 'system' }] } };
+    expect(deleteServer(v, undefined, 'nato', 'sirtap', 'ids', 'u')).toMatchObject({ kind: 'ids', cpu: 2, memory_mb: 4096, data_gb: 30, delete: true });
+  });
+
+  it('says in the pull request that it only listens, and that deleting it loses its history', () => {
+    const text = serverPullText(withIds(), { ...file, program: 'cistest' });
+    expect(text).toContain('| eth0 | common | 10.102.52.9 |');
+    expect(text).toContain('| eth1 | span | no address: it only listens to the copy |');
+    expect(text).toContain('| eth2 | admin | 10.102.152.9 |');
+    expect(text).toContain('One disk, the one of the system, of 60 GB');
+    expect(text).toContain('It does not block');
+    expect(text).not.toMatch(/data disk `|ssh <name>|undefined/);
+    const del = serverDeletePullText(file);
+    expect(del).toContain('terminates the VM `vm-nato-sirtap-ids-0`');
+    expect(del).toMatch(/history of the sensor is lost/);
+    expect(del).toMatch(/copy of the traffic/);
+    expect(del).not.toMatch(/KEPT|--purge-data/);
+  });
+
+  it('titles the pull requests; the ones of the other kinds as before', () => {
+    expect(serverMessage(file)).toBe('console: new ids server of nato/sirtap (vm-nato-sirtap-ids-0, 2 vCPU, 4096 MB, 60 GB system disk)');
+    expect(serverDeleteMessage(file)).toBe('console: delete the ids server of nato/sirtap (vm-nato-sirtap-ids-0; its history is lost)');
+    const c: ServerFile = { zone: 'nato', program: 'sirtap', kind: 'core', cpu: 2, memory_mb: 6144, data_gb: 40 };
+    expect(serverMessage(c)).toBe('console: new core server of nato/sirtap (vm-nato-sirtap-core-0, 2 vCPU, 6144 MB, 40 GB data)');
+    expect(serverDeleteMessage(c)).toBe('console: delete the core server of nato/sirtap (vm-nato-sirtap-core-0; its data disk is kept)');
   });
 });

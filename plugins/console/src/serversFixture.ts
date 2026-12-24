@@ -1,4 +1,4 @@
-import type { ClusterServer, InfraView, ServerFile } from './zone';
+import type { ClusterServer, InfraView, ServerFile, ServerPolicy } from './zone';
 
 /**
  * A host that publishes cluster servers, for the tests: nato/sirtap (cluster, the three servers: OpenBao sealed,
@@ -36,6 +36,22 @@ export const jumpServer: ClusterServer = {
   adminCidrs: ['192.168.10.0/24'], operators: ['ana', 'luis'], keyFingerprint: 'SHA256:q1w2e3',
 };
 
+/** A network sensor of nato/sirtap: it runs, the copy stopped, the host cannot tell about Wazuh. No test host has it unless the test says so. */
+export const sensorServer: ClusterServer = {
+  name: 'vm-nato-sirtap-ids-0', kind: 'ids', id: '43', state: 'RUNNING', image: 'refresquito-ids-ubuntu2404-0.1.1', cpu: 2, memoryMb: 4096,
+  disks: [{ name: 'vm-nato-sirtap-ids-0-system', gb: 60, kind: 'system' }],
+  addresses: { common: '10.102.51.9', admin: '10.102.151.9' },
+  aliases: ['ids.nato.sirtap.iaas.refresquito.io'],
+  checks: [
+    { id: 'suricata', label: 'Suricata', ok: true, detail: '' },
+    { id: 'copy', label: 'Copy of the traffic', ok: false, detail: 'nothing for 12 minutes' },
+    { id: 'rules', label: 'Rules', ok: true, detail: '2026-12-20' },
+    { id: 'wazuh', label: 'Wazuh', ok: null, detail: '' },
+  ],
+};
+/** The policy of the network sensor on a host that has it on and can copy the traffic. */
+export const sensorPolicy: ServerPolicy = { image: 'refresquito-ids-ubuntu2404-0.1.1', registered: true, cpu: [2, 4], memoryMb: [4096, 8192], dataGb: [30, 60, 100], address: 9, aliases: ['ids'], enabled: true, spanReady: true, spanWhy: '' };
+
 export const serversView: InfraView = {
   generated: '2026-12-01T08:00:00Z', warnings: [], drift: [], domain: 'iaas.refresquito.io',
   site: { role: 'core' },
@@ -43,6 +59,8 @@ export const serversView: InfraView = {
     core: { image: 'refresquito-core-ubuntu2404-0.1.0', registered: true, cpu: [2, 4], memoryMb: [4096, 6144, 8192], dataGb: [20, 40, 80], address: 5, aliases: ['keycloak', 'ca', 'secrets'] },
     backup: { image: 'refresquito-backup-ubuntu2404-0.1.0', registered: true, cpu: [2, 4], memoryMb: [2048, 4096], dataGb: [100, 200, 500], address: 6, aliases: ['backup'], vault: ['folder'] },
     jump: { image: 'refresquito-jump-ubuntu2404-0.1.0', registered: true, cpu: [2], memoryMb: [2048, 4096], dataGb: [10, 20], address: 7, aliases: ['jump'] },
+    // off by default, as a host publishes it
+    ids: { ...sensorPolicy, enabled: false, spanReady: false, spanWhy: 'the function is off' },
   } },
   catalog: [{ name: 'nato', label: 'NATO', status: 'complete', enabled: true, block: '10.102.0.0/16', vlanBase: 2000, maxProgramN: 50, programs: [
     { name: 'sirtap', n: 1, kind: 'programme', declared: true, ok: true, cluster: 'oneke-nato-sirtap' },
@@ -78,3 +96,10 @@ export const serverFiles: ServerFile[] = [
   { zone: 'nato', program: 'sirtap', kind: 'core', cpu: 2, memory_mb: 6144, data_gb: 40, requested_by: 'user:default/javi' },
   { zone: 'nato', program: 'sirtap', kind: 'backup', cpu: 2, memory_mb: 4096, data_gb: 200, vault: 'folder', requested_by: 'user:default/javi' },
 ];
+
+/** serversView with the network sensor on (more: what this host says differently of it) and, when given, the sensor of nato/sirtap. */
+export const withSensor = (more: Partial<ServerPolicy> = {}, sensor?: ClusterServer): InfraView => ({
+  ...serversView,
+  servers: { policy: { ...serversView.servers!.policy, ids: { ...sensorPolicy, ...more } } },
+  zones: serversView.zones.map(z => ({ ...z, programs: z.programs.map(p => (sensor && p.name === 'sirtap' ? { ...p, servers: { ...p.servers, ids: sensor } } : p)) })),
+});

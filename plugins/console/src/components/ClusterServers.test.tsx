@@ -2,10 +2,11 @@ import { configApiRef, discoveryApiRef, fetchApiRef } from '@backstage/core-plug
 import { MockConfigApi, renderInTestApp, TestApiProvider } from '@backstage/test-utils';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { olderView, serverFiles, serversView } from '../serversFixture';
+import { olderView, sensorServer, serverFiles, serversView, withSensor } from '../serversFixture';
 import type { ConsolePull, InfraView, ServerFile } from '../zone';
 import { ClusterServersPage } from './ClusterServersPage';
 import { MarketplacePage } from './MarketplacePage';
+import { PlatformOverviewPage } from './PlatformOverviewPage';
 
 /** What the backend answers; a test may change the zone view, the files in git or the open pull requests before rendering. */
 let zoneAnswer: InfraView = serversView;
@@ -315,5 +316,216 @@ describe('Platform › Cluster servers', () => {
     await wrap(<ClusterServersPage />);
     expect(await screen.findByText('The host does not publish cluster servers yet')).toBeInTheDocument();
     expect(screen.queryByText('Needs attention')).not.toBeInTheDocument();
+  });
+});
+
+describe('Marketplace › the network sensor', () => {
+  const choose = async () => {
+    await wrap(<MarketplacePage />, CISTEST);
+    await screen.findByTestId('server-card-ids');
+    fireEvent.click(card('ids').getByRole('button', { name: 'Choose' }));
+  };
+
+  it('the card is there and closed, with the reason', async () => {
+    await wrap(<MarketplacePage />, CISTEST);
+    await screen.findByTestId('server-card-ids');
+    expect(card('ids').getByRole('heading', { name: 'Network sensor (Suricata)' })).toBeInTheDocument();
+    expect(card('ids').getByText(/The network sensor is off on this host/)).toBeInTheDocument();
+    expect(card('ids').queryByRole('button', { name: 'Choose' })).not.toBeInTheDocument();
+    // the drawing of another server does not change: no column for a sensor that does not exist
+    expect(screen.queryByTestId('land-common-ids')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'New core server in nato/cistest' })).toBeInTheDocument();
+  });
+
+  it('is closed with what the host says while the traffic cannot be copied', async () => {
+    zoneAnswer = withSensor({ spanReady: false, spanWhy: 'another KVM host is enabled: kvm-b' });
+    await wrap(<MarketplacePage />, CISTEST);
+    await screen.findByTestId('server-card-ids');
+    expect(card('ids').getByText('The host cannot copy the traffic to a sensor yet: another KVM host is enabled: kvm-b')).toBeInTheDocument();
+  });
+
+  it('is closed without its image, without memory for the smallest size, and on a host that does not know the kind', async () => {
+    zoneAnswer = withSensor({ registered: false });
+    const first = await wrap(<MarketplacePage />, CISTEST);
+    await screen.findByTestId('server-card-ids');
+    expect(card('ids').getByText('Its image refresquito-ids-ubuntu2404-0.1.1 is not registered in OpenNebula yet')).toBeInTheDocument();
+    first.unmount();
+    zoneAnswer = { ...withSensor(), capacity: { freeMemoryMb: 3072 } };
+    const second = await wrap(<MarketplacePage />, CISTEST);
+    await screen.findByTestId('server-card-ids');
+    expect(card('ids').getByText('No room now: it takes 4 GiB of memory and the host has 3 GiB free')).toBeInTheDocument();
+    second.unmount();
+    const { ids: _ids, ...policy } = serversView.servers!.policy;
+    zoneAnswer = { ...serversView, servers: { policy } };
+    await wrap(<MarketplacePage />, CISTEST);
+    await screen.findByTestId('server-card-ids');
+    expect(card('ids').getByText('The host has no policy for this server')).toBeInTheDocument();
+    expect(card('core').getByRole('button', { name: 'Chosen: fill the form below' })).toBeInTheDocument();
+  });
+
+  it('open when ready: where it lands, with the copy apart from its two networks, and the pull request', async () => {
+    zoneAnswer = withSensor();
+    await choose();
+    expect(screen.getByRole('heading', { name: 'New network sensor in nato/cistest' })).toBeInTheDocument();
+    expect(screen.getByTestId('land-common-ids')).toHaveTextContent('eth0 · 10.102.52.9 · outbound only');
+    expect(screen.getByTestId('land-public-ids')).toHaveTextContent('eth1 · a copy of the traffic: it only listens');
+    expect(screen.getByTestId('land-admin-ids')).toHaveTextContent('eth2 · 10.102.152.9 · SSH');
+    expect(screen.getByTestId('land-private-ids')).toHaveTextContent('');
+    expect(screen.getByTestId('land-backup-ids')).toHaveTextContent('');
+    expect(screen.getByText('no address: it only listens')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open the pull request' }));
+    await waitFor(() => expect(posted('/infra/servers')).toEqual({ zone: 'nato', program: 'cistest', kind: 'ids', cpu: 2, memory_mb: 4096, data_gb: 30 }));
+  });
+
+  it('says it does not block', async () => {
+    zoneAnswer = withSensor();
+    await choose();
+    expect(card('ids').getByText(/It watches a copy of the traffic\. It does not block, and if it stops the applications do not notice\./)).toBeInTheDocument();
+  });
+
+  it('the missing Wazuh is only a notice', async () => {
+    zoneAnswer = withSensor();
+    await choose();
+    // nato/cistest has a cluster: the console does not know whether Wazuh runs there
+    expect(screen.getByTestId('ids-wazuh')).toHaveTextContent('Its alerts are read in the Wazuh of oneke-nato-cistest.');
+    expect(screen.getByRole('button', { name: 'Open the pull request' })).toBeEnabled();
+  });
+
+  it('says that a programme without a cluster has no Wazuh, and nothing when the host says it has one', async () => {
+    const sensor = withSensor();
+    const cistest = (more: object): InfraView => ({ ...sensor, zones: sensor.zones.map(z => ({ ...z, programs: z.programs.map(p => (p.name === 'cistest' ? { ...p, ...more } : p)) })) });
+    zoneAnswer = cistest({ cluster: undefined });
+    const first = await wrap(<MarketplacePage />, CISTEST);
+    await screen.findByTestId('server-card-ids');
+    fireEvent.click(card('ids').getByRole('button', { name: 'Choose' }));
+    expect(screen.getByTestId('ids-wazuh')).toHaveTextContent('nato/cistest has no Kubernetes cluster yet, so it has no Wazuh.');
+    expect(screen.getByRole('button', { name: 'Open the pull request' })).toBeEnabled();
+    first.unmount();
+    zoneAnswer = cistest({ portal: { state: 'installed', prerequisites: [], apps: ['wazuh-oneke'], url: '', phase: '', started: '', finished: '', detail: '', log: '', backupServer: false } });
+    await choose();
+    expect(screen.queryByTestId('ids-wazuh')).not.toBeInTheDocument();
+  });
+
+  it('the size is the one of the system disk, and one that does not fit in the memory is not asked', async () => {
+    zoneAnswer = { ...withSensor(), capacity: { freeMemoryMb: 6144 } };
+    await choose();
+    expect(screen.queryByLabelText('Data disk (persistent)')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('System disk')).toHaveTextContent('30 GB');
+    expect(screen.getByText('system of 30 GB, no data disk')).toBeInTheDocument();
+    const open = screen.getByRole('button', { name: 'Open the pull request' });
+    expect(open).toBeEnabled();
+    fireEvent.mouseDown(screen.getByLabelText('Memory'));
+    fireEvent.click(screen.getByRole('option', { name: '8 GiB' }));
+    expect(open).toBeDisabled();
+    expect(screen.getByTestId('server-fit')).toHaveTextContent('no room now: 8 GiB asked, 6 GB free on the host');
+  });
+});
+
+describe('Platform › Cluster servers › the network sensor', () => {
+  it('shows the checks; unknown is not a fault', async () => {
+    zoneAnswer = withSensor({}, sensorServer);
+    await wrap(<ClusterServersPage />);
+    const sensor = within(await screen.findByTestId('server-nato/sirtap-ids'));
+    expect(sensor.getByRole('heading', { name: 'Network sensor (Suricata)' })).toBeInTheDocument();
+    expect(sensor.getByText('10.102.51.9')).toBeInTheDocument();
+    expect(sensor.getByText('no address: it only listens')).toBeInTheDocument();
+    expect(screen.getByTestId('check-nato/sirtap-ids-suricata')).toHaveTextContent('SuricataWorking');
+    expect(screen.getByTestId('check-nato/sirtap-ids-copy')).toHaveTextContent('Copy of the trafficNot workingnothing for 12 minutes');
+    // the date of the rules is information: no verdict
+    expect(screen.getByTestId('check-nato/sirtap-ids-rules')).toHaveTextContent(/^Date of the rules2026-12-20$/);
+    expect(screen.getByTestId('check-nato/sirtap-ids-wazuh')).toHaveTextContent('Connection with WazuhNot known');
+    const attention = within(document.getElementById('servers-attention')!);
+    expect(attention.getByText('nato/sirtap · Network sensor (Suricata): Copy of the traffic — nothing for 12 minutes')).toBeInTheDocument();
+    expect(attention.queryByText(/Connection with Wazuh|Date of the rules/)).not.toBeInTheDocument();
+  });
+
+  it('reads its size from its system disk, and shows it as the disk that is lost with the sensor', async () => {
+    zoneAnswer = withSensor({}, sensorServer);
+    await wrap(<ClusterServersPage />);
+    const sensor = within(await screen.findByTestId('server-nato/sirtap-ids'));
+    expect(sensor.getByText('2 vCPU · 4 GiB · 60 GB system disk')).toBeInTheDocument();
+    expect(sensor.getByText('vm-nato-sirtap-ids-0-system (60 GB) · lost with the sensor')).toBeInTheDocument();
+    // the disks of the others as before
+    expect(within(screen.getByTestId('server-nato/sirtap-jump')).getByText('vm-nato-sirtap-jump-0-data (10 GB)')).toBeInTheDocument();
+    await waitFor(() => expect(sensor.getByRole('button', { name: 'Delete vm-nato-sirtap-ids-0' })).toBeEnabled());
+    fireEvent.click(sensor.getByRole('button', { name: 'Delete vm-nato-sirtap-ids-0' }));
+    expect(within(screen.getByRole('alertdialog')).getByText(/its only disk, the one of the system \(60 GB\), goes with it/)).toBeInTheDocument();
+  });
+
+  it('a sensor the host knows nothing about raises nothing', async () => {
+    zoneAnswer = withSensor({}, { ...sensorServer, checks: sensorServer.checks.map(c => ({ ...c, ok: null, detail: '' })) });
+    await wrap(<ClusterServersPage />);
+    await screen.findByTestId('server-nato/sirtap-ids');
+    for (const id of ['suricata', 'copy', 'rules', 'wazuh']) expect(screen.getByTestId(`check-nato/sirtap-ids-${id}`)).toHaveTextContent('Not known');
+    expect(within(document.getElementById('servers-attention')!).queryByText(/Network sensor/)).not.toBeInTheDocument();
+  });
+
+  it('has no place on the page while the host has the function off; on, it is offered', async () => {
+    const first = await wrap(<ClusterServersPage />);
+    await screen.findByTestId('server-nato/cistest-jump');
+    expect(screen.queryByTestId('server-nato/cistest-ids')).not.toBeInTheDocument();
+    first.unmount();
+    zoneAnswer = withSensor();
+    await wrap(<ClusterServersPage />);
+    const none = within(await screen.findByTestId('server-nato/cistest-ids'));
+    expect(none.getByText(/Not created\. It watches a copy of the traffic\./)).toBeInTheDocument();
+    expect(none.getByRole('link', { name: 'Create in the Marketplace' })).toBeInTheDocument();
+  });
+
+  it('deleting says that the history of the sensor is lost', async () => {
+    zoneAnswer = withSensor({}, sensorServer);
+    await wrap(<ClusterServersPage />);
+    await screen.findByTestId('server-nato/sirtap-ids');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Delete vm-nato-sirtap-ids-0' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Delete vm-nato-sirtap-ids-0' }));
+    const dialog = within(screen.getByRole('alertdialog', { name: 'Delete vm-nato-sirtap-ids-0' }));
+    expect(dialog.getByText(/the history of the sensor is lost/)).toBeInTheDocument();
+    expect(dialog.queryByText(/data disk .* is kept/)).not.toBeInTheDocument();
+    fireEvent.change(dialog.getByLabelText('Type vm-nato-sirtap-ids-0 to confirm'), { target: { value: 'vm-nato-sirtap-ids-0' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Open the pull request' }));
+    await waitFor(() => expect(posted('/infra/servers/delete')).toEqual({ zone: 'nato', program: 'sirtap', kind: 'ids' }));
+    expect(await screen.findByText('Pull request #9 opened: once merged, the host terminates vm-nato-sirtap-ids-0 and removes the copy of the traffic. The history of the sensor is lost.')).toBeInTheDocument();
+  });
+});
+
+describe('Platform › Overview › Architecture: the network sensor', () => {
+  const draw = async () => {
+    await wrap(<PlatformOverviewPage />, '/?tab=architecture');
+    const arch = await screen.findByRole('group', { name: 'Architecture of the platform' });
+    return arch.querySelector('[data-seg="nato/sirtap"]') as HTMLElement;
+  };
+
+  it('the sensor beside the public network, joined by a copy', async () => {
+    zoneAnswer = withSensor({}, sensorServer);
+    const sirtap = await draw();
+    const copy = sirtap.querySelector('[data-net="public"] [data-copy]') as HTMLElement;
+    expect(copy).toHaveTextContent('copyNetwork sensor10.102.51.9');
+    expect(copy).toHaveAttribute('title', 'It watches a copy of the traffic. It does not block, and if it stops the applications do not notice.');
+    expect(copy.querySelector('[data-server="ids"]')).toHaveAttribute('data-state', 'RUNNING');
+    // the copy does not arrive: its line is still
+    expect(copy).toHaveAttribute('data-copy', 'stopped');
+    expect(copy.querySelector('[data-flow="still"]')).not.toBeNull();
+    // drawn once: not on common, where its address is
+    expect(sirtap.querySelectorAll('[data-server="ids"]')).toHaveLength(1);
+  });
+
+  it('the line of the copy moves only while the host says it arrives', async () => {
+    zoneAnswer = withSensor({}, { ...sensorServer, checks: [{ id: 'copy', label: 'Copy', ok: true }] });
+    const sirtap = await draw();
+    expect(sirtap.querySelector('[data-copy="arriving"] [data-flow="moving"]')).not.toBeNull();
+  });
+
+  it('with no sensor it is the same as before, also with the function on', async () => {
+    const first = await wrap(<PlatformOverviewPage />, '/?tab=architecture');
+    const html = () => (document.querySelector('[data-seg="nato/sirtap"]') as HTMLElement).innerHTML;
+    await screen.findByRole('group', { name: 'Architecture of the platform' });
+    const off = html();
+    expect(off).not.toMatch(/data-copy|data-server="ids"|Network sensor/);
+    first.unmount();
+    zoneAnswer = withSensor();
+    await wrap(<PlatformOverviewPage />, '/?tab=architecture');
+    await screen.findByRole('group', { name: 'Architecture of the platform' });
+    expect(html()).toBe(off);
+    expect(screen.queryByText('Network sensor')).not.toBeInTheDocument();
   });
 });
