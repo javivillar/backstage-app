@@ -13,6 +13,7 @@ import { programmeLimit, programmeNetworks } from '../programmeNetworks';
 import { hasCatalogue, programmeOf, programmeRows, programmesOf, testProgramme } from '../programmes';
 import { type ConsolePull, type InfraView, type NodeImage, pullKind, SCALE_LIMITS, useInfra, useVmRequests, useZone } from '../zone';
 import { InfraFrame, ProfileCard, ReconcileCard, roomFinding } from './InfraPages';
+import { ClusterPortalTab } from './ClusterPortalTab';
 import { ClusterServersTab } from './ClusterServersTab';
 import { ChoiceCard, SitePill } from './InterParts';
 import { Card } from './NamespaceSections';
@@ -25,7 +26,7 @@ import { PageTabs, useTab } from './ZoneInventoryPages';
 const gb = (mb?: number) => (typeof mb === 'number' ? `${Math.round(mb / 1024)} GB` : '—');
 const gib = (mb: number) => `${Math.round((mb / 1024) * 10) / 10} GiB`;
 const PROGRAM_NAME = /^[a-z0-9][a-z0-9-]{0,30}$/;
-const TABS = ['segregations', 'servers', 'clusters', 'components'] as const;
+const TABS = ['segregations', 'servers', 'clusters', 'components', 'portal'] as const;
 /** The programme picker of tab 1 beyond the catalogue: a laboratory programme, or a typed name. */
 const PICK_TEST = '*test';
 const PICK_FREE = '*';
@@ -560,9 +561,13 @@ export const MarketplacePage = () => {
             />
           )}
           {tab === 'components' && <ComponentsTab view={view} onSegregations={() => setTab('segregations')} />}
-          <Card title={t('infra.requests')} sub={t('ic.market.requestsSub')}>
-            <RequestsTable open={[...(infra.data?.pulls ?? []), ...(vms.data?.pulls ?? [])]} merged={[...(infra.data?.merged ?? []), ...(vms.data?.merged ?? [])]} reconcile={view.reconcile} only={isMarketRequest} />
-          </Card>
+          {tab === 'portal' && <ClusterPortalTab key={`${wanted.zone}/${wanted.programme}`} view={view} infra={infra} wanted={wanted} onDone={reload} onClusters={() => setTab('clusters')} />}
+          {/* the tab of the portals has its own card of requests: they are in another repository */}
+          {tab !== 'portal' && (
+            <Card title={t('infra.requests')} sub={t('ic.market.requestsSub')}>
+              <RequestsTable open={[...(infra.data?.pulls ?? []), ...(vms.data?.pulls ?? [])]} merged={[...(infra.data?.merged ?? []), ...(vms.data?.merged ?? [])]} reconcile={view.reconcile} only={isMarketRequest} />
+            </Card>
+          )}
           <ReconcileCard status={view.reconcile} />
         </>
       )}

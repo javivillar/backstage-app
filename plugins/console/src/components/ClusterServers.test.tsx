@@ -61,7 +61,7 @@ describe('Marketplace › Cluster servers', () => {
   it('is the second tab; the others keep their order', async () => {
     await wrap(<MarketplacePage />, CISTEST);
     await screen.findByTestId('server-card-core');
-    expect(screen.getAllByRole('tab').map(x => x.textContent)).toEqual(['1 · Segregations', '2 · Cluster servers', '3 · Kubernetes clusters', '4 · Interconnection components']);
+    expect(screen.getAllByRole('tab').map(x => x.textContent)).toEqual(['1 · Segregations', '2 · Cluster servers', '3 · Kubernetes clusters', '4 · Interconnection components', '5 · Portal']);
     expect(screen.getByRole('tab', { selected: true })).toHaveTextContent('2 · Cluster servers');
   });
 
