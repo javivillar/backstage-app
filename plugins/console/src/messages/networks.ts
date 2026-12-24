@@ -93,7 +93,7 @@ export const NETWORKS: Messages = {
   'net.arch.forge': { en: 'Harbor · Keycloak', es: 'Harbor · Keycloak' },
   'net.arch.jump': { en: 'Jump server', es: 'Servidor de salto' },
   'net.arch.sensor': { en: 'Network sensor', es: 'Sensor de red' },
-  'net.arch.copy': { en: 'copy', es: 'copia' },
+  'net.arch.copy': { en: 'copy: {state}', es: 'copia: {state}' },
   'net.arch.on': { en: 'planned · on {nets}', es: 'previsto · en {nets}' },
   'net.arch.legend': { en: 'networks of a programme', es: 'redes de un programa' },
 };

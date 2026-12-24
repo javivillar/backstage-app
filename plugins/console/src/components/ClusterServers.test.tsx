@@ -4,6 +4,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { olderView, sensorServer, serverFiles, serversView, withSensor } from '../serversFixture';
 import type { ConsolePull, InfraView, ServerFile } from '../zone';
+import { memoryShort } from '../servers';
 import { ClusterServersPage } from './ClusterServersPage';
 import { MarketplacePage } from './MarketplacePage';
 import { PlatformOverviewPage } from './PlatformOverviewPage';
@@ -355,6 +356,13 @@ describe('Marketplace › the network sensor', () => {
     await screen.findByTestId('server-card-ids');
     expect(card('ids').getByText('No room now: it takes 4 GiB of memory and the host has 3 GiB free')).toBeInTheDocument();
     second.unmount();
+    // what is free is never rounded up to what is asked
+    zoneAnswer = { ...withSensor(), capacity: { freeMemoryMb: 4095 } };
+    const third = await wrap(<MarketplacePage />, CISTEST);
+    await screen.findByTestId('server-card-ids');
+    expect(card('ids').getByText('No room now: it takes 4 GiB of memory and the host has 3.9 GiB free')).toBeInTheDocument();
+    third.unmount();
+    expect(memoryShort(4100, 4098)).toEqual({ need: '4100 MB', free: '4098 MB' });
     const { ids: _ids, ...policy } = serversView.servers!.policy;
     zoneAnswer = { ...serversView, servers: { policy } };
     await wrap(<MarketplacePage />, CISTEST);
@@ -388,6 +396,8 @@ describe('Marketplace › the network sensor', () => {
     await choose();
     // nato/cistest has a cluster: the console does not know whether Wazuh runs there
     expect(screen.getByTestId('ids-wazuh')).toHaveTextContent('Its alerts are read in the Wazuh of oneke-nato-cistest.');
+    expect(screen.getByTestId('ids-wazuh')).toHaveTextContent('its alerts stay on it for 7 days');
+    expect(screen.getByTestId('ids-wazuh')).toHaveTextContent('Wazuh may not receive the ones from before.');
     expect(screen.getByRole('button', { name: 'Open the pull request' })).toBeEnabled();
   });
 
@@ -398,7 +408,7 @@ describe('Marketplace › the network sensor', () => {
     const first = await wrap(<MarketplacePage />, CISTEST);
     await screen.findByTestId('server-card-ids');
     fireEvent.click(card('ids').getByRole('button', { name: 'Choose' }));
-    expect(screen.getByTestId('ids-wazuh')).toHaveTextContent('nato/cistest has no Kubernetes cluster yet, so it has no Wazuh.');
+    expect(screen.getByTestId('ids-wazuh')).toHaveTextContent('nato/cistest has no Kubernetes cluster yet, so it has no Wazuh. The sensor can be created all the same: its alerts stay on it for 7 days');
     expect(screen.getByRole('button', { name: 'Open the pull request' })).toBeEnabled();
     first.unmount();
     zoneAnswer = cistest({ portal: { state: 'installed', prerequisites: [], apps: ['wazuh-oneke'], url: '', phase: '', started: '', finished: '', detail: '', log: '', backupServer: false } });
@@ -407,7 +417,7 @@ describe('Marketplace › the network sensor', () => {
   });
 
   it('the size is the one of the system disk, and one that does not fit in the memory is not asked', async () => {
-    zoneAnswer = { ...withSensor(), capacity: { freeMemoryMb: 6144 } };
+    zoneAnswer = { ...withSensor(), capacity: { freeMemoryMb: 8150 } };
     await choose();
     expect(screen.queryByLabelText('Data disk (persistent)')).not.toBeInTheDocument();
     expect(screen.getByLabelText('System disk')).toHaveTextContent('30 GB');
@@ -417,7 +427,7 @@ describe('Marketplace › the network sensor', () => {
     fireEvent.mouseDown(screen.getByLabelText('Memory'));
     fireEvent.click(screen.getByRole('option', { name: '8 GiB' }));
     expect(open).toBeDisabled();
-    expect(screen.getByTestId('server-fit')).toHaveTextContent('no room now: 8 GiB asked, 6 GB free on the host');
+    expect(screen.getByTestId('server-fit')).toHaveTextContent('no room now: 8 GiB asked, 7.9 GiB free on the host');
   });
 });
 
@@ -499,7 +509,7 @@ describe('Platform › Overview › Architecture: the network sensor', () => {
     zoneAnswer = withSensor({}, sensorServer);
     const sirtap = await draw();
     const copy = sirtap.querySelector('[data-net="public"] [data-copy]') as HTMLElement;
-    expect(copy).toHaveTextContent('copyNetwork sensor10.102.51.9');
+    expect(copy).toHaveTextContent('copy: Not workingNetwork sensor10.102.51.9');
     expect(copy).toHaveAttribute('title', 'It watches a copy of the traffic. It does not block, and if it stops the applications do not notice.');
     expect(copy.querySelector('[data-server="ids"]')).toHaveAttribute('data-state', 'RUNNING');
     // the copy does not arrive: its line is still
@@ -513,6 +523,14 @@ describe('Platform › Overview › Architecture: the network sensor', () => {
     zoneAnswer = withSensor({}, { ...sensorServer, checks: [{ id: 'copy', label: 'Copy', ok: true }] });
     const sirtap = await draw();
     expect(sirtap.querySelector('[data-copy="arriving"] [data-flow="moving"]')).not.toBeNull();
+    expect(sirtap.querySelector('[data-copy]')).toHaveTextContent('copy: Working');
+  });
+
+  it('a copy the host cannot tell about says so, with a still line', async () => {
+    zoneAnswer = withSensor({}, { ...sensorServer, checks: [] });
+    const sirtap = await draw();
+    expect(sirtap.querySelector('[data-copy]')).toHaveTextContent('copy: Not known');
+    expect(sirtap.querySelector('[data-copy="unknown"] [data-flow="still"]')).not.toBeNull();
   });
 
   it('with no sensor it is the same as before, also with the function on', async () => {

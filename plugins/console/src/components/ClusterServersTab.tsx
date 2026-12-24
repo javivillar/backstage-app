@@ -7,7 +7,7 @@ import Typography from '@mui/material/Typography';
 import { type ReactNode, useState } from 'react';
 import { useI18n } from '../i18n';
 import { useClusterPost } from '../post';
-import { createBlock, gib, handSteps, hasServers, JUMP_MAX_CIDRS, JUMP_MAX_OPERATORS, jumpLists, landing, type LandCell, type LandChip, type LandRow, type OperatorRow, pickSize, SERVER_KINDS, serverAddresses, serverIfaces, serverNames, serverProgrammes, serverVmName, USUAL_SIZE, wazuhNotice, type Why } from '../servers';
+import { createBlock, gib, handSteps, hasServers, JUMP_MAX_CIDRS, JUMP_MAX_OPERATORS, jumpLists, landing, type LandCell, type LandChip, type LandRow, memoryShort, type OperatorRow, pickSize, SERVER_KINDS, serverAddresses, serverIfaces, serverNames, serverProgrammes, serverVmName, USUAL_SIZE, wazuhNotice, type Why } from '../servers';
 import { MONO, type RqTokens, useRq } from '../theme/consoleTheme';
 import type { ConsolePull, InfraView, ServerFile, ServerKind } from '../zone';
 import { ChoiceCard } from './InterParts';
@@ -165,6 +165,8 @@ export const ClusterServersTab = ({ view, allowed, files, pulls, wanted, onDone,
   };
   const free = view.capacity?.freeMemoryMb;
   const room = typeof free !== 'number' || (memory ?? 0) <= free;
+  // a sensor that does not fit is not asked, so its two amounts must not read the same
+  const amounts = kind === 'ids' && !room && typeof free === 'number' ? memoryShort(memory ?? 0, free) : { need: gib(memory ?? 0), free: gb(free) };
   const sized = cpu !== undefined && memory !== undefined && data !== undefined;
   const kept = kind ? p.keptDisks.find(d => d.kind === 'data' && d.server === kind) : undefined;
   const notice = kind === 'ids' ? wazuhNotice(view, p) : undefined;
@@ -349,7 +351,7 @@ export const ClusterServersTab = ({ view, allowed, files, pulls, wanted, onDone,
                   {t('vmr.openPr')}
                 </Button>
                 <Typography variant="body2" color={room ? 'text.secondary' : 'error'} data-testid="server-fit">
-                  {t('srv.name')} <Id>{vm}</Id> · {t(room ? 'srv.fits' : 'srv.noRoom', { need: gib(memory ?? 0), free: gb(free) })}
+                  {t('srv.name')} <Id>{vm}</Id> · {t(room ? 'srv.fits' : 'srv.noRoom', amounts)}
                 </Typography>
               </Box>
               {kind === 'jump' && lists.list.length > 0 && (

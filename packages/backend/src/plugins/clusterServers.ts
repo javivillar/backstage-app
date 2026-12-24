@@ -3,8 +3,9 @@
  * backup server (S3 store), one jump server (the operation workstation) and one network sensor (ids: Suricata on a
  * copy of the traffic of the public network, design 2026-12-24), VMs outside Kubernetes created by the OpenNebula
  * host. Each one is a request file configuration/servers/<zone>-<programme>-<kind>.json of the opennebula
- * repository, written by pull request; the host follows main (configuration.py reconcile → server-create / server-destroy). The checks here repeat the ones of
- * the host that can be made from the topology view, so a request that would be refused there is refused at once.
+ * repository, written by pull request; the host follows main (configuration.py reconcile → server-create /
+ * server-destroy). The checks here repeat the ones of the host that can be made from the topology view, so a request
+ * that would be refused there is refused at once.
  */
 import type { ClusterFile } from './clusterInfra';
 import { kindOf } from './clusterInfra';
@@ -208,6 +209,13 @@ export function jumpListsOf(b: Record<string, string | undefined>): Pick<ServerR
 
 const gib = (mb?: number) => (typeof mb === 'number' ? `${Math.round((mb / 1024) * 10) / 10} GiB` : '—');
 
+/** Memory asked and free, for "it does not fit": the free one is rounded down, and both go in MB when they would read the same. */
+function memoryShort(needMb: number, freeMb: number): { need: string; free: string } {
+  const need = gib(needMb);
+  const free = `${Math.floor((freeMb / 1024) * 10) / 10} GiB`;
+  return need === free ? { need: `${needMb} MB`, free: `${freeMb} MB` } : { need, free };
+}
+
 /** Why the host cannot have a network sensor now, or undefined: the function is off, or it cannot copy the traffic. */
 function refuseSpan(policy: ServerPolicy): string | undefined {
   if (!policy.enabled) return 'The network sensor is off on this host: [servers.ids] enabled of network.toml.';
@@ -255,7 +263,10 @@ export function refuseServer(view: ZoneView, files: ServerFile[], pulls: Array<P
   if (hasPull(pulls, serverSlug(req.zone, req.program, kind))) return `There is already a pull request for the ${kind} server of ${id}.`;
   // the sensor is an extra of a host that is nearly full: it never takes memory that is not there
   const free = view.capacity?.freeMemoryMb;
-  if (kind === 'ids' && typeof free === 'number' && req.memory_mb > free) return `The sensor takes ${gib(req.memory_mb)} of memory and the host has ${gib(free)} free.`;
+  if (kind === 'ids' && typeof free === 'number' && req.memory_mb > free) {
+    const short = memoryShort(req.memory_mb, free);
+    return `The sensor takes ${short.need} of memory and the host has ${short.free} free.`;
+  }
   return undefined;
 }
 

@@ -182,18 +182,21 @@ const ServerOnNet = ({ p, live, colour }: { p: ServerSpec; live?: ClusterServerL
   );
 };
 
-/** The network sensor beside the public network, joined by a copy of its traffic: the line moves while the host says that the copy arrives. */
+/** The network sensor beside the public network, joined by a copy of its traffic: the line moves while the host says that the copy arrives, and the words say it too. */
 const SensorOnCopy = ({ live, colour }: { live: ClusterServerLive; colour: string }) => {
   const c = useArchColours();
   const { t } = useI18n();
   const arrives = live.checks.find(x => x.id === 'copy')?.ok;
+  const state = choose([[arrives === true, 'srv.check.ids.ok'], [arrives === false, 'srv.check.ids.bad']], 'srv.check.unknown');
+  // not known has no colour of its own: it must not look like a copy that arrives
+  const line = choose([[arrives === true, c.net('public')], [arrives === false, c.rq.negative]], c.rq.control);
   return (
     <Box data-copy={choose([[arrives === true, 'arriving'], [arrives === false, 'stopped']], 'unknown')} title={t('srv.desc.ids')} sx={{ display: 'flex', gap: 0.5, alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
       <Box component="span" sx={{ display: 'grid', alignContent: 'center' }}>
-        <FlowLine colour={arrives === false ? c.rq.negative : c.net('public')} length={18} moving={arrives === true} />
+        <FlowLine colour={line} length={18} moving={arrives === true} />
       </Box>
       <Box component="span" sx={{ fontSize: 10.5, lineHeight: '15px', color: c.rq.muted }}>
-        {t('net.arch.copy')}
+        {t('net.arch.copy', { state: t(state) })}
       </Box>
       <ServerOnNet p={SENSOR} live={live} colour={colour} />
     </Box>

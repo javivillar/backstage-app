@@ -285,6 +285,9 @@ describe('the network sensor asked from the console', () => {
     expect(refuseServer(withIds({ enabled: 'yes' }), [], [], ids())).toMatch(/is off/);
     expect(refuseServer(withIds({ span_ready: undefined, span_why: undefined }), [], [], ids())).toMatch(/cannot copy the traffic to a sensor yet/);
     expect(refuseServer(withIds({}, 4000), [], [], ids())).toMatch(/4 GiB of memory.*3\.9 GiB free/);
+    // what is free is never rounded up to what is asked
+    expect(refuseServer(withIds({}, 4095), [], [], ids())).toBe('The sensor takes 4 GiB of memory and the host has 3.9 GiB free.');
+    expect(refuseServer(withIds({ memory_mb: [4100] }, 4098), [], [], ids({ memory_mb: 4100 }))).toBe('The sensor takes 4100 MB of memory and the host has 4098 MB free.');
     expect(refuseServer(withIds({}, 4096), [], [], ids())).toBeUndefined();
     // a capacity the host could not read refuses nothing, and the other kinds are asked as before
     const unread = withIds();

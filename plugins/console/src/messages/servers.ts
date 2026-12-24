@@ -119,12 +119,12 @@ export const SERVERS: Messages = {
   'srv.fact.rules': { en: 'Rules', es: 'Reglas' },
   'srv.fact.rulesWhat': { en: 'The ones of the image; their date is on the page Cluster servers', es: 'Las de la imagen; su fecha está en la página Servidores del clúster' },
   'srv.ids.noCluster': {
-    en: '{id} has no Kubernetes cluster yet, so it has no Wazuh. The sensor can be created all the same: it keeps its alerts, and the host gives it the address of Wazuh once there is one.',
-    es: '{id} aún no tiene clúster Kubernetes, así que no tiene Wazuh. El sensor se puede crear igualmente: guarda sus alertas y el host le da la dirección de Wazuh cuando lo haya.',
+    en: '{id} has no Kubernetes cluster yet, so it has no Wazuh. The sensor can be created all the same: its alerts stay on it for 7 days, and the host gives it the address of Wazuh once there is one. Wazuh may not receive the ones from before.',
+    es: '{id} aún no tiene clúster Kubernetes, así que no tiene Wazuh. El sensor se puede crear igualmente: sus alertas se quedan en él 7 días y el host le da la dirección de Wazuh cuando lo haya. Puede que Wazuh no reciba las anteriores.',
   },
   'srv.ids.wazuhUnknown': {
-    en: 'Its alerts are read in the Wazuh of {cluster}. If that cluster has none yet, the sensor can be created all the same: it keeps its alerts, and the host gives it the address of Wazuh once there is one.',
-    es: 'Sus alertas se leen en el Wazuh de {cluster}. Si ese clúster aún no lo tiene, el sensor se puede crear igualmente: guarda sus alertas y el host le da la dirección de Wazuh cuando lo haya.',
+    en: 'Its alerts are read in the Wazuh of {cluster}. If that cluster has none yet, the sensor can be created all the same: its alerts stay on it for 7 days, and the host gives it the address of Wazuh once there is one. Wazuh may not receive the ones from before.',
+    es: 'Sus alertas se leen en el Wazuh de {cluster}. Si ese clúster aún no lo tiene, el sensor se puede crear igualmente: sus alertas se quedan en él 7 días y el host le da la dirección de Wazuh cuando lo haya. Puede que Wazuh no reciba las anteriores.',
   },
   'srv.fact.certWhat': { en: 'From the certificate authority of the programme on the host: it does not depend on the core server', es: 'De la autoridad de certificación del programa en el host: no depende del servidor core' },
 

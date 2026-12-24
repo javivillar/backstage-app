@@ -107,6 +107,13 @@ export const serverNames = (policy: Pick<ServerPolicy, 'aliases'> | undefined, z
 
 export const gib = (mb?: number) => (typeof mb === 'number' ? `${Math.round((mb / 1024) * 10) / 10} GiB` : '—');
 
+/** Memory asked and free, for "it does not fit": the free one is rounded down, and both go in MB when they would read the same. */
+export function memoryShort(needMb: number, freeMb: number): { need: string; free: string } {
+  const need = gib(needMb);
+  const free = `${Math.floor((freeMb / 1024) * 10) / 10} GiB`;
+  return need === free ? { need: `${needMb} MB`, free: `${freeMb} MB` } : { need, free };
+}
+
 /** A reason with its message key (messages/servers.ts). */
 export type Why = { key: string; vars?: Record<string, string | number> };
 
@@ -132,7 +139,7 @@ export function createBlock(view: InfraView, p: ServerProgramme, kind: ServerKin
   const free = view.capacity?.freeMemoryMb;
   if (kind === 'ids' && policy.memoryMb.length && typeof free === 'number') {
     const least = Math.min(...policy.memoryMb);
-    if (least > free) return { key: 'srv.block.memory', vars: { need: gib(least), free: gib(free) } };
+    if (least > free) return { key: 'srv.block.memory', vars: memoryShort(least, free) };
   }
   return undefined;
 }
