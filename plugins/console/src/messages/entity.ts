@@ -37,8 +37,8 @@ export const ENTITY: Messages = {
     es: 'Las llamadas de las aplicaciones son para los miembros de grafana-platform-viewers y -editors: el dashboard tiene las de todas. Pide acceso al equipo de plataforma.',
   },
   'calls.hint': {
-    en: 'If the frame shows the Grafana login: open it in Grafana once to sign in. “journey” calls are the synthetic traffic of the platform, not people.',
-    es: 'Si el recuadro enseña el login de Grafana: ábrelo una vez en Grafana para iniciar sesión. Las llamadas «journey» son el tráfico sintético de la plataforma, no personas.',
+    en: 'If the frame shows the Grafana login: open it in Grafana once to sign in. If it says you have no permission: ask the platform team to add you to grafana-platform-viewers (or -editors). “journey” calls are the synthetic traffic of the platform, not people.',
+    es: 'Si el recuadro enseña el login de Grafana: ábrelo una vez en Grafana para iniciar sesión. Si dice que no tienes permiso: pide al equipo de plataforma que te añada a grafana-platform-viewers (o -editors). Las llamadas «journey» son el tráfico sintético de la plataforma, no personas.',
   },
   // CI/CD
   'ci.pass': { en: 'Runs that pass (last 20)', es: 'Ejecuciones que pasan (últimas 20)' },

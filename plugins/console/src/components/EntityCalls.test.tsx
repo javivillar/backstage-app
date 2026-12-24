@@ -58,6 +58,8 @@ describe('the tab Calls', () => {
   it('shows it to a group that may act in the console', async () => {
     await render([], true);
     expect(await screen.findByTitle('compliance-dev-oneke calls')).toBeInTheDocument();
+    // Grafana may still refuse them: the page says whom to ask
+    expect(screen.getByText(/no permission.*grafana-platform-viewers/)).toBeInTheDocument();
   });
   it('says whom to ask, without a frame, to anybody else', async () => {
     await render(['group:default/grafana-compliance-viewers']);
