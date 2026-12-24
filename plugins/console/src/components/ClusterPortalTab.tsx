@@ -23,6 +23,8 @@ const TONE: Record<PortalState, Tone> = { none: 'neu', waiting: 'warn', installi
 const PROTECTION = 'protection-oneke';
 const STORE = 'seaweedfs-oneke';
 const WAZUH = 'wazuh-oneke';
+/** Without one of these no list is made (PORTAL_BASE of the backend, clusterPortal.ts). */
+const BASE = ['nodes-oneke', 'pki-oneke', 'iam-oneke', 'segments-oneke', 'headlamp-oneke'];
 const names = (list: string[]) => list.map(productTitle).join(', ');
 
 type Target = ServerProgramme & { portal?: PortalInfo };
@@ -43,19 +45,28 @@ const portalPull = (pulls: ConsolePull[], p: Target) => {
 const CopyText = ({ text }: { text: string }) => {
   const { t } = useI18n();
   const rq = useRq();
-  const [copied, setCopied] = useState(false);
-  const copy = () =>
-    navigator.clipboard?.writeText(text).then(
-      () => setCopied(true),
-      () => undefined,
-    );
+  const [result, setResult] = useState<'copied' | 'failed'>();
+  const copy = async () => {
+    try {
+      // without https a browser has no clipboard at all
+      await navigator.clipboard.writeText(text);
+      setResult('copied');
+    } catch {
+      setResult('failed');
+    }
+  };
   return (
     <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', bgcolor: rq.raised, border: `1px solid ${rq.border}`, borderRadius: '8px', pl: 1.25, pr: 0.5, py: 0.25 }}>
       <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
         <Id>{text}</Id>
+        {result === 'failed' && (
+          <Typography variant="caption" color="error" component="div" role="status">
+            {t('prt.copy.failed')}
+          </Typography>
+        )}
       </Box>
       <Button size="small" onClick={copy} aria-label={t('prt.copy.what', { text })}>
-        {t(copied ? 'prt.copied' : 'prt.copy')}
+        {t(result === 'copied' ? 'prt.copied' : 'prt.copy')}
       </Button>
     </Box>
   );
@@ -160,15 +171,24 @@ const ServicesCard = ({ p, portal, data, missing, allowed, onDone }: { p: Target
   const [chosen, setChosen] = useState<string[]>([]);
   const inGit = data.files[`${p.zone}-${p.program}`];
   const current = [...new Set([...portal.apps, ...(inGit ?? [])])];
-  const base = data.services.filter(s => s.mode === 'base').map(s => s.name);
+  const base = data.services.filter(s => s.mode === 'base' || BASE.includes(s.name)).map(s => s.name);
   const fixed = new Set([...base, ...current]);
   const needsOf = (name: string) => data.services.find(s => s.name === name)?.needs ?? [];
+  const free = data.services.filter(s => !fixed.has(s.name));
+  // a refresh may take a service out of the ones offered, or fix it: it leaves the selection for good
+  const picked = chosen.filter(n => free.some(s => s.name === n));
+  if (picked.length !== chosen.length) setChosen(picked);
   // the backend makes the same list again; a Set also visits what is added while it is walked
-  const list = new Set([...fixed, ...chosen]);
+  const list = new Set([...fixed, ...picked]);
   for (const name of list) needsOf(name).forEach(n => list.add(n));
   const neededBy = (name: string) => [...list].filter(n => needsOf(n).includes(name));
-  const free = data.services.filter(s => !fixed.has(s.name));
-  const install = !current.length;
+  const unreadable = !!inGit && !inGit.length;
+  // what the portal has and its list in git does not: a pull request puts it back, with nothing chosen too
+  const lost = unreadable ? [] : portal.apps.filter(n => !inGit?.includes(n));
+  let mode: 'install' | 'restore' | 'add' = 'add';
+  if (!current.length) mode = 'install';
+  else if (lost.length && [...list].every(n => current.includes(n))) mode = 'restore';
+  const lacking = BASE.filter(n => !base.includes(n));
   const pull = portalPull(data.pulls, p);
 
   const block = (): Why | undefined => {
@@ -176,10 +196,10 @@ const ServicesCard = ({ p, portal, data, missing, allowed, onDone }: { p: Target
     if (!portal.prerequisites.length) return { key: 'prt.block.notChecked' };
     if (missing) return { key: 'prt.missing', vars: { what: missing } };
     if (pull) return { key: 'prt.block.pull', vars: { n: pull.number } };
-    if (inGit && !inGit.length) return { key: 'prt.block.unreadable', vars: { file: `bootstrap/app-of-apps/clusters/${p.zone}-${p.program}.yaml` } };
-    if (!base.length) return { key: 'prt.block.base' };
+    if (unreadable) return { key: 'prt.block.unreadable', vars: { file: `bootstrap/app-of-apps/clusters/${p.zone}-${p.program}.yaml` } };
+    if (lacking.length) return { key: 'prt.block.base', vars: { names: names(lacking) } };
     if (list.has(PROTECTION) && !portal.backupServer && !list.has(STORE)) return { key: 'prt.block.protection' };
-    if (!install && [...list].every(n => current.includes(n))) return { key: 'prt.block.nothing' };
+    if (inGit && [...list].every(n => inGit.includes(n))) return { key: 'prt.block.nothing' };
     return undefined;
   };
   const why = block();
@@ -229,10 +249,15 @@ const ServicesCard = ({ p, portal, data, missing, allowed, onDone }: { p: Target
         onSubmit={e => {
           e.preventDefault();
           if (why || !allowed) return;
-          run(() => post('/infra/portal', { zone: p.zone, program: p.program, apps: chosen.join(' ') }), a => t(install ? 'prt.opened.install' : 'prt.opened.add', { n: a.pull?.number ?? '', id: p.id })).then(ok => ok && setChosen([]));
+          run(() => post('/infra/portal', { zone: p.zone, program: p.program, apps: picked.join(' ') }), a => t(`prt.opened.${mode}`, { n: a.pull?.number ?? '', id: p.id })).then(ok => ok && setChosen([]));
         }}
         sx={{ display: 'grid', gap: 2 }}
       >
+        {lost.length > 0 && (
+          <Alert severity="warning" data-testid="portal-lost">
+            {t('prt.lost', { names: names(lost) })}
+          </Alert>
+        )}
         {group('prt.services.base', base)}
         {group('prt.services.has', current.filter(n => !base.includes(n)))}
         {group('prt.services.choose', free.map(s => s.name))}
@@ -240,7 +265,7 @@ const ServicesCard = ({ p, portal, data, missing, allowed, onDone }: { p: Target
         {allowed ? (
           <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
             <Button type="submit" variant="contained" disabled={busy || !!why}>
-              {t(install ? 'prt.install' : 'prt.add')}
+              {t(`prt.${mode}`)}
             </Button>
             {why ? (
               <Typography variant="body2" color="text.secondary" data-testid="portal-block" sx={{ flex: '1 1 320px' }}>
@@ -298,6 +323,8 @@ export const ClusterPortalTab = ({ view, infra, wanted, onDone, onClusters }: { 
       </Card>
     );
   }
+  // the one shown stays: a refresh may bring an earlier programme
+  if (p.id !== target) setTarget(p.id);
   const { portal } = p;
   const missing = (portal?.prerequisites ?? []).filter(c => !c.ok).map(c => (has(`prt.check.${c.id}`) ? t(`prt.check.${c.id}`) : c.id)).join(', ');
   const done = () => {

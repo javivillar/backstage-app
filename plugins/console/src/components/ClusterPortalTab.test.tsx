@@ -1,6 +1,6 @@
 import { configApiRef, discoveryApiRef, fetchApiRef } from '@backstage/core-plugin-api';
 import { MockConfigApi, renderInTestApp, TestApiProvider } from '@backstage/test-utils';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { MESSAGES } from '../i18n';
 import { PORTAL } from '../messages/portal';
 import { serversView } from '../serversFixture';
@@ -34,6 +34,7 @@ let zoneAnswer: InfraView;
 let portals: PortalsAnswer | undefined;
 let allowed: boolean;
 let refuse: string | undefined;
+let infraError: string | undefined;
 const posts: Array<{ url: string; body: unknown }> = [];
 const asked: string[] = [];
 const json = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status });
@@ -46,6 +47,7 @@ const fetchFake = async (url: RequestInfo | URL, init?: RequestInit) => {
   asked.push(u);
   if (u.endsWith('/zone/vms')) return json({ policy: { images: {}, sizes: {}, limits: {} }, vms: [], allowed: true });
   if (u.endsWith('/infra/portal')) return portals ? json(portals) : json({ error: 'GitHub answered 502' }, 502);
+  if (u.endsWith('/infra') && infraError) return json({ error: infraError }, 502);
   if (u.endsWith('/infra')) return json({ allowed, admins: ['nato/sirtap'], repo: 'javivillar/opennebula', clusters: [], servers: [], pulls: [], merged: [] });
   if (u.endsWith('/zone')) return json(zoneAnswer);
   if (u.includes('/pulls?repo=portal')) {
@@ -67,6 +69,21 @@ const open = async (route = '/?tab=portal') => {
     { routeEntries: [route] },
   );
 };
+/** The same host with another programme with a cluster, first in the list. */
+const withEarlier = (view: InfraView, more: PortalInfo): InfraView => ({
+  ...view,
+  zones: view.zones.map(z => ({ ...z, programs: [{ ...z.programs.find(p => p.name === 'cistest')!, name: 'alpha', id: 'nato-alpha', portal: more }, ...z.programs] })),
+});
+/** What the page asks again every minute or two: refresh() does it now. */
+const captureRefresh = () => {
+  const real = window.setInterval.bind(window);
+  const timers: Array<() => void> = [];
+  const spy = jest.spyOn(window, 'setInterval').mockImplementation(((fn: () => void, ms?: number) => {
+    if ((ms ?? 0) >= 60_000) timers.push(fn);
+    return real(fn, ms);
+  }) as typeof window.setInterval);
+  return { refresh: () => act(async () => timers.forEach(fn => fn())), restore: () => spy.mockRestore() };
+};
 const service = (name: string) => screen.getByRole('checkbox', { name });
 const install = () => screen.getByRole('button', { name: 'Install portal' });
 const check = (id: string) => within(screen.getByTestId(`portal-check-${id}`));
@@ -78,6 +95,7 @@ beforeEach(() => {
   portals = answer();
   allowed = true;
   refuse = undefined;
+  infraError = undefined;
   posts.length = 0;
   asked.length = 0;
 });
@@ -202,6 +220,122 @@ describe('Marketplace › Portal', () => {
     expect(add).toBeEnabled();
     fireEvent.click(add);
     await waitFor(() => expect(posts[0].body).toEqual({ zone: 'nato', program: 'cistest', apps: 'misp-oneke' }));
+  });
+
+  it('restores the list when the file has lost a service the portal has', async () => {
+    zoneAnswer = viewWith(portal({ state: 'installed', apps: [...BASE, 'superset-oneke'] }));
+    portals = answer({ files: { 'nato-cistest': BASE } });
+    await open();
+    await ready();
+    expect(screen.getByTestId('portal-lost')).toHaveTextContent('The list in git lacks services this portal has: superset.');
+    const restore = screen.getByRole('button', { name: 'Restore the list' });
+    expect(restore).toBeEnabled();
+    expect(screen.queryByTestId('portal-block')).not.toBeInTheDocument();
+    fireEvent.click(restore);
+    await waitFor(() => expect(posts[0].body).toEqual({ zone: 'nato', program: 'cistest', apps: '' }));
+    expect(await screen.findByText('Pull request #9 opened: once merged, the list of nato/cistest has again every service of its portal.')).toBeInTheDocument();
+  });
+
+  it('restores the list when there is no file at all; with a new service it is an addition', async () => {
+    zoneAnswer = viewWith(portal({ state: 'installed', apps: BASE }));
+    await open();
+    await ready();
+    expect(screen.getByTestId('portal-lost')).toHaveTextContent('nodes, pki, iam, segments, headlamp');
+    expect(screen.getByRole('button', { name: 'Restore the list' })).toBeEnabled();
+    fireEvent.click(service('superset'));
+    expect(screen.getByRole('button', { name: 'Add services' })).toBeEnabled();
+    expect(screen.getByTestId('portal-lost')).toBeInTheDocument();
+  });
+
+  it('has nothing to restore when the file has everything', async () => {
+    zoneAnswer = viewWith(portal({ state: 'installed', apps: BASE }));
+    portals = answer({ files: { 'nato-cistest': [...BASE, 'superset-oneke'] } });
+    await open();
+    await ready();
+    expect(screen.queryByTestId('portal-lost')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add services' })).toBeDisabled();
+    expect(screen.getByTestId('portal-block')).toHaveTextContent('Choose at least one service');
+  });
+
+  it('is closed when one of the five base services is not offered', async () => {
+    portals = answer({ services: answer().services.filter(s => s.name !== 'iam-oneke') });
+    await open();
+    await ready();
+    expect(install()).toBeDisabled();
+    expect(screen.getByTestId('portal-block')).toHaveTextContent('does not offer the whole base of a portal (missing: iam)');
+  });
+
+  it('changing the cluster forgets what was chosen for the other one', async () => {
+    zoneAnswer = withEarlier(viewWith(portal()), portal());
+    await open('/?tab=portal&zone=nato&programme=cistest');
+    await ready();
+    fireEvent.click(service('superset'));
+    fireEvent.mouseDown(screen.getByLabelText('Cluster of'));
+    fireEvent.click(screen.getByRole('option', { name: /nato\/alpha/ }));
+    expect(screen.getByRole('heading', { name: 'Portal of nato/alpha' })).toBeInTheDocument();
+    expect(service('superset')).not.toBeChecked();
+    fireEvent.click(service('misp'));
+    fireEvent.click(install());
+    await waitFor(() => expect(posts[0].body).toEqual({ zone: 'nato', program: 'alpha', apps: 'misp-oneke' }));
+  });
+
+  it('a refresh with an earlier programme does not change the one on the page', async () => {
+    const timers = captureRefresh();
+    try {
+      await open();
+      await ready();
+      fireEvent.click(service('superset'));
+      zoneAnswer = withEarlier(viewWith(portal()), portal());
+      await timers.refresh();
+      expect(screen.getByRole('heading', { name: 'Portal of nato/cistest' })).toBeInTheDocument();
+      expect(service('superset')).toBeChecked();
+      fireEvent.mouseDown(screen.getByLabelText('Cluster of'));
+      expect(screen.getAllByRole('option')).toHaveLength(2);
+    } finally {
+      timers.restore();
+    }
+  });
+
+  it('a chosen service that is no longer offered leaves the selection, and does not come back marked', async () => {
+    const timers = captureRefresh();
+    try {
+      await open();
+      await ready();
+      fireEvent.click(service('superset'));
+      fireEvent.click(service('dfir-iris'));
+      portals = answer({ services: answer().services.filter(s => s.name !== 'dfir-iris-oneke') });
+      await timers.refresh();
+      expect(screen.queryByRole('checkbox', { name: 'dfir-iris' })).not.toBeInTheDocument();
+      expect(service('misp')).not.toBeChecked();
+      portals = answer();
+      await timers.refresh();
+      expect(service('dfir-iris')).not.toBeChecked();
+      fireEvent.click(install());
+      await waitFor(() => expect(posts[0].body).toMatchObject({ apps: 'superset-oneke' }));
+    } finally {
+      timers.restore();
+    }
+  });
+
+  it.each([
+    ['there is no clipboard', undefined],
+    ['the browser refuses', { writeText: jest.fn().mockRejectedValue(new Error('denied')) }],
+  ])('says that it could not copy when %s', async (_, clipboard) => {
+    Object.assign(navigator, { clipboard });
+    zoneAnswer = viewWith(portal({ prerequisites: checks({ 'core-secrets': 'missing' }) }));
+    await open();
+    await ready();
+    fireEvent.click(check('core-secrets').getByRole('button', { name: /^Copy:/ }));
+    expect(await check('core-secrets').findByText('It could not be copied: select the text and copy it by hand.')).toBeInTheDocument();
+    expect(check('core-secrets').queryByText('Copied')).not.toBeInTheDocument();
+  });
+
+  it('GET /infra fails: the reason, and no cluster is offered', async () => {
+    infraError = 'the groups cannot be read';
+    await open();
+    expect(await screen.findByText('the groups cannot be read')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Cluster of')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
 
   it('installed with a detail: a warning', async () => {
