@@ -47,6 +47,12 @@ jobs:
           yarn --cwd packages/backend test src/plugins/clusterInfra src/plugins/clusterVms src/plugins/clusterZone
           yarn --cwd plugins/console test src/interconnection src/components/clusterArchModel src/components/Interconnection src/components/InfraPages src/components/ClusterOverviewPage
 
+      - name: Test the servers and the portal of a cluster, and what a portal that only reads refuses
+        run: |
+          yarn --cwd packages/backend test src/plugins/clusterServers src/plugins/clusterPortal src/plugins/consolePulls src/plugins/platformReadOnly
+          yarn --cwd plugins/console test src/components/ClusterServers src/components/ClusterPortalTab
+          yarn --cwd plugins/datahub-backend test src/vocabularyRequest
+
       - name: Test the secrets tab of an application
         run: |
           yarn --cwd packages/backend test src/plugins/appSecretsModel
