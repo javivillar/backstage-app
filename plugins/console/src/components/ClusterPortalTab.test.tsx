@@ -7,6 +7,9 @@ import { serversView } from '../serversFixture';
 import { type ConsolePull, type InfraView, lifecycle, type PortalInfo, type PortalsAnswer, pullKind } from '../zone';
 import { MarketplacePage } from './MarketplacePage';
 
+// a whole Marketplace page per test: the runner of the CI needs more than the 5 s of jest
+jest.setTimeout(30_000);
+
 const IDS = ['cluster', 'core', 'openbao', 'core-secrets', 'github-token', 'ghcr-token'];
 const BASE = ['nodes-oneke', 'pki-oneke', 'iam-oneke', 'segments-oneke', 'headlamp-oneke'];
 const checks = (missing: Record<string, string> = {}) => IDS.map(id => ({ id, ok: !(id in missing), detail: missing[id] ?? '' }));
@@ -287,10 +290,11 @@ describe('Marketplace › Portal', () => {
       fireEvent.click(service('superset'));
       zoneAnswer = withEarlier(viewWith(portal()), portal());
       await timers.refresh();
-      expect(screen.getByRole('heading', { name: 'Portal of nato/cistest' })).toBeInTheDocument();
-      expect(service('superset')).toBeChecked();
       fireEvent.mouseDown(screen.getByLabelText('Cluster of'));
-      expect(screen.getAllByRole('option')).toHaveLength(2);
+      await waitFor(() => expect(screen.getAllByRole('option')).toHaveLength(2));   // the refresh has arrived
+      // hidden: the open menu hides the rest of the page from the roles
+      expect(screen.getByRole('heading', { name: 'Portal of nato/cistest', hidden: true })).toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: 'superset', hidden: true })).toBeChecked();
     } finally {
       timers.restore();
     }
@@ -305,11 +309,11 @@ describe('Marketplace › Portal', () => {
       fireEvent.click(service('dfir-iris'));
       portals = answer({ services: answer().services.filter(s => s.name !== 'dfir-iris-oneke') });
       await timers.refresh();
-      expect(screen.queryByRole('checkbox', { name: 'dfir-iris' })).not.toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole('checkbox', { name: 'dfir-iris' })).not.toBeInTheDocument());
       expect(service('misp')).not.toBeChecked();
       portals = answer();
       await timers.refresh();
-      expect(service('dfir-iris')).not.toBeChecked();
+      expect(await screen.findByRole('checkbox', { name: 'dfir-iris' })).not.toBeChecked();
       fireEvent.click(install());
       await waitFor(() => expect(posts[0].body).toMatchObject({ apps: 'superset-oneke' }));
     } finally {
