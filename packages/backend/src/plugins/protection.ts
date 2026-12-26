@@ -27,7 +27,7 @@ import { CoreV1Api, CustomObjectsApi, KubeConfig } from '@kubernetes/client-node
 import express from 'express';
 import Router from 'express-promise-router';
 import { mayAct } from './clusterActions';
-import { GitHubFiles } from './clusterVms';
+import { GitHubFiles, ReadOnlyError, platformRefusal } from './clusterVms';
 import { cancelHandler, PullReader, pullsHandler } from './consolePulls';
 import { PriceError, PriceFiles, pricePaths } from './costPrices';
 import {
@@ -83,8 +83,9 @@ export default createBackendPlugin({
         const branch = config.getOptionalString('protection.branch') ?? 'main';
         const chart = config.getOptionalString('protection.chart') ?? 'protection-oneke';
         const groups = [...new Set(['backstage-admin', ...(config.getOptionalStringArray('console.actions.groups') ?? []), ...(config.getOptionalStringArray('protection.groups') ?? [])])];
-        const repo = new GitHubFiles(repoName, branch, config.getOptionalConfigArray('integrations.github')?.[0]?.getOptionalString('token'));
-        const pulls = new PullReader(repoName, branch, config.getOptionalConfigArray('integrations.github')?.[0]?.getOptionalString('token'));
+        const refusal = platformRefusal(config);
+        const repo = new GitHubFiles(repoName, branch, config.getOptionalConfigArray('integrations.github')?.[0]?.getOptionalString('token'), undefined, refusal);
+        const pulls = new PullReader(repoName, branch, config.getOptionalConfigArray('integrations.github')?.[0]?.getOptionalString('token'), undefined, undefined, refusal);
         const paths = pricePaths(chart);
         const requestsPath = requestsDir(config.getOptionalString('protection.requestsPath') ?? 'protection-requests', prefix);
 
@@ -149,6 +150,7 @@ export default createBackendPlugin({
         };
         const failed = (res: express.Response, e: unknown) => {
           if (e instanceof PriceError) res.status(400).json({ error: e.message });
+          else if (e instanceof ReadOnlyError) res.status(e.status).json({ error: e.message });
           else if ((e as Error)?.name === 'AuthenticationError') res.status(401).json({ error: 'Sign in to read the data continuity' });
           else {
             logger.warn(`protection: ${(e as Error).message}`);

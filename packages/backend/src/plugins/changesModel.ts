@@ -221,6 +221,11 @@ export function classify(role: RepoRole, p: RawPull, own?: string): Classified |
   if (branch.startsWith('console/prices-')) return both('prices', 'prices', []);
   if (branch.startsWith('console/protection-')) return both('backupPlan', 'protection', []);
   if (branch.startsWith('console/datacopy-')) return { scopes: ['portal'], kind: 'copy', via: 'datacopy', affects: [tail(branch, 'console/datacopy-')] };
+  // the list of services of a cluster: the host installs its portal from it
+  if (branch.startsWith('console/portal-')) {
+    const name = tail(branch, 'console/portal-');
+    return { scopes: own === name ? ['platform', 'cluster'] : ['platform'], kind: 'cluster', via: 'console', affects: [name.replace('-', '/')] };
+  }
   if (branch.startsWith('console/vm-')) return { scopes: ['platform', 'cluster'], kind: 'vm', via: 'vm', affects: [tail(branch, 'console/vm-').replace(/^(new|del)-/, '')] };
   const model = unique(files.flatMap(f => /^catalog\/(business-map|organisations)\/([^/.]+)/.exec(f)?.[2] ?? []).filter(x => x !== 'README'));
   if (branch.startsWith('console/org-')) return { scopes: ['portal'], kind: 'businessModel', via: 'organisation', affects: model };

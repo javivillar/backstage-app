@@ -70,9 +70,10 @@ export function openState(mergeable: string | undefined, checks: CheckRun[] | un
   return mergeable === 'clean' ? 'ready' : 'open';
 }
 
-/** Who asked for the change: the console writes "by user:<namespace>/<name>" in the text of its pull requests. */
+/** Who asked for the change: the console writes "by user:<namespace>/<name>" in the text of its pull requests, some
+ * with the name between backticks. */
 export function askedBy(body: string | null | undefined): string | undefined {
-  const m = /\bby\s+user:[\w.-]+\/([\w.@-]+)/i.exec(body ?? '');
+  const m = /\bby\s+`?user:[\w.-]+\/([\w.@-]+)/i.exec(body ?? '');
   return m ? m[1].replace(/\.$/, '') : undefined;
 }
 
@@ -89,6 +90,7 @@ export class PullReader {
     private readonly token: string | undefined,
     private readonly fetchFn: typeof fetch = fetch,
     private readonly now: () => number = Date.now,
+    private readonly refusal?: string,
   ) {}
 
   private headers() {
@@ -108,6 +110,7 @@ export class PullReader {
    * open pull request whose branch starts with one of the prefixes; `allowed` decides from who asked for it.
    */
   async cancel(number: number, prefixes: string[], by: string, allowed: (pull: Pick<ChangePull, 'state' | 'by'>) => boolean): Promise<ChangePull> {
+    if (this.refusal) throw new PullError(this.refusal, 403);
     const p = await this.get<Listed>(`pulls/${number}`);
     if (!p || !prefixes.some(x => p.head.ref.startsWith(x))) throw new PullError(`There is no such change #${number} here.`, 404);
     if (p.state !== 'open') throw new PullError(`#${number} is not open any more: it was ${p.merged_at ? 'accepted' : 'closed'}.`, 409);

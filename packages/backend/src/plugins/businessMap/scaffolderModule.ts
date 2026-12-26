@@ -4,7 +4,7 @@ import { coreServices, createBackendModule } from '@backstage/backend-plugin-api
 import { catalogServiceRef } from '@backstage/plugin-catalog-node';
 import { createTemplateAction, scaffolderActionsExtensionPoint } from '@backstage/plugin-scaffolder-node';
 import { copyDrafts, type CurrentFile, plan } from './importModel';
-import { GitHubFiles } from '../clusterVms';
+import { GitHubFiles, platformRefusal } from '../clusterVms';
 import { currentFiles, dirOf, type ImportDeps, type ImportInput, modelFromCatalog, NAMESPACE, prepare, previewOf } from './prepareImport';
 
 /**
@@ -108,6 +108,7 @@ export function createAdoptAction(deps: Deps) {
 }
 
 /** The pull request of what import or adopt wrote: every file of catalog/business-map/<namespace>/ in one commit. */
+// A new action that writes to a platform repository goes in PLATFORM_ACTIONS (plugins/platformReadOnly.ts).
 export function createPullRequestAction(deps: Deps) {
   return createTemplateAction({
     id: 'refresquito:business-model:pull-request',
@@ -133,7 +134,7 @@ export function createPullRequestAction(deps: Deps) {
       const changes = await Promise.all(names.map(async n => ({ path: `${dir}/${n}`, text: await readFile(join(ctx.workspacePath, dir, n), 'utf8') })));
       const token = deps.config.getOptionalConfigArray('integrations.github')?.[0]?.getOptionalString('token');
       const repo = deps.config.getOptionalString('businessMap.repo') ?? deps.config.getOptionalString('console.manage.repo') ?? 'javivillar/refresquito-services';
-      const gh = new GitHubFiles(repo, deps.config.getOptionalString('businessMap.branch') ?? 'main', token);
+      const gh = new GitHubFiles(repo, deps.config.getOptionalString('businessMap.branch') ?? 'main', token, undefined, platformRefusal(deps.config));
       const branch = `${input.branchName.replace(/[^A-Za-z0-9._/-]/g, '-')}-${Date.now().toString(36)}`;
       ctx.logger.info(`business model ${input.namespace}: ${changes.length} files in one commit on ${repo} ${branch}`);
       const pr = await gh.pullRequestInOneCommit(branch, input.title, input.description ?? '', changes);

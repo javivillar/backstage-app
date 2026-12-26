@@ -37,7 +37,7 @@ export const serverVmName = (zone: string, program: string, kind: string) => `vm
 export const serverSlug = (zone: string, program: string, kind: string, del = false) => `server${del ? 'del' : ''}-${zone}-${program}-${kind}`;
 
 /** An open pull request of exactly that slug (a programme name may hold "-": a plain prefix would match another one). */
-const hasPull = (pulls: Array<Pick<ConsolePull, 'branch'>>, slug: string) => {
+export const hasPull = (pulls: Array<Pick<ConsolePull, 'branch'>>, slug: string) => {
   const prefix = `console/${slug}-`;
   return pulls.some(p => p.branch.startsWith(prefix) && /^[0-9a-z]+$/.test(p.branch.slice(prefix.length)));
 };

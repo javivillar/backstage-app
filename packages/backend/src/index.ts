@@ -33,6 +33,7 @@ import { opsAssistantPlugin } from '@internal/backstage-plugin-ops-assistant-bac
 import { businessMapCatalogModule } from './plugins/businessMap/catalogModule';
 import { businessMapPlugin } from './plugins/businessMap/plugin';
 import { businessMapScaffolderModule } from './plugins/businessMap/scaffolderModule';
+import { platformReadOnlyCatalogModule } from './plugins/platformReadOnly';
 import { refresquitoPermissionPolicy } from './plugins/permissionPolicy';
 
 const backend = createBackend();
@@ -129,6 +130,10 @@ backend.add(import('@backstage/plugin-catalog-backend'));
 // Business map: the kinds BusinessProcess and ReferenceModel (refresquito.io/v1alpha1), validated, with their relations
 // (plugins/businessMap/kinds.ts, docs/business-map.md)
 backend.add(businessMapCatalogModule);
+
+// a portal that cannot write (console.platformRepoReadOnly, console.githubReadOnly) does not register the software
+// templates that would (plugins/platformReadOnly.ts)
+backend.add(platformReadOnlyCatalogModule);
 
 // Discover catalog-info.yaml files in the repositories of a GitHub owner. Does nothing until
 // app-config declares catalog.providers.github (owner, filters, schedule).

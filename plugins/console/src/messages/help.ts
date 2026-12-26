@@ -88,11 +88,12 @@ const TEXTS: Record<string, Texts> = {
     how: [['Start with what needs attention in the overview.', 'Empieza por lo que necesita atención en el resumen.']],
   },
   marketplace: {
-    what: ['Where new things of the platform are ordered: segregations, cluster servers, clusters and interconnection components.', 'Donde se piden cosas nuevas de la plataforma: segregaciones, servidores del clúster, clústeres y componentes de interconexión.'],
+    what: ['Where new things of the platform are ordered: segregations, cluster servers, clusters, interconnection components and the portal of a cluster.', 'Donde se piden cosas nuevas de la plataforma: segregaciones, servidores del clúster, clústeres, componentes de interconexión y el portal de un clúster.'],
     how: [
       ['Fill in the form and check the summary before ordering.', 'Rellena el formulario y revisa el resumen antes de pedir.'],
       ['Each order opens a pull request; it is created once it is approved.', 'Cada petición abre un pull request; se crea cuando se aprueba.'],
       ['A cluster needs its segregation first.', 'Un clúster necesita antes su segregación.'],
+      ['A new cluster is empty: install its portal in the last tab, which says what is missing.', 'Un clúster nuevo está vacío: instala su portal en la última pestaña, que dice lo que falta.'],
     ],
   },
   programmes: {

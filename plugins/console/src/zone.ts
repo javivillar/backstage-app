@@ -44,6 +44,18 @@ export type ClusterServer = {
   /** jump: the administrator networks that reach its port 22, its operators by name, the fingerprint of its key towards the cluster */
   adminCidrs?: string[]; operators?: string[]; keyFingerprint?: string;
 };
+/** The portal of a cluster, installed by the host from its list of services in git (backend clusterZone.ts). */
+export type PortalState = 'none' | 'waiting' | 'installing' | 'installed' | 'failed';
+export type PortalInfo = {
+  state: PortalState;
+  /** what the host needs before it installs; [] until it has looked */
+  prerequisites: Array<{ id: string; ok: boolean; detail: string }>;
+  /** the services the portal has, [] while it has none */
+  apps: string[];
+  url: string; phase: string; started: string; finished: string; detail: string; log: string;
+  /** the programme has a backup server */
+  backupServer: boolean;
+};
 export type ZoneProgram = {
   name: string;
   id: string;
@@ -62,6 +74,8 @@ export type ZoneProgram = {
   servers?: { core?: ClusterServer; backup?: ClusterServer; jump?: ClusterServer };
   /** data disks kept after a server was deleted */
   keptDisks?: ServerDisk[];
+  /** missing when the host does not install the portal of this programme, or is older than that function */
+  portal?: PortalInfo;
 };
 export type Zone = {
   name: string;
@@ -205,6 +219,12 @@ export type ServerFile = {
 };
 /** GET /api/cluster/infra: open pull requests of segregations, clusters and cluster servers, and the cluster and server files in git. */
 export const useInfra = () => useClusterGet<{ allowed: boolean; admins?: string[]; repo: string; pulls: ConsolePull[]; merged?: ConsolePull[]; clusters: ClusterFile[]; /** missing from a backend older than the cluster servers */ servers?: ServerFile[] }>('/infra', 60_000);
+/** A service a portal may have: base ones always, optional ones when chosen; needs: the services it does not work without. */
+export type PortalService = { name: string; mode: 'base' | 'optional'; needs: string[] };
+/** files: the list of services in git of each cluster, by "<zone>-<programme>"; [] when it cannot be read as a list. */
+export type PortalsAnswer = { services: PortalService[]; files: Record<string, string[]>; pulls: ConsolePull[] };
+/** GET /api/cluster/infra/portal (clusterPortal.ts): what a portal may have, the list of each cluster and the open pull requests. */
+export const usePortals = () => useClusterGet<PortalsAnswer>('/infra/portal', 60_000);
 export const SCALE_LIMITS = { workers: 8, storage: 3, masters: 5 };
 
 /** What a pull request of the console asks, from its branch. */
@@ -218,6 +238,7 @@ export function pullKind(p: ConsolePull): string {
   if (b.startsWith('segdel-')) return 'Remove segregation';
   if (b.startsWith('server-')) return 'New cluster server';
   if (b.startsWith('serverdel-')) return 'Delete cluster server';
+  if (b.startsWith('portal-')) return 'Cluster portal';
   if (b.startsWith('cluster-')) return 'New cluster';
   if (b.startsWith('clusterdel-')) return 'Delete cluster';
   return 'Change';
@@ -249,6 +270,8 @@ export function lifecycle(p: ConsolePull, r?: ReconcileStatus): Lifecycle {
   const merged = Date.parse(p.merged);
   const kind = pullKind(p);
   if (/ (VM|component)$/.test(kind)) return { label: 'Merged', tone: 'info', detail: 'Argo CD and Crossplane do it: see the VM' };
+  // the steps of the host are of the cluster itself: they say nothing of its portal, which has its own state
+  if (kind === 'Cluster portal') return { label: 'Merged', tone: 'info', detail: 'the host installs it: see Marketplace › Portal' };
   const after = (at?: string) => !!at && Date.parse(at) >= merged;
   if (kind === 'New segregation' || kind === 'Remove segregation') {
     const s = r?.segregation;

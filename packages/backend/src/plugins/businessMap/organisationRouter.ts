@@ -1,5 +1,5 @@
 import express, { Router } from 'express';
-import { GitHubFiles } from '../clusterVms';
+import { GitHubFiles, platformRefusal } from '../clusterVms';
 import { cancelHandler, PullReader, pullsHandler } from '../consolePulls';
 import { BpmnError, bpmnPath, bpmnPull, readBpmn, readTarget } from './bpmnModel';
 import { ContinuityGraph, type MapEntity, readDefaults } from './continuityModel';
@@ -62,8 +62,9 @@ export function createOrganisationRouter(deps: BusinessMapRouteDeps): Router {
   const { config, logger, catalog, httpAuth } = deps;
   const who = whoAsks(deps);
   const src = providerConfig(config);
-  const repo = new GitHubFiles(src.repo, src.branch, src.token);
-  const pulls = new PullReader(src.repo, src.branch, src.token);
+  const refusal = platformRefusal(config);
+  const repo = new GitHubFiles(src.repo, src.branch, src.token, undefined, refusal);
+  const pulls = new PullReader(src.repo, src.branch, src.token, undefined, undefined, refusal);
   /** the branches of each kind of change of this router (GitHubFiles.pullRequest: console/<slug>-<time>) */
   const PULL_KINDS: Record<string, string[]> = {
     organisation: ['console/org-'],

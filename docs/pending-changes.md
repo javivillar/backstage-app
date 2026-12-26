@@ -16,6 +16,7 @@ change is not lost from sight after the page that asked for it is closed.
 | Business continuity › Ownership | organisations and product owners, always drawn | `GET /api/business-map/pulls?kind=organisation` |
 | Business continuity › Import business model, Adopt reference model, New / Edit process (once the template runs) | imports, adoptions and processes of the model, always drawn | `GET /api/business-map/pulls?kind=model` |
 | Business continuity › Matrix › Save as exercise | the exercises (refresquito-specs) | `GET /api/business-map/exercises/pulls` |
+| Platform › Marketplace › Portal | the portals of clusters and the services added to them, always drawn | `GET /api/cluster/pulls?repo=portal` |
 
 The card is not drawn when there is nothing to show, or when GitHub cannot be read: the page works the same without
 it. The exception is **Import organisation**: there the card is always drawn, so the state of a load can be followed
