@@ -4,13 +4,14 @@ import type { ClusterFile, ClusterServer, ConsolePull, InfraView, ReconcileStep,
 
 /**
  * The cluster servers of a programme (design 2026-12-01): one core server (Keycloak, step-ca, OpenBao), one backup
- * server (S3 store) and one jump server (the operation workstation), VMs outside Kubernetes that the OpenNebula host
- * creates from a request file by pull request.
+ * server (S3 store), one jump server (the operation workstation) and one network sensor (ids: Suricata on a copy of the
+ * traffic, design 2026-12-24), VMs outside Kubernetes that the OpenNebula host creates from a request file by pull request.
  * Everything here is read from GET /zone (the host view) and GET /infra (the files and pull requests); a host older
  * than the cluster servers publishes none of it, and the screens then say so.
  */
-export const SERVER_KINDS: readonly ServerKind[] = ['core', 'backup', 'jump'];
-export type ServerNic = 'public' | 'common' | 'backup' | 'admin';
+export const SERVER_KINDS: readonly ServerKind[] = ['core', 'backup', 'jump', 'ids'];
+/** span: the bridge with the copy of the public network, which only a network sensor has; it is not a network of the programme. */
+export type ServerNic = 'public' | 'common' | 'backup' | 'admin' | 'span';
 /** The interfaces of a core or backup server: like a cluster node, with the first one on the common network instead of private. */
 export const SERVER_IFACES: ReadonlyArray<{ eth: string; role: ServerNic }> = [
   { eth: 'eth0', role: 'common' },
@@ -22,12 +23,21 @@ export const JUMP_IFACES: ReadonlyArray<{ eth: string; role: ServerNic }> = [
   { eth: 'eth0', role: 'public' },
   { eth: 'eth1', role: 'admin' },
 ];
-export const serverIfaces = (kind: ServerKind) => (kind === 'jump' ? JUMP_IFACES : SERVER_IFACES);
+/** The interfaces of a network sensor: common (the default route), the copy of the traffic (no address: it only listens) and admin. */
+export const IDS_IFACES: ReadonlyArray<{ eth: string; role: ServerNic }> = [
+  { eth: 'eth0', role: 'common' },
+  { eth: 'eth1', role: 'span' },
+  { eth: 'eth2', role: 'admin' },
+];
+const IFACES: Record<ServerKind, ReadonlyArray<{ eth: string; role: ServerNic }>> = { core: SERVER_IFACES, backup: SERVER_IFACES, jump: JUMP_IFACES, ids: IDS_IFACES };
+export const serverIfaces = (kind: ServerKind) => IFACES[kind];
 /** The size a form starts with (the policy decides what may be chosen: these only when it offers them). */
 export const USUAL_SIZE: Record<ServerKind, { cpu: number; memoryMb: number; dataGb: number }> = {
   core: { cpu: 2, memoryMb: 6144, dataGb: 40 },
   backup: { cpu: 2, memoryMb: 2048, dataGb: 100 },
   jump: { cpu: 2, memoryMb: 2048, dataGb: 10 },
+  // its disk is the one of the system: it has no data disk
+  ids: { cpu: 2, memoryMb: 4096, dataGb: 30 },
 };
 
 /** The OpenNebula name of the VM of a server. */
@@ -74,14 +84,14 @@ export function serverProgrammes(view: InfraView): ServerProgramme[] {
       out.push({
         id: `${z.name}/${p.name}`, zone: z.name, program: p.name, test: known?.test === true, cluster: p.cluster?.name,
         nets, ready: nets.length === NET_TABLE_ORDER.length && nets.every(n => n.state === 'created'),
-        vmCa: p.vmCa, servers: { core: p.servers?.core ?? undefined, backup: p.servers?.backup ?? undefined, jump: p.servers?.jump ?? undefined }, keptDisks: p.keptDisks ?? [],
+        vmCa: p.vmCa, servers: { core: p.servers?.core ?? undefined, backup: p.servers?.backup ?? undefined, jump: p.servers?.jump ?? undefined, ids: p.servers?.ids ?? undefined }, keptDisks: p.keptDisks ?? [],
       });
     }
   }
   return out;
 }
 
-/** The fixed addresses of a server: the host octet of the policy on its networks (common, backup and admin; public and admin for jump). */
+/** The fixed addresses of a server: the host octet of the policy on its networks (common, backup and admin; public and admin for jump; common and admin for ids). */
 export function serverAddresses(nets: Array<Pick<ProgrammeNet, 'role' | 'cidr'>>, octet?: number, kind: ServerKind = 'core'): Partial<Record<ServerNic, string>> {
   const out: Partial<Record<ServerNic, string>> = {};
   for (const { role } of serverIfaces(kind)) {
@@ -95,12 +105,22 @@ export function serverAddresses(nets: Array<Pick<ProgrammeNet, 'role' | 'cidr'>>
 export const serverNames = (policy: Pick<ServerPolicy, 'aliases'> | undefined, zone: string, program: string, domain?: string): string[] =>
   (policy?.aliases ?? []).map(a => `${a}.${zone}.${program}${domain ? `.${domain}` : ''}`);
 
+export const gib = (mb?: number) => (typeof mb === 'number' ? `${Math.round((mb / 1024) * 10) / 10} GiB` : '—');
+
+/** Memory asked and free, for "it does not fit": the free one is rounded down, and both go in MB when they would read the same. */
+export function memoryShort(needMb: number, freeMb: number): { need: string; free: string } {
+  const need = gib(needMb);
+  const free = `${Math.floor((freeMb / 1024) * 10) / 10} GiB`;
+  return need === free ? { need: `${needMb} MB`, free: `${freeMb} MB` } : { need, free };
+}
+
 /** A reason with its message key (messages/servers.ts). */
 export type Why = { key: string; vars?: Record<string, string | number> };
 
 /**
  * Why a server of that kind cannot be asked for a programme now, or undefined: it has one, one is asked (a file in
- * git or an open pull request), its image is not registered, or the programme has no VM certificate authority yet.
+ * git or an open pull request), its image is not registered, or the programme has no VM certificate authority yet. A
+ * network sensor also needs the function on in the host, the copy of the traffic, and memory for its smallest size.
  */
 export function createBlock(view: InfraView, p: ServerProgramme, kind: ServerKind, files: ServerFile[], pulls: ConsolePull[]): Why | undefined {
   const policy = view.servers?.policy[kind];
@@ -110,9 +130,31 @@ export function createBlock(view: InfraView, p: ServerProgramme, kind: ServerKin
   if (files.some(f => f.zone === p.zone && f.program === p.program && f.kind === kind && !f.delete)) return { key: 'srv.block.inGit', vars: { id: p.id } };
   const pull = serverPull(pulls, p.zone, p.program, kind);
   if (pull) return { key: 'srv.block.pull', vars: { n: pull.number } };
+  if (kind === 'ids') {
+    if (!policy.enabled) return { key: 'srv.block.idsOff' };
+    if (!policy.spanReady) return policy.spanWhy ? { key: 'srv.block.span', vars: { why: policy.spanWhy } } : { key: 'srv.block.spanNoWhy' };
+  }
   if (!policy.registered) return { key: 'srv.block.image', vars: { image: policy.image } };
   if (p.vmCa === false) return { key: 'srv.block.vmCa', vars: { id: p.id, zone: p.zone, program: p.program } };
+  const free = view.capacity?.freeMemoryMb;
+  if (kind === 'ids' && policy.memoryMb.length && typeof free === 'number') {
+    const least = Math.min(...policy.memoryMb);
+    if (least > free) return { key: 'srv.block.memory', vars: memoryShort(least, free) };
+  }
   return undefined;
+}
+
+/** The host has network sensors on, or this programme has one: before that, the page of the servers does not name them. */
+export const showsSensor = (view: Pick<InfraView, 'servers'>, p: ServerProgramme): boolean => !!p.servers.ids || view.servers?.policy.ids?.enabled === true;
+
+/**
+ * What to say about the Wazuh a new network sensor would send its alerts to; a notice, never a reason not to ask the
+ * sensor. undefined: the host says that the portal of the programme has it.
+ */
+export function wazuhNotice(view: InfraView, p: ServerProgramme): Why | undefined {
+  const portal = view.zones.find(z => z.name === p.zone)?.programs.find(x => x.name === p.program)?.portal;
+  if (portal?.state === 'installed' && portal.apps.includes('wazuh-oneke')) return undefined;
+  return p.cluster ? { key: 'srv.ids.wazuhUnknown', vars: { cluster: p.cluster } } : { key: 'srv.ids.noCluster', vars: { id: p.id } };
 }
 
 /**
@@ -144,6 +186,7 @@ const HAND_STEPS: Record<ServerKind, Array<{ key: string; check?: string }>> = {
   backup: [{ key: 'srv.step.backup.keys' }],
   // nothing to do by hand: how the operators come in, with no check behind it
   jump: [{ key: 'srv.step.jump.login' }],
+  ids: [{ key: 'srv.step.ids.alerts' }],
 };
 
 /** The steps by hand of a server and where each one stands, from its checks (none given: as instructions, before it exists). */
@@ -176,7 +219,7 @@ export function serversAttention(view: InfraView, programmes: ServerProgramme[])
       for (const c of s?.checks ?? []) {
         if (c.ok !== false) continue;
         const step = HAND_STEPS[kind].find(h => h.check === c.id);
-        out.push({ tone: 'neg', key: 'srv.att.check', vars: { id: p.id, kind, label: c.label, detail: c.detail ?? '' }, ...(step ? { why: { key: step.key } } : {}) });
+        out.push({ tone: 'neg', key: 'srv.att.check', vars: { id: p.id, kind, check: c.id, label: c.label, detail: c.detail ?? '' }, ...(step ? { why: { key: step.key } } : {}) });
       }
       const step = serverStep(view, p.zone, p.program, kind);
       if (step && (step.state === 'failed' || step.state === 'refused')) out.push({ tone: 'neg', key: `srv.att.${step.state}`, vars: { id: p.id, kind, detail: (step.detail ?? '').split('\n').slice(-2).join(' ') } });
@@ -189,12 +232,13 @@ export function serversAttention(view: InfraView, programmes: ServerProgramme[])
 export type LandChip = 'new' | 'live' | 'planned';
 /** One cell of "Where it lands": what that column has on that network (a message key), its interface and address. */
 export type LandCell = { key: string; eth?: string; address?: string; chip: LandChip } | undefined;
-export type LandRow = { role: NetRole; cidr?: string; isolated: boolean; router: LandCell; cluster: LandCell; core: LandCell; backup: LandCell; jump: LandCell };
+export type LandRow = { role: NetRole; cidr?: string; isolated: boolean; router: LandCell; cluster: LandCell; core: LandCell; backup: LandCell; jump: LandCell; /** only when it is the one asked, or it exists */ ids: LandCell };
 
 /**
  * "Where it lands": the five networks of the programme by third octet, and what the zone router, the Kubernetes
  * cluster, the core server, the backup server and the jump server have on each. chosen: the server being asked (drawn as new); a
- * server or a cluster that exists is live, the rest is planned.
+ * server or a cluster that exists is live, the rest is planned. A network sensor is there only when it is asked or exists,
+ * and on the public network it has no interface: it gets a copy of its traffic.
  */
 export function landing(view: InfraView, p: ServerProgramme, chosen?: ServerKind): LandRow[] {
   const chipOf = (kind: ServerKind): LandChip => {
@@ -205,15 +249,20 @@ export function landing(view: InfraView, p: ServerProgramme, chosen?: ServerKind
     core: p.servers.core?.addresses ?? serverAddresses(p.nets, view.servers?.policy.core?.address),
     backup: p.servers.backup?.addresses ?? serverAddresses(p.nets, view.servers?.policy.backup?.address),
     jump: p.servers.jump?.addresses ?? serverAddresses(p.nets, view.servers?.policy.jump?.address, 'jump'),
+    ids: p.servers.ids?.addresses ?? serverAddresses(p.nets, view.servers?.policy.ids?.address, 'ids'),
   };
   const clusterChip: LandChip = p.cluster ? 'live' : 'planned';
   const nic = (kind: ServerKind, role: NetRole): LandCell => {
     const iface = serverIfaces(kind).find(i => i.role === role);
     return iface ? { key: `srv.land.${kind}.${role}`, eth: iface.eth, address: at[kind][iface.role], chip: chipOf(kind) } : undefined;
   };
+  const sensor = (role: NetRole): LandCell => {
+    if (chosen !== 'ids' && !p.servers.ids) return undefined;
+    return role === 'public' ? { key: 'srv.land.ids.copy', eth: IDS_IFACES.find(i => i.role === 'span')?.eth, chip: chipOf('ids') } : nic('ids', role);
+  };
   const router = (role: NetRole): LandCell => (role === 'public' || role === 'common' || role === 'admin' ? { key: 'srv.land.router.leg', chip: 'live' } : undefined);
   const cluster = (role: NetRole): LandCell => (role === 'common' ? undefined : { key: `srv.land.cluster.${role}`, chip: clusterChip });
-  return NET_TABLE_ORDER.map(role => ({ role, cidr: p.nets.find(n => n.role === role)?.cidr, isolated: role === 'backup', router: router(role), cluster: cluster(role), core: nic('core', role), backup: nic('backup', role), jump: nic('jump', role) }));
+  return NET_TABLE_ORDER.map(role => ({ role, cidr: p.nets.find(n => n.role === role)?.cidr, isolated: role === 'backup', router: router(role), cluster: cluster(role), core: nic('core', role), backup: nic('backup', role), jump: nic('jump', role), ids: sensor(role) }));
 }
 
 // ------------------------------------------------------------------ the two lists of a jump server

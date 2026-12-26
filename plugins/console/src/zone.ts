@@ -30,11 +30,11 @@ export type ZoneVm = {
 };
 export type ZoneNetwork = { name: string; role?: string; cidr: string; vlan?: number | string; exists: boolean; state?: string; leases: number; drift: string[] };
 export type ZoneSecurityGroup = { name: string; role?: string; exists: boolean; source?: string; rules: string[]; extra: string[]; missing: string[] };
-/** A cluster server of a programme (design 2026-12-01): its core server, its backup server or its jump server, a VM outside Kubernetes. */
-export type ServerKind = 'core' | 'backup' | 'jump';
+/** A cluster server of a programme (design 2026-12-01): its core server, its backup server, its jump server or its network sensor (ids), a VM outside Kubernetes. */
+export type ServerKind = 'core' | 'backup' | 'jump' | 'ids';
 /** What a server may be ([servers.<kind>] of network.toml) and whether its image is registered in OpenNebula. */
-export type ServerPolicy = { image: string; registered: boolean; cpu: number[]; memoryMb: number[]; dataGb: number[]; /** host octet on its networks (common, backup and admin; public and admin for jump) */ address?: number; aliases: string[]; /** backup: where the protected copies may go now */ vault?: string[] };
-/** kind: data | vault; server: on a kept disk, the kind of server it belonged to */
+export type ServerPolicy = { image: string; registered: boolean; cpu: number[]; memoryMb: number[]; dataGb: number[]; /** host octet on its networks (common, backup and admin; public and admin for jump; common and admin for ids) */ address?: number; aliases: string[]; /** backup: where the protected copies may go now */ vault?: string[]; /** ids: the host has the function on; it can copy the traffic now, or why not */ enabled?: boolean; spanReady?: boolean; spanWhy?: string };
+/** kind: data | vault, or system for a network sensor, whose only disk it is; server: on a kept disk, the kind of server it belonged to */
 export type ServerDisk = { name: string; gb: number; kind: string; server?: string };
 /** What the host sees of a service of the server without credentials. ok null: not known. */
 export type ServerCheck = { id: string; label: string; ok: boolean | null; detail?: string };
@@ -71,7 +71,7 @@ export type ZoneProgram = {
   /** false: the programme has no VM certificate authority on the host yet; missing from an older host */
   vmCa?: boolean;
   /** its cluster servers; missing from a host older than the cluster servers, or on a segregation that is not a programme */
-  servers?: { core?: ClusterServer; backup?: ClusterServer; jump?: ClusterServer };
+  servers?: { core?: ClusterServer; backup?: ClusterServer; jump?: ClusterServer; ids?: ClusterServer };
   /** data disks kept after a server was deleted */
   keptDisks?: ServerDisk[];
   /** missing when the host does not install the portal of this programme, or is older than that function */
@@ -192,7 +192,7 @@ export type ClusterProfile = {
 };
 /** A node image a new cluster may choose: its OS and the Kubernetes it carries. */
 export type NodeImage = { name: string; os?: string; kubernetes?: string; default: boolean };
-export type ReconcileStep = { file?: string; zone?: string; program?: string; /** of a server step: core | backup | jump */ kind?: string; action: string; state: string; detail?: string; at?: string; last?: { action?: string; state: string; detail?: string; at?: string } | null };
+export type ReconcileStep = { file?: string; zone?: string; program?: string; /** of a server step: core | backup | jump | ids */ kind?: string; action: string; state: string; detail?: string; at?: string; last?: { action?: string; state: string; detail?: string; at?: string } | null };
 export type ActionResult = { file: string; kind: string; zone?: string; program?: string; vm?: string; requested_by?: string; state: string; detail?: string; at?: string };
 export type ReconcileStatus = { started?: string; finished?: string; error?: string | null; main?: { commit?: string; at?: string }; segregation?: { state: string; detail?: string; at?: string } | null; clusters: ReconcileStep[]; /** the cluster servers; missing from an older host */ servers?: ReconcileStep[]; actions?: ActionResult[] };
 /** The parts of GET /zone the Infrastructure pages use (the host publishes them with topology.json). */

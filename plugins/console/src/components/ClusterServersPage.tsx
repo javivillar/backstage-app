@@ -5,7 +5,7 @@ import Typography from '@mui/material/Typography';
 import { type ReactNode, useState } from 'react';
 import { useI18n } from '../i18n';
 import { useClusterPost } from '../post';
-import { createBlock, deleteBlock, handSteps, hasServers, openSteps, SERVER_IFACES, SERVER_KINDS, serverIfaces, type ServerProgramme, serverProgrammes, serversAttention, serverStep, serverVmName, type StepState } from '../servers';
+import { createBlock, deleteBlock, gib, handSteps, hasServers, openSteps, SERVER_IFACES, SERVER_KINDS, serverIfaces, type ServerProgramme, serverProgrammes, serversAttention, serverStep, serverVmName, showsSensor, type StepState } from '../servers';
 import { useRq } from '../theme/consoleTheme';
 import { type ClusterFile, type ClusterServer, type ConsolePull, type InfraView, type ServerFile, type ServerKind, useInfra } from '../zone';
 import { InfraFrame } from './InfraPages';
@@ -15,9 +15,12 @@ import { ResultNote, useChange } from './Requests';
 import { Attention, EmptyState, Facts, Id, Pill, Section, type Tone } from './ui';
 
 const MARKET = '/console/infrastructure/marketplace?tab=servers';
-const gib = (mb?: number) => (typeof mb === 'number' ? `${Math.round((mb / 1024) * 10) / 10} GiB` : '—');
 const STEP_TONE: Record<Exclude<StepState, 'plain'>, Tone> = { open: 'warn', done: 'pos', unknown: 'neu' };
 const ATTENTION_LABEL: Record<string, string> = { 'srv.att.check': 'srv.att.failing', 'srv.att.noBackup': 'srv.att.missing' };
+
+/** The checks of a network sensor, with their names in the two languages (messages/servers.ts); the others are named by the host. */
+const SENSOR_CHECKS = ['suricata', 'copy', 'rules', 'wazuh'];
+const checkKey = (kind: unknown, id: unknown) => (kind === 'ids' && SENSOR_CHECKS.includes(String(id)) ? `srv.check.ids.${id}` : undefined);
 
 type Target = { p: ServerProgramme; kind: ServerKind; server: ClusterServer };
 type Git = { files: ServerFile[]; clusters: ClusterFile[]; pulls: ConsolePull[]; allowed: boolean; known: boolean };
@@ -34,7 +37,8 @@ const ServerCard = ({ view, p, kind, git, busy, onDelete }: { view: InfraView; p
   if (!server) {
     const why = createBlock(view, p, kind, git.files, git.pulls);
     const asked = why?.key === 'srv.block.inGit' || why?.key === 'srv.block.pull';
-    const kept = p.keptDisks.filter(d => !d.server || d.server === kind);
+    // a network sensor has no data disk to keep
+    const kept = kind === 'ids' ? [] : p.keptDisks.filter(d => !d.server || d.server === kind);
     return (
       <Box data-testid={`server-${p.id}-${kind}`} sx={frame}>
         <Typography variant="h6" component="h3" sx={{ fontSize: 15, fontWeight: 600 }}>
@@ -75,16 +79,23 @@ const ServerCard = ({ view, p, kind, git, busy, onDelete }: { view: InfraView; p
   }
   const steps = handSteps(kind, server);
   const open = openSteps(steps);
-  const data = server.disks.find(d => d.kind === 'data');
+  const sensor = kind === 'ids';
+  // a network sensor has only the disk of the system, which goes with it
+  const diskGb = server.disks.find(d => d.kind === (sensor ? 'system' : 'data'))?.gb;
   const blocked = deleteBlock(p, kind, git.files, git.clusters, git.pulls);
   const deleting = blocked?.key === 'srv.del.asked' || blocked?.key === 'srv.del.pull';
   // why Delete is not offered: its own reason first, then who may ask
   let why = blocked ? t(blocked.key, blocked.vars) : undefined;
   if (!why && git.known && !git.allowed) why = t('srv.del.onlyAdmin');
   const running = /RUNNING/i.test(server.state);
+  const disksText = server.disks.length ? server.disks.map(d => `${d.name} (${d.gb} GB)`).join(' · ') : '—';
+  const checkName = (c: ClusterServer['checks'][number]) => {
+    const key = checkKey(kind, c.id);
+    return key ? t(key) : c.label;
+  };
   const checkPill = (ok: boolean | null) => {
-    if (ok === true) return <Pill tone="pos">{t('srv.check.ok')}</Pill>;
-    return ok === false ? <Pill tone="neg">{t('srv.check.bad')}</Pill> : <Pill plain>{t('srv.check.unknown')}</Pill>;
+    if (ok === true) return <Pill tone="pos">{t(sensor ? 'srv.check.ids.ok' : 'srv.check.ok')}</Pill>;
+    return ok === false ? <Pill tone="neg">{t(sensor ? 'srv.check.ids.bad' : 'srv.check.bad')}</Pill> : <Pill plain>{t('srv.check.unknown')}</Pill>;
   };
   return (
     <Box data-testid={`server-${p.id}-${kind}`} sx={frame}>
@@ -101,18 +112,18 @@ const ServerCard = ({ view, p, kind, git, busy, onDelete }: { view: InfraView; p
         labelWidth={110}
         items={[
           [t('img.image'), <Id key="i">{server.image ?? '—'}</Id>],
-          [t('srv.size'), `${t('srv.card.size', { cpu: server.cpu ?? '—', mem: gib(server.memoryMb), gb: data?.gb ?? '—' })}${server.disks.some(d => d.kind === 'vault') ? t('srv.card.vault') : ''}`],
+          [t('srv.size'), `${t(sensor ? 'srv.card.sizeSystem' : 'srv.card.size', { cpu: server.cpu ?? '—', mem: gib(server.memoryMb), gb: diskGb ?? '—' })}${server.disks.some(d => d.kind === 'vault') ? t('srv.card.vault') : ''}`],
           ...serverIfaces(kind).map(
             i =>
               [
                 `${i.eth} ${t(`net.role.${i.role}`)}`,
                 <span key={i.eth}>
-                  <Id>{server.addresses[i.role] ?? '—'}</Id>
+                  {i.role === 'span' ? t('srv.span.noAddress') : <Id>{server.addresses[i.role] ?? '—'}</Id>}
                   {kind === 'backup' && i.role === 'common' ? ` · ${t('srv.card.outbound')}` : ''}
                 </span>,
               ] as [ReactNode, ReactNode],
           ),
-          [t('srv.disks'), server.disks.length ? server.disks.map(d => `${d.name} (${d.gb} GB)`).join(' · ') : '—'],
+          [t('srv.disks'), sensor && server.disks.length ? t('srv.card.lost', { disk: disksText }) : disksText],
           [t('srv.dns'), server.aliases.length ? <Id key="d">{server.aliases.join(' · ')}</Id> : '—'],
           // a jump server: its two lists as the host has them (operators by name only) and its key towards the cluster
           ...(kind === 'jump'
@@ -132,9 +143,10 @@ const ServerCard = ({ view, p, kind, git, busy, onDelete }: { view: InfraView; p
         {server.checks.map(c => (
           <Box key={c.id} data-testid={`check-${p.id}-${kind}-${c.id}`} sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap', py: 0.5, borderTop: `1px solid ${rq.rule}` }}>
             <Box component="span" sx={{ fontWeight: 500, flex: '0 0 auto' }}>
-              {c.label}
+              {checkName(c)}
             </Box>
-            {checkPill(c.ok)}
+            {/* the date of the rules is information, not a verdict */}
+            {!(sensor && c.id === 'rules' && c.ok) && checkPill(c.ok)}
             {c.detail && (
               <Typography variant="caption" color="text.secondary" sx={{ flex: '1 1 160px', minWidth: 0 }}>
                 {c.detail}
@@ -175,9 +187,10 @@ const ServerCard = ({ view, p, kind, git, busy, onDelete }: { view: InfraView; p
 };
 
 /**
- * Platform › Cluster servers: the core, backup and jump servers of each programme as the host has them, what
- * needs attention, and Delete, which asks the name of the VM and opens a pull request (the data disk is kept; a core
- * server stays while its programme has a Kubernetes cluster). New ones: the Marketplace.
+ * Platform › Cluster servers: the core, backup and jump servers and the network sensor of each programme as the host has
+ * them, what needs attention, and Delete, which asks the name of the VM and opens a pull request (the data disk is kept,
+ * except for a network sensor, which has none; a core server stays while its programme has a Kubernetes cluster). New
+ * ones: the Marketplace.
  */
 export const ClusterServersPage = () => {
   const { t } = useI18n();
@@ -188,7 +201,7 @@ export const ClusterServersPage = () => {
   const git: Git = { files: infra.data?.servers ?? [], clusters: infra.data?.clusters ?? [], pulls: infra.data?.pulls ?? [], allowed: !!infra.data?.allowed, known: !!infra.data };
   const go = (x: Target) => {
     setTarget(undefined);
-    run(() => post('/infra/servers/delete', { zone: x.p.zone, program: x.p.program, kind: x.kind }), a => t('srv.del.opened', { n: a.pull?.number ?? '', name: x.server.name }));
+    run(() => post('/infra/servers/delete', { zone: x.p.zone, program: x.p.program, kind: x.kind }), a => t(x.kind === 'ids' ? 'srv.del.openedIds' : 'srv.del.opened', { n: a.pull?.number ?? '', name: x.server.name }));
   };
   return (
     <InfraFrame
@@ -217,7 +230,7 @@ export const ClusterServersPage = () => {
             {target && (
               <TypeToConfirm
                 title={t('srv.del.title', { name: target.server.name })}
-                text={t('srv.del.text', { file: `${target.p.zone}-${target.p.program}-${target.kind}.json`, disk: target.server.disks.find(d => d.kind === 'data')?.name ?? `${serverVmName(target.p.zone, target.p.program, target.kind)}-data` })}
+                text={t(target.kind === 'ids' ? 'srv.del.textIds' : 'srv.del.text', { file: `${target.p.zone}-${target.p.program}-${target.kind}.json`, disk: target.server.disks.find(d => d.kind === 'data')?.name ?? `${serverVmName(target.p.zone, target.p.program, target.kind)}-data`, gb: target.server.disks.find(d => d.kind === 'system')?.gb ?? '—' })}
                 name={target.server.name}
                 busy={busy}
                 onYes={() => go(target)}
@@ -233,7 +246,7 @@ export const ClusterServersPage = () => {
                   items={attention.map(a => ({
                     tone: a.tone,
                     label: t(ATTENTION_LABEL[a.key] ?? 'srv.att.host'),
-                    what: t(a.key, { ...a.vars, server: a.vars.kind ? t(`srv.kind.${a.vars.kind}`) : '' }).replace(/ — $/, ''),
+                    what: t(a.key, { ...a.vars, server: a.vars.kind ? t(`srv.kind.${a.vars.kind}`) : '', ...(checkKey(a.vars.kind, a.vars.check) ? { label: t(checkKey(a.vars.kind, a.vars.check)!) } : {}) }).replace(/ — $/, ''),
                     why: a.why ? t(a.why.key, a.why.vars) : undefined,
                   }))}
                 />
@@ -256,7 +269,7 @@ export const ClusterServersPage = () => {
                 meta={[p.cluster ? t('srv.page.cluster', { cluster: p.cluster }) : t('srv.page.noCluster'), ...SERVER_IFACES.map(i => `${t(`net.role.${i.role}`)} ${cidr(p, i.role)}`)].join(' · ')}
               >
                 <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))' }}>
-                  {SERVER_KINDS.map(kind => (
+                  {SERVER_KINDS.filter(kind => kind !== 'ids' || showsSensor(view, p)).map(kind => (
                     <ServerCard key={kind} view={view} p={p} kind={kind} git={git} busy={busy} onDelete={setTarget} />
                   ))}
                 </Box>

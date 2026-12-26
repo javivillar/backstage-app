@@ -7,9 +7,11 @@ export const SERVERS: Messages = {
   'srv.kind.core': { en: 'Core server', es: 'Servidor core' },
   'srv.kind.backup': { en: 'Backup server', es: 'Servidor de backup' },
   'srv.kind.jump': { en: 'Jump server', es: 'Servidor de salto' },
+  'srv.kind.ids': { en: 'Network sensor (Suricata)', es: 'Sensor de red (Suricata)' },
   'srv.products.core': { en: 'Keycloak · step-ca · OpenBao', es: 'Keycloak · step-ca · OpenBao' },
   'srv.products.backup': { en: 'SeaweedFS (S3)', es: 'SeaweedFS (S3)' },
   'srv.products.jump': { en: 'OpenSSH · kubectl · helm · k9s · bao', es: 'OpenSSH · kubectl · helm · k9s · bao' },
+  'srv.products.ids': { en: 'Suricata · Wazuh agent', es: 'Suricata · agente de Wazuh' },
   'srv.desc.core': {
     en: 'Identity, the certificate authority and the secret store of one cluster, on a VM outside Kubernetes: they stay when the cluster is rebuilt.',
     es: 'La identidad, la autoridad de certificación y el almacén de secretos de un clúster, en una VM fuera de Kubernetes: siguen ahí cuando el clúster se reconstruye.',
@@ -22,7 +24,12 @@ export const SERVERS: Messages = {
     en: 'The operation workstation of one cluster: operators log in with their own key from the administrator networks, and work on the nodes and the cluster from there.',
     es: 'El puesto de operación de un clúster: los operadores entran con su propia clave desde las redes de administración y trabajan desde ahí sobre los nodos y el clúster.',
   },
+  'srv.desc.ids': {
+    en: 'It watches a copy of the traffic. It does not block, and if it stops the applications do not notice.',
+    es: 'Vigila una copia del tráfico. No bloquea, y si se para las aplicaciones no lo notan.',
+  },
   'srv.perCluster': { en: 'One per cluster', es: 'Uno por clúster' },
+  'srv.perProgramme': { en: 'One per programme', es: 'Uno por programa' },
   'srv.pick': { en: 'Choose', es: 'Elegir' },
 
   // a host from before the cluster servers
@@ -57,7 +64,12 @@ export const SERVERS: Messages = {
     en: '{id} has no VM certificate authority on the host yet. Run there: sudo ./configuration.py vm-pki {zone} {program}',
     es: '{id} aún no tiene autoridad de certificación de VMs en el host. Ejecuta allí: sudo ./configuration.py vm-pki {zone} {program}',
   },
+  'srv.block.idsOff': { en: 'The network sensor is off on this host ([servers.ids] enabled of network.toml)', es: 'El sensor de red está desactivado en este host ([servers.ids] enabled de network.toml)' },
+  'srv.block.span': { en: 'The host cannot copy the traffic to a sensor yet: {why}', es: 'El host aún no puede copiar el tráfico a un sensor: {why}' },
+  'srv.block.spanNoWhy': { en: 'The host cannot copy the traffic to a sensor yet', es: 'El host aún no puede copiar el tráfico a un sensor' },
+  'srv.block.memory': { en: 'No room now: it takes {need} of memory and the host has {free} free', es: 'Ahora no cabe: ocupa {need} de memoria y el host tiene {free} libres' },
   'srv.form.title': { en: 'New {kind} in {id}', es: 'Nuevo {kind} en {id}' },
+  'srv.form.titleIds': { en: 'New network sensor in {id}', es: 'Nuevo sensor de red en {id}' },
   'srv.form.sub': {
     en: 'Fixed image; only the size is chosen. The data lives on its own persistent disk and is kept when the VM is recreated.',
     es: 'Imagen fija; solo se elige el tamaño. Los datos viven en su propio disco persistente y se conservan cuando la VM se vuelve a crear.',
@@ -66,9 +78,14 @@ export const SERVERS: Messages = {
     en: 'Fixed image; the size, the administrator networks and the operators are chosen. A later change of the two lists is applied to the running server.',
     es: 'Imagen fija; se eligen el tamaño, las redes de administración y los operadores. Un cambio posterior de las dos listas se aplica al servidor en marcha.',
   },
+  'srv.form.subIds': {
+    en: 'Fixed image; only the size is chosen. It has no data disk: its history is on the system disk and is lost when the sensor is deleted.',
+    es: 'Imagen fija; solo se elige el tamaño. No tiene disco de datos: su historial está en el disco del sistema y se pierde al borrar el sensor.',
+  },
   'srv.form.onlyAdmin': { en: 'Only backstage-admin can create cluster servers for now.', es: 'Por ahora solo backstage-admin puede crear servidores del clúster.' },
   'srv.form.image': { en: 'Image (fixed)', es: 'Imagen (fija)' },
   'srv.form.data': { en: 'Data disk (persistent)', es: 'Disco de datos (persistente)' },
+  'srv.form.system': { en: 'System disk', es: 'Disco del sistema' },
   'srv.form.vault': { en: 'Protected copies (not reachable through S3)', es: 'Copias protegidas (no accesibles por S3)' },
   'srv.vault.disk': { en: 'Second disk on another datastore (recommended)', es: 'Segundo disco en otro datastore (recomendado)' },
   'srv.vault.folder': { en: 'Folder on the data disk (weaker: one disk holds both)', es: 'Carpeta en el disco de datos (más débil: un solo disco guarda ambas)' },
@@ -95,12 +112,27 @@ export const SERVERS: Messages = {
   'srv.fact.operatorsWhat': { en: 'A personal Linux account each, with one public key; no passwords', es: 'Una cuenta Linux personal cada uno, con una clave pública; sin contraseñas' },
   'srv.fact.towards': { en: 'Towards the cluster', es: 'Hacia el clúster' },
   'srv.fact.towardsWhat': { en: 'Its own key reaches the nodes over the admin network', es: 'Su propia clave llega a los nodos por la red de administración' },
+  'srv.fact.watches': { en: 'It watches', es: 'Vigila' },
+  'srv.fact.watchesWhat': { en: 'A copy of the traffic of the public network {pub}', es: 'Una copia del tráfico de la red pública {pub}' },
+  'srv.fact.alerts': { en: 'Alerts', es: 'Alertas' },
+  'srv.fact.alertsWhat': { en: 'Read in the Wazuh of the programme, not in this console', es: 'Se leen en el Wazuh del programa, no en esta consola' },
+  'srv.fact.rules': { en: 'Rules', es: 'Reglas' },
+  'srv.fact.rulesWhat': { en: 'The ones of the image; their date is on the page Cluster servers', es: 'Las de la imagen; su fecha está en la página Servidores del clúster' },
+  'srv.ids.noCluster': {
+    en: '{id} has no Kubernetes cluster yet, so it has no Wazuh. The sensor can be created all the same: its alerts stay on it for 7 days, and the host gives it the address of Wazuh once there is one. Wazuh may not receive the ones from before.',
+    es: '{id} aún no tiene clúster Kubernetes, así que no tiene Wazuh. El sensor se puede crear igualmente: sus alertas se quedan en él 7 días y el host le da la dirección de Wazuh cuando lo haya. Puede que Wazuh no reciba las anteriores.',
+  },
+  'srv.ids.wazuhUnknown': {
+    en: 'Its alerts are read in the Wazuh of {cluster}. If that cluster has none yet, the sensor can be created all the same: its alerts stay on it for 7 days, and the host gives it the address of Wazuh once there is one. Wazuh may not receive the ones from before.',
+    es: 'Sus alertas se leen en el Wazuh de {cluster}. Si ese clúster aún no lo tiene, el sensor se puede crear igualmente: sus alertas se quedan en él 7 días y el host le da la dirección de Wazuh cuando lo haya. Puede que Wazuh no reciba las anteriores.',
+  },
   'srv.fact.certWhat': { en: 'From the certificate authority of the programme on the host: it does not depend on the core server', es: 'De la autoridad de certificación del programa en el host: no depende del servidor core' },
 
   // where it lands
   'srv.land.title': { en: 'Where it lands', es: 'Dónde se conecta' },
   'srv.land.sub': { en: 'Three interfaces, like a cluster node — the first one on the common network instead of private.', es: 'Tres interfaces, como un nodo del clúster — la primera en la red común en vez de la privada.' },
   'srv.land.subJump': { en: 'Two interfaces: public, where the operators arrive (the default route), and admin, towards the nodes.', es: 'Dos interfaces: la pública, por donde llegan los operadores (la ruta por defecto), y la de administración, hacia los nodos.' },
+  'srv.land.subIds': { en: 'Two interfaces with an address, common and admin, and one without, which only gets a copy of the traffic of the public network.', es: 'Dos interfaces con dirección, la común y la de administración, y una sin ella, que solo recibe una copia del tráfico de la red pública.' },
   'srv.land.network': { en: 'Network of {id}', es: 'Red de {id}' },
   'srv.land.col.router': { en: 'Zone router', es: 'Router de zona' },
   'srv.land.col.cluster': { en: 'Kubernetes cluster', es: 'Clúster Kubernetes' },
@@ -122,6 +154,10 @@ export const SERVERS: Messages = {
   'srv.land.backup.admin': { en: 'SSH', es: 'SSH' },
   'srv.land.jump.public': { en: 'SSH 22 in', es: 'entrada SSH 22' },
   'srv.land.jump.admin': { en: 'SSH to the nodes', es: 'SSH a los nodos' },
+  'srv.land.ids.copy': { en: 'a copy of the traffic: it only listens', es: 'una copia del tráfico: solo escucha' },
+  'srv.land.ids.common': { en: 'outbound only', es: 'solo salida' },
+  'srv.land.ids.admin': { en: 'SSH', es: 'SSH' },
+  'srv.span.noAddress': { en: 'no address: it only listens', es: 'sin dirección: solo escucha' },
   'srv.land.legend': { en: 'Filled: what this pull request creates · solid: exists · dashed: not created yet', es: 'Relleno: lo que crea este pull request · línea continua: existe · línea discontinua: aún no creado' },
   'srv.land.chip.new': { en: 'this pull request', es: 'este pull request' },
   'srv.land.chip.live': { en: 'exists', es: 'existe' },
@@ -137,6 +173,10 @@ export const SERVERS: Messages = {
   'srv.land.foot.jump': {
     en: 'Port 22 opens on its public address to the administrator networks of this request only: its own security group and the forwarding rules of the host. It has no interface on the common or backup network of {id}.',
     es: 'El puerto 22 se abre en su dirección pública solo a las redes de administración de esta petición: su propio grupo de seguridad y las reglas de reenvío del host. No tiene interfaz en la red común ni en la de backup de {id}.',
+  },
+  'srv.land.foot.ids': {
+    en: 'The sensor is not in the path of the traffic of {id}: the host sends it a copy, and it cannot answer on that network.',
+    es: 'El sensor no está en el camino del tráfico de {id}: el host le envía una copia y no puede responder en esa red.',
   },
   'srv.name': { en: 'Name', es: 'Nombre' },
   'srv.fits': { en: 'fits: {need} asked, {free} free on the host', es: 'cabe: {need} pedidos, {free} libres en el host' },
@@ -155,6 +195,7 @@ export const SERVERS: Messages = {
   'srv.creates.disks.core': { en: 'system + {gb} GB data (core-data)', es: 'sistema + {gb} GB de datos (core-data)' },
   'srv.creates.disks.backup': { en: 'system + {gb} GB data (backup-data)', es: 'sistema + {gb} GB de datos (backup-data)' },
   'srv.creates.disks.jump': { en: 'system + {gb} GB data (jump-data)', es: 'sistema + {gb} GB de datos (jump-data)' },
+  'srv.creates.disks.ids': { en: 'system of {gb} GB, no data disk', es: 'sistema de {gb} GB, sin disco de datos' },
   'srv.creates.vaultDisk': { en: ' + protected disk of {gb} GB', es: ' + disco protegido de {gb} GB' },
   'srv.creates.kept': { en: 'The data disk {name} ({gb} GB) is kept from an earlier server: it is reused as it is, whatever size is asked here.', es: 'El disco de datos {name} ({gb} GB) se conserva de un servidor anterior: se reutiliza tal cual, sea cual sea el tamaño pedido aquí.' },
   'srv.reach.title': { en: 'Who may reach it', es: 'Quién puede llegar a él' },
@@ -166,6 +207,7 @@ export const SERVERS: Messages = {
   'srv.reach.jump.admin': { en: 'From it: SSH to the nodes on the admin network {admin} of {id}', es: 'Desde él: SSH a los nodos por la red de administración {admin} de {id}' },
   'srv.reach.jump.others': { en: 'Nothing on the common or backup network: it has no interface there', es: 'Nada en la red común ni en la de backup: no tiene interfaz ahí' },
   'srv.reach.backup.common': { en: 'Nothing arrives on the common interface: it is outbound only', es: 'Nada entra por la interfaz común: es solo de salida' },
+  'srv.reach.ids.copy': { en: 'Nothing through the copy of the traffic: that interface has no address', es: 'Nada por la copia del tráfico: esa interfaz no tiene dirección' },
 
   // steps by hand
   'srv.steps.title': { en: 'After the merge — steps by hand', es: 'Tras fusionar — pasos a mano' },
@@ -175,7 +217,12 @@ export const SERVERS: Messages = {
     en: 'The host creates the VM, opens port 22 to the administrator networks and hands the server its operators. Nothing else by hand:',
     es: 'El host crea la VM, abre el puerto 22 a las redes de administración y entrega al servidor sus operadores. Nada más a mano:',
   },
+  'srv.steps.auto.ids': {
+    en: 'The host creates the VM, copies the traffic of the public network to it and gives it the address of Wazuh. Nothing by hand:',
+    es: 'El host crea la VM, le copia el tráfico de la red pública y le da la dirección de Wazuh. Nada a mano:',
+  },
   'srv.step.jump.login': { en: 'Operators log in with ssh <name>@{address} from an administrator network.', es: 'Los operadores entran con ssh <nombre>@{address} desde una red de administración.' },
+  'srv.step.ids.alerts': { en: 'The alerts of the sensor are read in the Wazuh of the programme.', es: 'Las alertas del sensor se leen en el Wazuh del programa.' },
   'srv.step.core.ca': {
     en: 'On the host: make its CA an intermediate of the platform root (it asks for the root passphrase): sudo ./configuration.py core-pki {zone} {program}. The CA, Keycloak and OpenBao start then.',
     es: 'En el host: convierte su CA en una intermedia de la raíz de la plataforma (pide la passphrase de la raíz): sudo ./configuration.py core-pki {zone} {program}. Entonces arrancan la CA, Keycloak y OpenBao.',
@@ -201,6 +248,10 @@ export const SERVERS: Messages = {
   'srv.steps.order.jump': {
     en: 'The jump server does not depend on the core or backup server. A later change of its operators or administrator networks in its file is applied by the host to the running server; its size never changes in place.',
     es: 'El servidor de salto no depende del servidor core ni del de backup. Un cambio posterior de sus operadores o redes de administración en su fichero lo aplica el host al servidor en marcha; su tamaño nunca cambia en caliente.',
+  },
+  'srv.steps.order.ids': {
+    en: 'The sensor does not depend on the other servers. If the cluster of {id} is created again, the host gives the sensor the address of the new Wazuh.',
+    es: 'El sensor no depende de los otros servidores. Si el clúster de {id} se vuelve a crear, el host le da al sensor la dirección del nuevo Wazuh.',
   },
 
   // the two lists of a jump server
@@ -268,6 +319,8 @@ export const SERVERS: Messages = {
   'srv.state.deleting': { en: 'Deletion asked', es: 'Borrado pedido' },
   'srv.stepsOpen': { en: '{n} step(s) open', es: '{n} paso(s) abierto(s)' },
   'srv.card.size': { en: '{cpu} vCPU · {mem} · {gb} GB data', es: '{cpu} vCPU · {mem} · {gb} GB de datos' },
+  'srv.card.sizeSystem': { en: '{cpu} vCPU · {mem} · {gb} GB system disk', es: '{cpu} vCPU · {mem} · {gb} GB de disco del sistema' },
+  'srv.card.lost': { en: '{disk} · lost with the sensor', es: '{disk} · se pierde con el sensor' },
   'srv.card.vault': { en: ' + protected disk', es: ' + disco protegido' },
   'srv.card.checks': { en: 'What the host sees', es: 'Lo que ve el host' },
   'srv.card.noChecks': { en: 'The host reads no service of this server: its state is the one of the VM.', es: 'El host no lee ningún servicio de este servidor: su estado es el de la VM.' },
@@ -275,6 +328,12 @@ export const SERVERS: Messages = {
   'srv.check.ok': { en: 'Answers', es: 'Responde' },
   'srv.check.bad': { en: 'Not ready', es: 'No está listo' },
   'srv.check.unknown': { en: 'Not known', es: 'No se sabe' },
+  'srv.check.ids.ok': { en: 'Working', es: 'Funciona' },
+  'srv.check.ids.bad': { en: 'Not working', es: 'No funciona' },
+  'srv.check.ids.suricata': { en: 'Suricata', es: 'Suricata' },
+  'srv.check.ids.copy': { en: 'Copy of the traffic', es: 'Copia del tráfico' },
+  'srv.check.ids.rules': { en: 'Date of the rules', es: 'Fecha de las reglas' },
+  'srv.check.ids.wazuh': { en: 'Connection with Wazuh', es: 'Conexión con Wazuh' },
   'srv.card.notCreated': { en: 'Not created.', es: 'No creado.' },
   'srv.card.kept': {
     en: 'Its data disk {name} ({gb} GB) is kept from a deleted server: it is reused as it is if the server is created again.',
@@ -301,6 +360,11 @@ export const SERVERS: Messages = {
     en: 'The pull request sets delete in servers/{file}. Once merged, the host terminates the VM. Its data disk {disk} is kept: creating the server again finds it and attaches it. Removing the disk is a separate command on the host, never done from the console.',
     es: 'El pull request pone delete en servers/{file}. Una vez fusionado, el host termina la VM. Su disco de datos {disk} se conserva: al crear de nuevo el servidor, lo encuentra y lo conecta. Eliminar el disco es un comando aparte en el host, nunca desde la consola.',
   },
+  'srv.del.textIds': {
+    en: 'The pull request sets delete in servers/{file}. Once merged, the host terminates the VM and removes the copy of the traffic. The sensor has no data disk: its only disk, the one of the system ({gb} GB), goes with it, so the history of the sensor is lost. The alerts Wazuh already has stay there. The applications do not notice.',
+    es: 'El pull request pone delete en servers/{file}. Una vez fusionado, el host termina la VM y quita la copia del tráfico. El sensor no tiene disco de datos: su único disco, el del sistema ({gb} GB), se va con él, así que el historial del sensor se pierde. Las alertas que Wazuh ya tiene siguen allí. Las aplicaciones no lo notan.',
+  },
   'srv.del.opened': { en: 'Pull request #{n} opened: once merged, the host terminates {name} and keeps its data disk.', es: 'Pull request #{n} abierto: una vez fusionado, el host termina {name} y conserva su disco de datos.' },
+  'srv.del.openedIds': { en: 'Pull request #{n} opened: once merged, the host terminates {name} and removes the copy of the traffic. The history of the sensor is lost.', es: 'Pull request #{n} abierto: una vez fusionado, el host termina {name} y quita la copia del tráfico. El historial del sensor se pierde.' },
   'srv.pr.applies': { en: 'An accepted change is applied by the host within five minutes.', es: 'Un cambio aceptado lo aplica el host en cinco minutos.' },
 };

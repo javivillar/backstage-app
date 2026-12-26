@@ -11,6 +11,7 @@ export const NETWORKS: Messages = {
   'net.role.private': { en: 'private', es: 'privada' },
   'net.role.admin': { en: 'admin', es: 'administración' },
   'net.role.backup': { en: 'backup', es: 'backup' },
+  'net.role.span': { en: 'copy of public', es: 'copia de la pública' },
   'net.purpose.public': { en: 'What the programme publishes: the VIP of its cluster', es: 'Lo que publica el programa: la VIP de su clúster' },
   'net.purpose.common': { en: 'The servers of the programme itself: backup server, Harbor and Keycloak (deployed later)', es: 'Los servidores propios del programa: servidor de backup, Harbor y Keycloak (se despliegan más adelante)' },
   'net.purpose.private': { en: 'The application network of the cluster nodes', es: 'La red de aplicación de los nodos del clúster' },
@@ -91,6 +92,8 @@ export const NETWORKS: Messages = {
   'net.arch.backupServer': { en: 'Backup server', es: 'Servidor de backup' },
   'net.arch.forge': { en: 'Harbor · Keycloak', es: 'Harbor · Keycloak' },
   'net.arch.jump': { en: 'Jump server', es: 'Servidor de salto' },
+  'net.arch.sensor': { en: 'Network sensor', es: 'Sensor de red' },
+  'net.arch.copy': { en: 'copy: {state}', es: 'copia: {state}' },
   'net.arch.on': { en: 'planned · on {nets}', es: 'previsto · en {nets}' },
   'net.arch.legend': { en: 'networks of a programme', es: 'redes de un programa' },
 };

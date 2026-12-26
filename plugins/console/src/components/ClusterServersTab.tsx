@@ -7,7 +7,7 @@ import Typography from '@mui/material/Typography';
 import { type ReactNode, useState } from 'react';
 import { useI18n } from '../i18n';
 import { useClusterPost } from '../post';
-import { createBlock, handSteps, hasServers, JUMP_MAX_CIDRS, JUMP_MAX_OPERATORS, jumpLists, landing, type LandCell, type LandChip, type LandRow, type OperatorRow, pickSize, SERVER_KINDS, serverAddresses, serverIfaces, serverNames, serverProgrammes, serverVmName, USUAL_SIZE, type Why } from '../servers';
+import { createBlock, gib, handSteps, hasServers, JUMP_MAX_CIDRS, JUMP_MAX_OPERATORS, jumpLists, landing, type LandCell, type LandChip, type LandRow, memoryShort, type OperatorRow, pickSize, SERVER_KINDS, serverAddresses, serverIfaces, serverNames, serverProgrammes, serverVmName, USUAL_SIZE, wazuhNotice, type Why } from '../servers';
 import { MONO, type RqTokens, useRq } from '../theme/consoleTheme';
 import type { ConsolePull, InfraView, ServerFile, ServerKind } from '../zone';
 import { ChoiceCard } from './InterParts';
@@ -16,7 +16,6 @@ import { ResultNote, useChange } from './Requests';
 import { EmptyState, Facts, Id } from './ui';
 
 const gb = (mb?: number) => (typeof mb === 'number' ? `${Math.round(mb / 1024)} GB` : '—');
-const gib = (mb: number) => `${Math.round((mb / 1024) * 10) / 10} GiB`;
 export const SERVERS_PAGE = '/console/infrastructure/servers';
 
 /** How a chip of "Where it lands" is drawn: filled = what this pull request creates, solid = exists, dashed = not yet. */
@@ -25,32 +24,37 @@ const chipSx = (rq: RqTokens, chip: LandChip) => {
   if (chip === 'planned') return { bgcolor: rq.sheet, color: rq.muted, border: `1px dashed ${rq.control}` };
   return { bgcolor: rq.sheet, color: rq.ink, border: `1px solid ${rq.control}` };
 };
-const LAND_COLS = ['router', 'cluster', 'core', 'backup', 'jump'] as const;
-const LAND_GRID = '190px repeat(5, minmax(0, 1fr))';
+const LAND_COLS = ['router', 'cluster', 'core', 'backup', 'jump', 'ids'] as const;
+/** The texts that each kind has of its own; the core and the backup server share theirs. */
+const FORM_SUB: Record<ServerKind, string> = { core: 'srv.form.sub', backup: 'srv.form.sub', jump: 'srv.form.subJump', ids: 'srv.form.subIds' };
+const LAND_SUB: Record<ServerKind, string> = { core: 'srv.land.sub', backup: 'srv.land.sub', jump: 'srv.land.subJump', ids: 'srv.land.subIds' };
 
 /**
  * "Where it lands": one lane per network of the programme (its real subnet), and on it what the zone router, the
- * Kubernetes cluster, the core server, the backup server and the jump server have there, with the fixed address of each interface.
+ * Kubernetes cluster, the core server, the backup server and the jump server have there, with the fixed address of each
+ * interface. The network sensor has a column only when it is the one asked or it exists.
  */
 export const ServerLanding = ({ id, rows, chosen }: { id: string; rows: LandRow[]; chosen?: ServerKind }) => {
   const { t } = useI18n();
   const rq = useRq();
-  const head = (col: (typeof LAND_COLS)[number]) => (col === 'core' || col === 'backup' || col === 'jump' ? t(`srv.kind.${col}`) : t(`srv.land.col.${col}`));
+  const cols = LAND_COLS.filter(col => col !== 'ids' || rows.some(r => r.ids));
+  const grid = `190px repeat(${cols.length}, minmax(0, 1fr))`;
+  const head = (col: (typeof LAND_COLS)[number]) => (col === 'router' || col === 'cluster' ? t(`srv.land.col.${col}`) : t(`srv.kind.${col}`));
   const text = (c: NonNullable<LandCell>) => [c.eth, c.address, t(c.key)].filter(Boolean).join(' · ');
   return (
     <Box sx={{ display: 'grid', gap: 1 }}>
       <Box sx={{ overflowX: 'auto', border: `1px solid ${rq.border}`, borderRadius: '8px' }}>
-        <Box role="table" aria-label={t('srv.land.title')} sx={{ minWidth: 900 }}>
-          <Box role="row" sx={{ display: 'grid', gridTemplateColumns: LAND_GRID, gap: 1, px: 1.5, py: 1.25, fontSize: 12, color: 'text.secondary', borderBottom: `1px solid ${rq.border}`, bgcolor: rq.raised }}>
+        <Box role="table" aria-label={t('srv.land.title')} sx={{ minWidth: cols.length > 5 ? 1050 : 900 }}>
+          <Box role="row" sx={{ display: 'grid', gridTemplateColumns: grid, gap: 1, px: 1.5, py: 1.25, fontSize: 12, color: 'text.secondary', borderBottom: `1px solid ${rq.border}`, bgcolor: rq.raised }}>
             <span role="columnheader">{t('srv.land.network', { id })}</span>
-            {LAND_COLS.map(col => (
+            {cols.map(col => (
               <Box key={col} role="columnheader" sx={{ textAlign: 'center', ...(col === chosen ? { color: rq.ink, fontWeight: 600 } : {}) }}>
                 {head(col)}
               </Box>
             ))}
           </Box>
           {rows.map((r, i) => (
-            <Box key={r.role} role="row" sx={{ display: 'grid', gridTemplateColumns: LAND_GRID, gap: 1, px: 1.5, alignItems: 'center', borderTop: i ? `1px solid ${rq.rule}` : 0 }}>
+            <Box key={r.role} role="row" sx={{ display: 'grid', gridTemplateColumns: grid, gap: 1, px: 1.5, alignItems: 'center', borderTop: i ? `1px solid ${rq.rule}` : 0 }}>
               <Box role="rowheader" sx={{ py: 1.25, display: 'grid', gap: 0.25, textAlign: 'left', fontWeight: 400 }}>
                 <Box component="span" sx={{ fontWeight: 600 }}>
                   {t(`net.role.${r.role}`)}
@@ -62,7 +66,7 @@ export const ServerLanding = ({ id, rows, chosen }: { id: string; rows: LandRow[
                   {t(`srv.land.note.${r.role}`)}
                 </Box>
               </Box>
-              {LAND_COLS.map(col => {
+              {cols.map(col => {
                 const cell = r[col];
                 return (
                   <Box key={col} role="cell" data-testid={`land-${r.role}-${col}`} sx={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', alignSelf: 'stretch', py: 1, bgcolor: col === chosen ? rq.raised : 'transparent' }}>
@@ -88,9 +92,9 @@ export const ServerLanding = ({ id, rows, chosen }: { id: string; rows: LandRow[
 };
 
 /**
- * Marketplace › Cluster servers: the core server, the backup server and the jump server of one programme, by pull
- * request. Fixed image, the size from the policy of the host (and, for a jump server, its administrator networks and
- * operators); one of each per programme, so a card that cannot be asked says why.
+ * Marketplace › Cluster servers: the core server, the backup server, the jump server and the network sensor of one
+ * programme, by pull request. Fixed image, the size from the policy of the host (and, for a jump server, its
+ * administrator networks and operators); one of each per programme, so a card that cannot be asked says why.
  */
 export const ClusterServersTab = ({ view, allowed, files, pulls, wanted, onDone, onSegregations }: {
   view: InfraView; allowed: boolean; files: ServerFile[]; pulls: ConsolePull[]; wanted: { zone?: string; programme?: string }; onDone: () => void; onSegregations: () => void;
@@ -151,16 +155,21 @@ export const ClusterServersTab = ({ view, allowed, files, pulls, wanted, onDone,
     core: [[t('srv.fact.ca'), t('srv.fact.caWhat')], [t('srv.fact.secrets'), t('srv.fact.secretsWhat')], [t('srv.fact.identity'), t('srv.fact.identityWhat')]],
     backup: [[t('srv.fact.store'), t('srv.fact.storeWhat')], [t('srv.fact.clients'), t('srv.fact.clientsWhat')], [t('srv.fact.cert'), t('srv.fact.certWhat')]],
     jump: [[t('srv.fact.access'), t('srv.fact.accessWhat')], [t('srv.fact.operators'), t('srv.fact.operatorsWhat')], [t('srv.fact.towards'), t('srv.fact.towardsWhat')]],
+    ids: [[t('srv.fact.watches'), t('srv.fact.watchesWhat', { pub: cidr('public') })], [t('srv.fact.alerts'), t('srv.fact.alertsWhat')], [t('srv.fact.rules'), t('srv.fact.rulesWhat')]],
   };
   const reach: Record<ServerKind, string[]> = {
     core: [t('srv.reach.core.services', { id: p.id, priv: cidr('private'), pub: cidr('public'), common: cidr('common') }), t('srv.reach.ssh', { admin: cidr('admin') }), t('srv.reach.core.others')],
     backup: [t('srv.reach.backup.s3', { backup: cidr('backup') }), t('srv.reach.ssh', { admin: cidr('admin') }), t('srv.reach.backup.common')],
     jump: [t('srv.reach.jump.ssh', { address: at.public ?? '—' }), t('srv.reach.jump.admin', { admin: cidr('admin'), id: p.id }), t('srv.reach.jump.others')],
+    ids: [t('srv.reach.ssh', { admin: cidr('admin') }), t('srv.reach.backup.common'), t('srv.reach.ids.copy')],
   };
   const free = view.capacity?.freeMemoryMb;
   const room = typeof free !== 'number' || (memory ?? 0) <= free;
+  // a sensor that does not fit is not asked, so its two amounts must not read the same
+  const amounts = kind === 'ids' && !room && typeof free === 'number' ? memoryShort(memory ?? 0, free) : { need: gib(memory ?? 0), free: gb(free) };
   const sized = cpu !== undefined && memory !== undefined && data !== undefined;
   const kept = kind ? p.keptDisks.find(d => d.kind === 'data' && d.server === kind) : undefined;
+  const notice = kind === 'ids' ? wazuhNotice(view, p) : undefined;
   const kindName = kind ? t(`srv.kind.${kind}`) : '';
   const label = (x: (typeof all)[number]) => [x.id, x.test ? t('prog.test') : '', x.cluster ? t('srv.tab.hasCluster', { cluster: x.cluster }) : t('srv.tab.noCluster'), x.ready ? '' : t('srv.tab.waiting')].filter(Boolean).join(' · ');
   return (
@@ -184,7 +193,7 @@ export const ClusterServersTab = ({ view, allowed, files, pulls, wanted, onDone,
             <Box key={k} data-testid={`server-card-${k}`} sx={{ display: 'grid' }}>
               <ChoiceCard
                 title={t(`srv.kind.${k}`)}
-                badge={t('srv.perCluster')}
+                badge={t(k === 'ids' ? 'srv.perProgramme' : 'srv.perCluster')}
                 desc={
                   <>
                     <Box component="span" sx={{ display: 'block', color: 'text.secondary', mb: 0.5 }}>
@@ -211,7 +220,7 @@ export const ClusterServersTab = ({ view, allowed, files, pulls, wanted, onDone,
       {!kind && <Typography color="text.secondary">{t('srv.tab.nothing', { id: p.id })}</Typography>}
       {kind && policy && (
         <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 3fr) minmax(0, 2fr)' }, alignItems: 'start' }}>
-          <Card title={t('srv.form.title', { kind: kindName.toLowerCase(), id: p.id })} sub={t(kind === 'jump' ? 'srv.form.subJump' : 'srv.form.sub')}>
+          <Card title={kind === 'ids' ? t('srv.form.titleIds', { id: p.id }) : t('srv.form.title', { kind: kindName.toLowerCase(), id: p.id })} sub={t(FORM_SUB[kind])}>
             {!allowed && <Typography variant="body2" color="text.secondary">{t('srv.form.onlyAdmin')}</Typography>}
             <Box
               component="form"
@@ -242,7 +251,7 @@ export const ClusterServersTab = ({ view, allowed, files, pulls, wanted, onDone,
                     </MenuItem>
                   ))}
                 </TextField>
-                <TextField select size="small" label={t('srv.form.data')} value={data ?? ''} onChange={e => setForm(f => ({ ...f, data: String(e.target.value) }))}>
+                <TextField select size="small" label={t(kind === 'ids' ? 'srv.form.system' : 'srv.form.data')} value={data ?? ''} onChange={e => setForm(f => ({ ...f, data: String(e.target.value) }))}>
                   {policy.dataGb.map(x => (
                     <MenuItem key={x} value={x}>
                       {x} GB
@@ -318,13 +327,18 @@ export const ClusterServersTab = ({ view, allowed, files, pulls, wanted, onDone,
                 </>
               )}
               <Facts labelWidth={220} items={facts[kind]} />
+              {notice && (
+                <Typography variant="body2" color="text.secondary" data-testid="ids-wazuh">
+                  {t(notice.key, notice.vars)}
+                </Typography>
+              )}
               <Box sx={{ display: 'grid', gap: 1 }}>
                 <Box sx={{ display: 'flex', gap: 1.25, alignItems: 'baseline', flexWrap: 'wrap' }}>
                   <Typography variant="h6" component="h3" sx={{ fontSize: 14, fontWeight: 600 }}>
                     {t('srv.land.title')}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    {t(kind === 'jump' ? 'srv.land.subJump' : 'srv.land.sub')}
+                    {t(LAND_SUB[kind])}
                   </Typography>
                 </Box>
                 <ServerLanding id={p.id} rows={landing(view, p, kind)} chosen={kind} />
@@ -333,11 +347,11 @@ export const ClusterServersTab = ({ view, allowed, files, pulls, wanted, onDone,
                 </Typography>
               </Box>
               <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
-                <Button type="submit" variant="contained" disabled={busy || !allowed || !sized || (kind === 'backup' && !vault) || (kind === 'jump' && !lists.ok)}>
+                <Button type="submit" variant="contained" disabled={busy || !allowed || !sized || (kind === 'backup' && !vault) || (kind === 'jump' && !lists.ok) || (kind === 'ids' && !room)}>
                   {t('vmr.openPr')}
                 </Button>
                 <Typography variant="body2" color={room ? 'text.secondary' : 'error'} data-testid="server-fit">
-                  {t('srv.name')} <Id>{vm}</Id> · {t(room ? 'srv.fits' : 'srv.noRoom', { need: gib(memory ?? 0), free: gb(free) })}
+                  {t('srv.name')} <Id>{vm}</Id> · {t(room ? 'srv.fits' : 'srv.noRoom', amounts)}
                 </Typography>
               </Box>
               {kind === 'jump' && lists.list.length > 0 && (
@@ -356,7 +370,7 @@ export const ClusterServersTab = ({ view, allowed, files, pulls, wanted, onDone,
                   [t('srv.creates.vm'), <Id key="vm">{vm}</Id>],
                   [t('srv.size'), `${cpu ?? '—'} vCPU · ${gib(memory ?? 0)}`],
                   [t('srv.disks'), `${t(`srv.creates.disks.${kind}`, { gb: data ?? '—' })}${vault === 'disk' ? t('srv.creates.vaultDisk', { gb: data ?? '—' }) : ''}`],
-                  ...serverIfaces(kind).map(i => [`${i.eth} ${t(`net.role.${i.role}`)}`, <Id key={i.eth}>{at[i.role] ?? '—'}</Id>] as [ReactNode, ReactNode]),
+                  ...serverIfaces(kind).map(i => [`${i.eth} ${t(`net.role.${i.role}`)}`, i.role === 'span' ? t('srv.span.noAddress') : <Id key={i.eth}>{at[i.role] ?? '—'}</Id>] as [ReactNode, ReactNode]),
                   [t('srv.dns'), <Id key="dns">{serverNames(policy, p.zone, p.program, view.domain).join(' · ') || '—'}</Id>],
                 ]}
               />

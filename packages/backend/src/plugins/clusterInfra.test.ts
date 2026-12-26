@@ -132,6 +132,11 @@ describe('infrastructure as code from the console', () => {
     };
     const core = { name: 'vm-nato-cistest-core-0', kind: 'core', state: 'RUNNING', disks: [], addresses: {}, aliases: [], checks: [] };
     expect(removeSegregation(TOML, withServer({ servers: { core } }), [], 0, [], 'nato', 'cistest')).toMatch(/has the core server vm-nato-cistest-core-0: delete the server first.*must not inherit its identity and secrets/);
+    // a jump server or a network sensor is named too, also when the VMs are listed; there is no identity to inherit from them
+    for (const kind of ['jump', 'ids']) {
+      const server = { ...core, name: `vm-nato-cistest-${kind}-0`, kind };
+      expect(removeSegregation(TOML, withServer({ servers: { [kind]: server }, vms: [{ id: '43', name: server.name, state: 'RUNNING', role: 'server', ips: [] }] }), [], 0, [], 'nato', 'cistest')).toBe(`nato/cistest has the ${kind} server vm-nato-cistest-${kind}-0: delete the server first.`);
+    }
     const kept = removeSegregation(TOML, withServer({ servers: {}, keptDisks: [{ name: 'vm-nato-cistest-core-0-data', gb: 40, kind: 'data', server: 'core' }] }), [], 0, [], 'nato', 'cistest');
     expect(kept).toMatch(/keeps the data disk vm-nato-cistest-core-0-data: purge its data disk on the host first \(sudo \.\/configuration\.py server-destroy nato cistest core --purge-data\)/);
     expect(removeSegregation(TOML, withServer({ servers: {}, keptDisks: [] }), [], 0, [], 'nato', 'cistest')).toHaveProperty('text');

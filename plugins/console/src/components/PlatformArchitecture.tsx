@@ -12,6 +12,7 @@ import HubIcon from '@mui/icons-material/Hub';
 import Inventory2Icon from '@mui/icons-material/Inventory2';
 import LanIcon from '@mui/icons-material/Lan';
 import MemoryIcon from '@mui/icons-material/Memory';
+import RadarIcon from '@mui/icons-material/Radar';
 import RouterIcon from '@mui/icons-material/Router';
 import ShieldIcon from '@mui/icons-material/Shield';
 import StorageIcon from '@mui/icons-material/Storage';
@@ -25,7 +26,7 @@ import { useI18n } from '../i18n';
 import { componentTitle, type InterZone, type Seg, type SiteRole, type SlotState } from '../interconnection';
 import { type Addressing, NET_PICTURE_ORDER, type NetRole, NODE_IFACES, nodeInterfaces, type ProgrammeNet, programmeNetworks } from '../programmeNetworks';
 import { MONO, type RqTokens, useRq } from '../theme/consoleTheme';
-import type { CatalogZone, ClusterServer as ClusterServerLive, InfraView, Zone, ZoneProgram } from '../zone';
+import type { CatalogZone, ClusterServer as ClusterServerLive, InfraView, ServerKind, Zone, ZoneProgram } from '../zone';
 import { choose } from './ui';
 
 /**
@@ -39,7 +40,8 @@ import { choose } from './ui';
  * on the zone router move with it, the private one with the cluster VNF, the backup one is isolated and never moves,
  * and one the host has not created yet is dashed. Under its cluster, the three interfaces of every node, and the
  * cluster servers: planned (dashed) until the host reports them, then hung from their own network (backup on backup,
- * jump on admin, core on common) with their state and address there.
+ * jump on admin, core on common) with their state and address there. A network sensor is never planned: it is drawn
+ * when the host reports it, beside the public network and joined to it by a copy of its traffic.
  */
 
 /** One hue per zone, in the order of the catalog; lighter on the night theme. */
@@ -149,14 +151,17 @@ const Rail = ({ net, moving }: { net: ProgrammeNet; moving: boolean }) => {
  * servers of the programme) is drawn with its state and its addresses; one that does not exist yet is drawn dashed,
  * as planned, with the networks it would go on.
  */
-const SERVERS: Array<{ kind: 'core' | 'backup' | 'jump'; label: string; icon: SvgIconComponent; home: NetRole; nets: NetRole[] }> = [
+type ServerSpec = { kind: ServerKind; label: string; icon: SvgIconComponent; home: NetRole; nets: NetRole[] };
+const SERVERS: ServerSpec[] = [
   { kind: 'core', label: 'net.arch.coreServer', icon: VpnLockIcon, home: 'common', nets: ['common', 'backup', 'admin'] },
   { kind: 'backup', label: 'net.arch.backupServer', icon: BackupIcon, home: 'backup', nets: ['backup', 'common', 'admin'] },
   { kind: 'jump', label: 'net.arch.jump', icon: TerminalIcon, home: 'admin', nets: ['public', 'admin'] },
 ];
+/** The network sensor: its address is on common, and it is drawn beside the public network, whose traffic it gets a copy of. */
+const SENSOR: ServerSpec = { kind: 'ids', label: 'net.arch.sensor', icon: RadarIcon, home: 'common', nets: ['common', 'admin'] };
 
 /** A cluster server hung from its own network (backup on backup, jump on admin, core on common): its state and its address there. */
-const ServerOnNet = ({ p, live, colour }: { p: (typeof SERVERS)[number]; live?: ClusterServerLive; colour: string }) => {
+const ServerOnNet = ({ p, live, colour }: { p: ServerSpec; live?: ClusterServerLive; colour: string }) => {
   const c = useArchColours();
   const { t } = useI18n();
   const Icon = p.icon;
@@ -173,6 +178,27 @@ const ServerOnNet = ({ p, live, colour }: { p: (typeof SERVERS)[number]; live?: 
       <span>{t(p.label)}</span>
       <Box component="span" sx={{ fontFamily: MONO, color: c.rq.muted }}>{live ? ip ?? live.state : t('net.arch.plannedShort')}</Box>
       {live && <Box component="span" aria-hidden data-dot={vmDot(live.state)} sx={{ width: 7, height: 7, borderRadius: '50%', bgcolor: dotColour(c.rq, vmDot(live.state)), flex: 'none' }} />}
+    </Box>
+  );
+};
+
+/** The network sensor beside the public network, joined by a copy of its traffic: the line moves while the host says that the copy arrives, and the words say it too. */
+const SensorOnCopy = ({ live, colour }: { live: ClusterServerLive; colour: string }) => {
+  const c = useArchColours();
+  const { t } = useI18n();
+  const arrives = live.checks.find(x => x.id === 'copy')?.ok;
+  const state = choose([[arrives === true, 'srv.check.ids.ok'], [arrives === false, 'srv.check.ids.bad']], 'srv.check.unknown');
+  // not known has no colour of its own: it must not look like a copy that arrives
+  const line = choose([[arrives === true, c.net('public')], [arrives === false, c.rq.negative]], c.rq.control);
+  return (
+    <Box data-copy={choose([[arrives === true, 'arriving'], [arrives === false, 'stopped']], 'unknown')} title={t('srv.desc.ids')} sx={{ display: 'flex', gap: 0.5, alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
+      <Box component="span" sx={{ display: 'grid', alignContent: 'center' }}>
+        <FlowLine colour={line} length={18} moving={arrives === true} />
+      </Box>
+      <Box component="span" sx={{ fontSize: 10.5, lineHeight: '15px', color: c.rq.muted }}>
+        {t('net.arch.copy', { state: t(state) })}
+      </Box>
+      <ServerOnNet p={SENSOR} live={live} colour={colour} />
     </Box>
   );
 };
@@ -215,6 +241,11 @@ const NetRails = ({ nets, routerUp, vnfUp, servers, colour }: { nets: ProgrammeN
                   <ServerOnNet p={p} live={servers?.[p.kind]} colour={colour} />
                 </Box>
               ))}
+            {colour && x.role === 'public' && servers?.ids && (
+              <Box sx={{ gridColumn: 2, display: 'grid', mt: 0.25 }}>
+                <SensorOnCopy live={servers.ids} colour={colour} />
+              </Box>
+            )}
           </Box>
         );
       })}
@@ -263,7 +294,7 @@ const PlannedServers = ({ colour, servers, all }: { colour: string; servers?: Zo
   const c = useArchColours();
   const { t } = useI18n();
   // a server the host reports leaves this list and hangs from its network (unless there are no networks drawn)
-  const shown = SERVERS.filter(p => all || !servers?.[p.kind]);
+  const shown = [...SERVERS.filter(p => all || !servers?.[p.kind]), ...(all && servers?.ids ? [SENSOR] : [])];
   if (!shown.length) return null;
   return (
     <Box data-planned sx={{ display: 'grid', gap: 0.75, minWidth: 0 }}>

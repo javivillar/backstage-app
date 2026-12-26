@@ -290,8 +290,11 @@ export function removeSegregation(text: string, view: ZoneView, files: ClusterFi
   if (files.some(f => f.zone === zone && f.program === program && !f.delete)) return `A cluster of ${id} is asked in git: delete it first.`;
   // a programme created again under the same name must never inherit the identity and secrets of the old one
   const again = 'a programme created again under the same name must not inherit its identity and secrets';
-  const server = live?.servers?.core ?? live?.servers?.backup;
-  if (server) return `${id} has the ${server.kind} server ${server.name}: delete the server first (${again}).`;
+  const own = live?.servers;
+  const secretive = own?.core ?? own?.backup;
+  if (secretive) return `${id} has the ${secretive.kind} server ${secretive.name}: delete the server first (${again}).`;
+  const other = own?.jump ?? own?.ids;
+  if (other) return `${id} has the ${other.kind} server ${other.name}: delete the server first.`;
   const kept = live?.keptDisks?.[0];
   if (kept) return `${id} keeps the data disk ${kept.name}: purge its data disk on the host first (sudo ./configuration.py server-destroy ${zone} ${program} ${kept.server ?? '<kind>'} --purge-data): ${again}.`;
   const declared = tomlPrograms(text).filter(p => p.zone === zone);
