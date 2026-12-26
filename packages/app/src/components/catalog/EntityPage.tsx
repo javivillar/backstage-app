@@ -6,10 +6,13 @@ import MonitorHeart from '@mui/icons-material/MonitorHeart';
 import Subject from '@mui/icons-material/Subject';
 import Speed from '@mui/icons-material/Speed';
 import RouteIcon from '@mui/icons-material/Route';
+import Timeline from '@mui/icons-material/Timeline';
 import {
   EntityLiveContent,
   EntityLoggingContent,
   EntityPerformanceContent,
+  EntityCallsContent,
+  hasCalls,
   hasGrafanaDashboard,
   EntityDataContent,
   EntityProtectionContent,
@@ -840,6 +843,9 @@ export const consoleEntityPage = entityPageWith(
     </EntityLayout.Route>
     <EntityLayout.Route path="/performance" title={tabLabel(<Speed />, 'Performance')} if={hasGrafanaDashboard('performance')}>
       <EntityPerformanceContent />
+    </EntityLayout.Route>
+    <EntityLayout.Route path="/calls" title={tabLabel(<Timeline />, 'Calls')} if={hasCalls}>
+      <EntityCallsContent />
     </EntityLayout.Route>
     <EntityLayout.Route path="/network" title={tabLabel(<Lan />, 'Network')} if={hasNamespace}>
       <EntityNetworkContent />

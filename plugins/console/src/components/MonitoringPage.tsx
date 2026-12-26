@@ -45,7 +45,7 @@ function useMonitoringCatalog() {
 }
 
 /** The groups of the signed-in user (ownership refs), lower case. */
-function useRefs() {
+export function useRefs() {
   const identity = useApi(identityApiRef);
   const [refs, setRefs] = useState<Set<string>>();
   useEffect(() => {

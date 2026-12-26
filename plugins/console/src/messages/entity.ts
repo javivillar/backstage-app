@@ -30,6 +30,16 @@ export const ENTITY: Messages = {
     en: 'If the frame shows the Grafana login or a permission message: open it in Grafana once to sign in, or ask the owner of {app} to add you to grafana-{app}-viewers (or -editors).',
     es: 'Si el recuadro enseña el login de Grafana o un aviso de permisos: ábrelo una vez en Grafana para iniciar sesión, o pide al propietario de {app} que te añada a grafana-{app}-viewers (o -editors).',
   },
+  'calls.none': { en: 'This deployment does not send its traces (platform.monitoring.tracing).', es: 'Este despliegue no envía sus trazas (platform.monitoring.tracing).' },
+  'calls.how': { en: '· Choose a call by its name to see where its time goes', es: '· Elige una llamada por su nombre para ver dónde se va el tiempo' },
+  'calls.locked': {
+    en: 'The calls of the applications are for the members of grafana-platform-viewers and -editors: the dashboard has the ones of all of them. Ask the platform team for access.',
+    es: 'Las llamadas de las aplicaciones son para los miembros de grafana-platform-viewers y -editors: el dashboard tiene las de todas. Pide acceso al equipo de plataforma.',
+  },
+  'calls.hint': {
+    en: 'If the frame shows the Grafana login: open it in Grafana once to sign in. If it says you have no permission: ask the platform team to add you to grafana-platform-viewers (or -editors). “journey” calls are the synthetic traffic of the platform, not people.',
+    es: 'Si el recuadro enseña el login de Grafana: ábrelo una vez en Grafana para iniciar sesión. Si dice que no tienes permiso: pide al equipo de plataforma que te añada a grafana-platform-viewers (o -editors). Las llamadas «journey» son el tráfico sintético de la plataforma, no personas.',
+  },
   // CI/CD
   'ci.pass': { en: 'Runs that pass (last 20)', es: 'Ejecuciones que pasan (últimas 20)' },
   'ci.duration': { en: 'Usual duration', es: 'Duración habitual' },
