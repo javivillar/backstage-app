@@ -118,7 +118,7 @@ import { TechDocsAddons } from '@backstage/plugin-techdocs-react';
 import { ReportIssue } from '@backstage/plugin-techdocs-module-addons-contrib';
 
 import { EntityKubernetesContent, isKubernetesAvailable } from '@backstage/plugin-kubernetes';
-import { TopologyPage } from '@backstage-community/plugin-topology';
+import { TopologyPage } from '@backstage-community/plugin-topology/legacy';
 import { FillTopology } from './FillTopology';
 import { EntityDatahubCard, EntityDatahubContent, isDatahubAvailable } from '@internal/plugin-datahub';
 import { EntityQualityConsoleContent, EntityQualityDetailContent, EntitySbomConsoleContent, EntitySbomContent, isSbomAvailable } from '@internal/plugin-sbom';
