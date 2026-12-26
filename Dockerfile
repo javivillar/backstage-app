@@ -14,7 +14,7 @@ COPY packages packages
 COPY plugins plugins
 RUN find packages plugins \! -name "package.json" -mindepth 2 -maxdepth 2 -exec rm -rf {} \+
 
-# Stage 2 - the compilers for the native modules (isolated-vm, better-sqlite3) whose binary cannot be downloaded
+# Stage 2 - the compilers for the native module (better-sqlite3) whose binary cannot be downloaded
 FROM ${NODE_DEV} AS tools
 RUN apt-get update && apt-get install -y --no-install-recommends python3 g++ make gzip && rm -rf /var/lib/apt/lists/*
 # node-gyp: the one npm brings; the cache folder exists before the mounts, or it would belong to root

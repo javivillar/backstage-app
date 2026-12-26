@@ -18233,13 +18233,6 @@ isobject@^3.0.1:
   resolved "https://registry.npmmirror.com/isobject/-/isobject-3.0.1.tgz#4e431e92b11a9731636aa1f9c8d1ccbcfdab78df"
   integrity sha512-WhB9zCku7EGTj/HQQRz5aUQEUeoQZH2bWcltRErOpymJ4boYE6wL9Tbr23krRPSZ+C5zqNSrSw+Cc7sZZ4b7vg==
 
-isolated-vm@^6.1.2:
-  version "6.2.0"
-  resolved "https://registry.yarnpkg.com/isolated-vm/-/isolated-vm-6.2.0.tgz#7d9910c2eba2449819f98464a6740f6087a7861a"
-  integrity sha512-UuSlxSHWt2QuJ5WvBhzlIJx2VVZN/a44SqBbEZFKNdvuSyhOvhmyDo8SQ+njVbhnh/njoL/aW0bUTiFYlpweGQ==
-  dependencies:
-    node-gyp-build "^4.8.4"
-
 isomorphic-dompurify@^2.14.0:
   version "2.36.0"
   resolved "https://registry.yarnpkg.com/isomorphic-dompurify/-/isomorphic-dompurify-2.36.0.tgz#91e0e554cc3130cc4b7bfb77264f58e51ebd561e"
