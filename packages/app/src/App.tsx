@@ -243,7 +243,7 @@ const routes = (
     <Route path="/datahub" element={<DatahubCatalogPage />} />
     <Route
       path="/tech-radar"
-      element={<TechRadarPage width={1500} height={800} />}
+      element={<TechRadarPage />}
     />
     <Route
       path="/catalog-import"

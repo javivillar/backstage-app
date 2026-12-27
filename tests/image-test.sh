@@ -17,8 +17,15 @@ for tool in sh bash apt-get g++ npm yarn kubectl cnoe; do
   ! run "$tool" --version >/dev/null 2>&1 || fail "$tool is in the image"
 done; ok "no shell, compiler, apt, npm, kubectl or cnoe"
 
-out=$(run node -e 'const I=require("isolated-vm"); const i=new I.Isolate(); if (i.createContextSync().evalSync("6*7")!==42) process.exit(1); require("better-sqlite3")(":memory:").prepare("select 1").get(); console.log(process.version)' 2>&1) \
-  && ok "the native modules load ($out)" || fail "a native module does not load" "$out"
+out=$(run node -e 'require("better-sqlite3")(":memory:").prepare("select 1").get(); console.log(process.version)' 2>&1) \
+  && ok "the native module loads ($out)" || fail "a native module does not load" "$out"
+
+# the engine of the software templates: it renders, and a template does not reach the process
+out=$(run node -e 'const r=require("nunjitsu").createTemplateRenderer({}); const c={values:{n:"demo"}};
+  if (r.render("${{ values.n | upper }}",c)!=="DEMO") throw new Error("wrong output");
+  let leak=""; try { leak=r.render("${{ values.n.constructor.constructor(\"return process.version\")() }}",c) } catch {}
+  if (String(leak).includes(process.version)) throw new Error("a template reaches the process")' 2>&1) \
+  && ok "the template engine renders and stays inside" || fail "the template engine" "$out"
 
 mkdir -p "$work/docs"; echo '# Hello' > "$work/docs/index.md"; printf 'site_name: t\nplugins: [techdocs-core]\n' > "$work/mkdocs.yml"
 cat > "$work/app-config.yaml" <<'Y'
