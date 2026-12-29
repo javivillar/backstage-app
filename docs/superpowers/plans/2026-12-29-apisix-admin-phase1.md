@@ -262,6 +262,7 @@ def test_names_are_the_route_hosts_sorted(self): ...
 - [ ] **Step 1:** Write the smoke script. A local https server with a throw-away CA plays the host. Checks, each one `check "<name>" "<command>"` as in `smoke-in-vm-apisix.sh`:
   - SQL injection: 200 and logged on route `b`, 403 on route `a`, same VM;
   - the exception silences 942100 on `query` of route `a`, still 403 on `id`;
+  - the same with an argument `a.b`, one `a-b` and the header `X-Test-Id` (the allow-list admits `.` and `-`, the spike did not try them): each exception silences only its own name. If one does not, take that character out of the allow-list;
   - two programmes with the same ids: each host name reaches its fake upstream; a JWT of the consumer of one gets 403 on the other; an address in the `sources` of only one gets 403 on the other;
   - a wrong part of one programme: the other one takes its change;
   - 443 answers from an address of `sources`; from another network namespace it does not; 22 still does;
