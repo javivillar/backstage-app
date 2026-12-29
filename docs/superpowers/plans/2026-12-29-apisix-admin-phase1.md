@@ -274,6 +274,21 @@ With a gateway file, `render(env, gateway, mailbox_sources=())` writes the web r
 - [ ] **Step 6:** Run the tests and `shellcheck` on the shell files. Expected: PASS, no finding.
 - [ ] **Step 7:** Commit: `apisix 0.1.6: pull the gateway file, report, firewall by sources`.
 
+### Task 4b: A client cannot switch the firewall off (image, added 2026-12-29)
+
+Evidence: `coraza-vm-report.md` and `coraza-vm-repro/` in the workspace of this plan. Two faults of coraza-proxy-wasm 0.6.0 and the
+wasm module of APISIX 3.19.0, present without our patch: (A) when the memory of Coraza in a worker passes 2 GiB, requests
+pass without inspection, also in On; (B) a JSON body of 81 levels stops the Coraza of the worker (503).
+
+**Files:** the body gate in `refresquito-apisix-render`, `lua/apisix/wasm.lua`, `refresquito-apisix-check`, `docs/apisix-coraza.md`, tests in `tests/unit/`.
+
+- [ ] **Step 1:** Tests that fail today on the real APISIX with the real wasm: the nested body; the body with long names and 1000 values; 60 requests of 1 MB held at once, followed by an attack that must answer 403.
+- [ ] **Step 2:** The gate refuses, before Coraza: a JSON body of more than 32 levels, more than 256 KB of names (name length times values), or not valid JSON. In On: 400 (413 for the size). In DetectionOnly: it is logged, and the body does not reach Coraza if it could stop it.
+- [ ] **Step 3:** The gate limits the bytes of bodies under inspection at the same time in each worker, so that clients cannot reach the memory limit; over it, 503 with `Retry-After` in On, for the routes with WAF only.
+- [ ] **Step 4:** The last barrier: each worker watches the memory of its Coraza, with a limit from the RAM of the machine and always below 2 GiB. Over it, or after a failed call to the VM, nginx is reloaded, at most once every few minutes, with a log line. Meanwhile a route in On never lets a request pass without inspection (503).
+- [ ] **Step 5:** `refresquito-apisix-check` tries the self-test on every worker and reports the memory and the reloads.
+- [ ] **Step 6:** Docs, with the limits for applications. Commit: `apisix: a request body cannot stop Coraza or make it look away`.
+
 ### Task 5: Build the image and prove it on a VM (refresquito-images)
 
 **Files:**
