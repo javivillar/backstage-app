@@ -136,14 +136,14 @@ image removes it before APISIX sees the file. The WAF of a route inherits from t
 console ── PR ──► opennebula configuration/gateways/*.json ── checks, merge
                                       │ host, every 5 min
                                       ▼
-             host: validates, publishes https://gateways.<domain>/<zone>-<segregation>-<traffic>.json
+             host: validates, publishes https://config.<zone>.<segregation>.<domain>:8444/<traffic>.json
                                       ▲ pull, every 5 min
              APISIX VM: validates, adds WAF and the fixed plugins, writes apisix.yaml, reports the result
 ```
 
 At worst about 10 minutes after the merge.
 
-**Host.** A small read-only https service on the service interface, unprivileged user, certificate of the platform root.
+**Host.** A small read-only https service on the service interface, unprivileged user, certificate of the VM CA of the segregation (`vm-pki`).
 It answers a file **only to the public network of its own segregation**. `network.toml` has the switch, off at first.
 An invalid file is not published: the previous one stays and the reason goes to the state.
 
