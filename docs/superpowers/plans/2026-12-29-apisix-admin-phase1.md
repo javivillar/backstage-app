@@ -60,12 +60,19 @@ The spec depends on four behaviours nobody has seen. Run the pinned APISIX conta
 - [ ] **Step 6:** `GET 127.0.0.1:9090/v1/schema`: save it, and record whether the plugin schemas keep `encrypt_fields` (the fields that hold secrets).
 - [ ] **Step 7:** Commit the note: `docs: how Coraza behaves per route in APISIX 3.19`.
 
+**Result (2026-12-29, refresquito-images `docs/superpowers/notes/2026-12-29-coraza-per-route.md`)**, binding for the tasks below:
+- Exception: `SecAction "id:<9001001+n>,phase:1,pass,nolog,ctl:ruleRemoveTargetById=<rule>;<target>"` before the CRS include; paranoia: `SecAction "id:9000900,phase:1,pass,nolog,setvar:tx.blocking_paranoia_level=<n>"`.
+- About 11 MB per route and worker (869 MB with 30 routes): one WAF configuration per route is fine, **at most 30 routes per gateway** (`max_routes`).
+- Each rewrite of `apisix.yaml` leaks that memory again and the 4th or 5th ends in 503: **every change of the file is followed by a graceful `openresty -s reload`**.
+- Coraza lines carry no route id: the access log gets `route=` and both share the request id.
+- A `Host` that is an IP address is blocked in On: tests use a host name.
+
 ### Task 2: `gatewaylib`, the rules of a file (refresquito-images)
 
 **Files:**
 - Create: `hardening/roles/apisix/files/gatewaylib.py`
 - Create: `hardening/roles/apisix/files/gateway-policy.json`
-- Create: `hardening/roles/apisix/files/apisix-schema-3.19.0.json` (from Task 1, step 6)
+- Read: `hardening/roles/apisix/files/apisix-schema-3.19.0.json` (committed by Task 1)
 - Test: `tests/unit/test_gatewaylib.py`, `tests/unit/gateway-cases.json`
 
 **Interfaces:**
@@ -74,11 +81,12 @@ The spec depends on four behaviours nobody has seen. Run the pinned APISIX conta
   - `class GatewayError(ValueError)` with `.problems: list[str]`
   - `load(raw: bytes, policy: dict, schema: dict, facts: dict | None = None) -> dict`: one parsed file, or `GatewayError` with **every** problem
   - `merge(parts: dict[str, dict]) -> dict`: the native APISIX objects of all the parts, already segregated; each route keeps `refresquito = {"part", "waf", "clamav"}` with its WAF resolved (route over programme over zone)
-  - `clashes(parts: dict[str, dict]) -> dict[str, list[str]]`: part → problems only visible with all the parts (same host in two parts, same `jwt-auth` key)
+  - `clashes(parts: dict[str, dict]) -> dict[str, list[str]]`: part → problems only visible with all the parts (same host in two parts, same `jwt-auth` key, more than `max_routes` = 30 routes in total)
   - `digest(raw: bytes) -> str`
+  - `bundle(raw: bytes) -> dict[str, bytes]`: part → its JSON bytes, from `{"parts": {...}}`; `GatewayError` if it is not that
   - `facts` (host only): `{"domain": str, "targets": {"nato/cistest": "10.102.2.10"}, "components": ["10.102.4.0/24"]}`; with `None` (the image) the target addresses are not checked
 
-`gateway-policy.json` holds `allowed_plugins`, `auth_plugins`, `secret_fields` (plugin → fields, from `encrypt_fields`) and `reserved_labels` (`platform`, `acme`, `config`). `allowed_plugins` is the `plugins:` list of `config.yaml` **minus**: every `serverless-*`, `ext-plugin-*`, `ai*`, `*-logger`, `*-logging`; and `inspect`, `example-plugin`, `mocking`, `fault-injection`, `public-api`, `aws-lambda`, `azure-functions`, `openwhisk`, `openfunction`, `datadog`, `lago`, `loggly`, `syslog`, `sls-logger`, `tencent-cloud-cls`, `zipkin`, `echo`, `mcp-bridge`, `openapi-to-mcp`, `chaitin-waf`, `forward-auth`, `opa`, `proxy-mirror`, `kafka-proxy`, `http-dubbo`, `degraphql`, `dingtalk-auth`, `feishu-auth`, and the four fixed ones.
+`gateway-policy.json` holds `allowed_plugins`, `auth_plugins`, `secret_fields` (plugin → fields, from `encrypt_fields`) `max_routes` (30) and `reserved_labels` (`platform`, `acme`, `config`). `allowed_plugins` is the `plugins:` list of `config.yaml` **minus**: every `serverless-*`, `ext-plugin-*`, `ai*`, `*-logger`, `*-logging`; and `inspect`, `example-plugin`, `mocking`, `fault-injection`, `public-api`, `aws-lambda`, `azure-functions`, `openwhisk`, `openfunction`, `datadog`, `lago`, `loggly`, `syslog`, `sls-logger`, `tencent-cloud-cls`, `zipkin`, `echo`, `mcp-bridge`, `openapi-to-mcp`, `chaitin-waf`, `forward-auth`, `opa`, `proxy-mirror`, `kafka-proxy`, `http-dubbo`, `degraphql`, `dingtalk-auth`, `feishu-auth`, and the four fixed ones.
 
 - [ ] **Step 1: Write the failing tests.** `gateway-cases.json` is a list of `{"name", "file", "facts", "problems"}`; `problems` are fragments that must each appear in one problem, `[]` = valid. The console reuses this file in phase 2. The test runs every case:
 
@@ -176,12 +184,13 @@ def test_file_wins_over_the_context(self):          # APISIX_UPSTREAM_NODES, API
     self.assertNotIn("refresquito-default", r); self.assertIn("DetectionOnly", conf(r["b"]))
 def test_health_and_mailbox_stay(self):
     self.assertIn("refresquito-health", r); self.assertIn("refresquito-sftpgo", r)
+def test_route_id_reaches_the_access_log(self): ...  # the first function of serverless-pre-function sets $refresquito_route
 def test_clamav_true_adds_the_plugin(self): ...     # {"host": "127.0.0.1", "port": 3310}
 def test_without_a_file_nothing_changes(self): ...  # equal to the fixture rendered with 0.1.5, saved before the change
 ```
 
 - [ ] **Step 2:** Run `python3 tests/unit/test_apisix_render.py`. Expected: the new class FAILS, the old tests pass.
-- [ ] **Step 3:** Implement. Fixed plugins are **assigned**, not `setdefault`, on every route, also with a `service_id` or `plugin_config_id`.
+- [ ] **Step 3:** Implement, with the `access_log_format` and the `http_server_configuration_snippet` of the note in `config.yaml` (also Modify that file). Fixed plugins are **assigned**, not `setdefault`, on every route, also with a `service_id` or `plugin_config_id`.
 - [ ] **Step 4:** Run it again. Expected: PASS, old tests included.
 - [ ] **Step 5:** Commit: `apisix: render a gateway file, Coraza per route`.
 
@@ -217,7 +226,7 @@ def test_names_are_the_route_hosts_sorted(self): ...
 ```
 
 - [ ] **Step 2:** Run `python3 tests/unit/test_gateway_pull.py`. Expected: FAIL, file not found.
-- [ ] **Step 3:** Implement the pull. TLS verified against the system store. Limit the answer to 1 MB. Write `current.json` with a rename, only after the render succeeded. Three seconds after a change, look in the journal of `apisix` for a rejected item since the write; if there is one, the result is `failed` with that line.
+- [ ] **Step 3:** Implement the pull. TLS verified against the system store. Limit the answer to 1 MB. Write `current.json` with a rename, only after the render succeeded. After every change of `apisix.yaml` (this pull, the render and the TLS hook) reload nginx gracefully in the container, with `worker_shutdown_timeout 60s` in `config.yaml`; never when the content is the same. Three seconds after a change, look in the journal of `apisix` for a rejected item since the write; if there is one, the result is `failed` with that line.
 - [ ] **Step 4:** Implement the firewall. nftables/ufw `before.rules` redirects TCP 443 to 9443. With a gateway URL, the rules of net-80 for 9080 and 9443 are removed and 9443, and 2022 when the mailbox is on, are opened only to the union of the `sources` of every part (2022: only the sources with `"sftp": true`, none by default; the web route of the mailbox gets an `ip-restriction` with the same list); 22, 9091 and 80 (ACME) are not touched. Without a URL, only the redirect is new.
 - [ ] **Step 5:** ACME: `refresquito-acme` adds the names of `/var/lib/refresquito-gateway/names`, when it exists, to `REFRESQUITO_TLS_NAMES`, dropping (with a log line) those that do not resolve yet, so one missing name does not block the rest. The pull runs `refresquito-acme renew-if-due` when `names` changed.
 - [ ] **Step 6:** Run the tests and `shellcheck` on the shell files. Expected: PASS, no finding.
@@ -235,6 +244,7 @@ def test_names_are_the_route_hosts_sorted(self): ...
   - two programmes with the same ids: each host name reaches its fake upstream; a JWT of the consumer of one gets 403 on the other; an address in the `sources` of only one gets 403 on the other;
   - a wrong part of one programme: the other one takes its change;
   - 443 answers from an address of `sources`; from another network namespace it does not; 22 still does;
+  - 30 routes and 8 changes of the file with traffic: no 5xx, and the workers end under 1.2 GB in total; record the peak during a reload;
   - with the mailbox on: 2022 answers to a source with `sftp` and not to one of another programme without it;
   - the access log has the real client address;
   - a file with `coraza-filter` is refused and the routes stay;
