@@ -25,6 +25,7 @@ place, and **every change is a pull request**.
 - Each zone has one APISIX U2M and one APISIX M2M, **shared by the programmes of the zone**: those of `nato` receive the
   traffic for `nato/cistest` and `nato/sirtap`. **No high availability.**
 - Traffic enters **through the tunnel between sites and from the local network**, on both.
+- A shared APISIX must keep its programmes **logically segregated** (section 1b).
 - Wazuh is one per programme today; in the future there may be only one per zone.
 
 ## Goals
@@ -49,6 +50,7 @@ place, and **every change is a pull request**.
 - A wrong file that leaves a gateway without routes: the last good configuration must stay.
 - A gateway of one classification reading the configuration of another, or routing to another.
 - A U2M change that alters M2M, or the other way round.
+- A change, a mistake or a client of one programme that affects or enters another programme of the same gateway.
 
 ## What exists today
 
@@ -88,16 +90,18 @@ already serves every zone on its service interface, already follows git, and wor
 
 ### 1. Two configurations per zone
 
-One file per **traffic type** of a segregation, in opennebula:
+One directory per **traffic type** of a segregation, in opennebula, with one file per programme:
 
 ```
-configuration/gateways/<zone>-<landing|integration>-u2m.json
-configuration/gateways/<zone>-<landing|integration>-m2m.json
+configuration/gateways/nato-landing-u2m/zone.json      what is of the whole gateway
+configuration/gateways/nato-landing-u2m/cistest.json   what is of nato/cistest
+configuration/gateways/nato-landing-u2m/sirtap.json    what is of nato/sirtap
+configuration/gateways/nato-landing-m2m/...            the same, apart
 ```
 
 **One VM per type and segregation (owner: no high availability)**: the internal DNS keeps one address per name and ACME validates the VM the
 name resolves to, so a second VM would get neither traffic nor certificate. The console refuses a second APISIX of the same type. A pull request changes one of the two
-files, never both. A missing file means only the health route, as today.
+files, never both. No files means only the health route, as today.
 
 | | U2M (people) | M2M (machines) |
 |---|---|---|
@@ -111,14 +115,13 @@ Those are the defaults of a new route, editable; both start in **DetectionOnly**
 
 ```json
 {
-  "zone": "occar", "program": "landing", "traffic": "u2m",
+  "zone": "nato", "program": "landing", "traffic": "u2m", "part": "cistest",
   "sources": [ { "name": "office", "origin": "local", "cidr": "192.0.2.0/24" } ],
   "waf": { "mode": "DetectionOnly", "paranoia": 1, "body_kb": 1024, "max_args": 1000 },
   "routes": [ {
-    "id": "example", "hosts": ["example.occar.landing.iaas.refresquito.io"], "uri": "/*",
+    "id": "example", "hosts": ["example.nato.landing.iaas.refresquito.io"], "uri": "/*",
     "upstream_id": "example", "plugins": {},
     "refresquito": {
-      "target": "occar/<programme>",
       "waf": { "mode": "On",
                "exceptions": [ { "rule": 942100, "target": "ARGS:query", "reason": "...", "until": "2027-06-30" } ] },
       "clamav": false } } ],
@@ -128,7 +131,29 @@ Those are the defaults of a new route, editable; both start in **DetectionOnly**
 ```
 
 Everything outside `sources`, `waf` and `refresquito` is the native APISIX object. `refresquito` is what the platform adds; the
-image removes it before APISIX sees the file. The WAF of a route inherits from the file.
+image removes it before APISIX sees the file. The WAF of a route inherits from
+the file of its programme, and that from `zone.json`.
+
+### 1b. Logical segregation of the programmes
+
+APISIX has no tenants: routes, consumers and plugins of one instance share one space. The platform makes the partition
+when it joins the files, and nobody can leave it from a file:
+
+| What | How it is separated |
+|---|---|
+| Names of objects | each id gets the prefix of its programme (`cistest_api`); a reference only finds objects of its own file |
+| Destination | a programme's file only reaches the edge proxy of **that** programme; the components of the segregation (forge...) belong to `zone.json` |
+| Clients (consumers) | APISIX accepts any consumer on any route: the platform adds `consumer-restriction` to every route with authentication, with the consumers of its programme only |
+| Networks that enter | `sources` per programme: the firewall opens the union, and `ip-restriction` on each route lets in only those of its programme |
+| Host names | one host belongs to one programme; a second one that asks for it is refused |
+| Coraza | mode, limits and exceptions per programme and route |
+| What acts on everything | `global_rules` and `plugin_metadata` only in `zone.json` |
+| Mistakes | each file is validated and published apart: a wrong file of `cistest` leaves `cistest` on its last good one, and `sirtap` goes on receiving its changes |
+| Evidence | detections, access log and metrics carry the programme (prefix of the route id); the console filters by it |
+
+**What stays shared**, because it is one machine: CPU, memory, the public address, the version of APISIX, restarts and
+one certificate with the names of every programme (its clients can read them). An overload of one programme can slow the
+other. If a programme ever needs more than this, it needs its own gateway.
 
 ### 2. Path of a change
 
@@ -177,8 +202,8 @@ console checks first to help, and the image checks again.
 
 
 - Valid against the APISIX schemas of the image version in use.
-- `target` is a programme of the **same zone**, and the upstream nodes are the edge proxy of that programme. The one
-  other destination is a component of the same segregation (SFTPGo, Kafka, forge).
+- The file of a programme goes only to the edge proxy of that programme, always of the **same zone**; `zone.json` only to
+  components of the same segregation (SFTPGo, Kafka, forge).
 - Host names under the segregation of the gateway; no two routes with the same host, path, method and priority.
 - **Fixed plugins** always win over the route: `coraza-filter`, the body gate, `real-ip`, `prometheus`.
 - **Plugins by allow-list** (my call), one list for every place a plugin can be (routes, services, plugin_configs,
@@ -208,11 +233,11 @@ Platform › Interconnection keeps its page; each APISIX gets **Administer**, wh
 **Gateways** in the same service. The U2M / M2M switch is always visible and part of the address of the page.
 
 ```
-Gateways › occar/landing        [ U2M ]  M2M
+Gateways › nato/landing        [ U2M ]  M2M        Programme: [ all | zone | cistest | sirtap ]
  apisix-u2m-0 running · WAF loaded · applied = git · 3 min ago          1 change asked for (PR)
  Routes | Access | Coraza | Clients | Plugins | Certificates and others | YAML | History
  Route      Host                 Destination      Coraza       ClamAV   24 h
- example    example.occar…       occar/<prog>     Detection    no       12 detected
+ example    example.nato…        nato/cistest     Detection    no       12 detected
  [Add route]
 ```
 
@@ -261,14 +286,15 @@ Each one works by itself, has its own plan and is tested on a VM.
 - A broken file, an unreachable host and a reboot with the host stopped: the gateway keeps its routes.
 - A U2M change leaves the applied digest of M2M as it was.
 - The gateway of another segregation gets 403 for the file.
-- Two programmes behind the same gateway: each host name reaches its own, and a WAF change in one leaves the other alone.
+- Two programmes behind the same gateway: each host name reaches its own; a consumer and a source network of one get 403 on
+  the routes of the other; equal ids in both files do not clash; a wrong file or a WAF change of one leaves the other alone.
 - A client outside `sources` cannot connect; one inside is logged with its real address.
 - An exception stops one rule on one argument of one route, and the same attack elsewhere is still detected.
 
 ### 9. Entry and Wazuh
 
 **Entry.** Nothing stands in front of a landing zone: clients reach APISIX directly on 443 (the VM redirects it to 9443).
-Each file declares its `sources`, a list of networks with a name and an origin (`local` or `tunnel`); the firewall of the
+Each file (of a programme or of the zone) declares its `sources`, a list of networks with a name and an origin (`local` or `tunnel`); the firewall of the
 VM lets in only those. U2M: the networks of the users and of the other site. M2M: only the addresses of the systems that
 call. An empty list lets nobody in. The client address is the one of the connection, so `X-Forwarded-For` is not trusted
 from anybody; with the tunnel, the gateway of the other site is the one address trusted for it. The tunnel is not built

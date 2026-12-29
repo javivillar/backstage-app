@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** a JSON file merged in opennebula reaches the U2M or the M2M gateway of its zone within minutes, with Coraza per route, and the host knows what each gateway has applied.
+**Goal:** a JSON file merged in opennebula reaches the U2M or the M2M gateway of its zone within minutes, with Coraza per route and the programmes of the zone segregated from each other, and the host knows what each gateway has applied.
 
 **Architecture:** the files live in opennebula `configuration/gateways/`. The host validates them and serves each one over https only to its own segregation; it also publishes their DNS names. The APISIX image (0.1.6) pulls its file, validates it again with the same library, adds the WAF and the fixed plugins, writes `apisix.yaml` and reports the digest it applied. No console screen in this phase.
 
@@ -16,7 +16,7 @@
 - **Never** edit `~/opennebula`, `~/refresquito-images` or `~/refresquito-services` directly. Local commits only: no push, pull request, merge, release or deploy without the owner's OK. A merge in opennebula is applied by the host as root within 5 minutes.
 - Merge order when authorised: opennebula (switch off) → image release and registration → services → switch on.
 - `[gateways] enabled = false` by default: with it off, nothing changes on the host.
-- One file per zone, segregation and traffic: `<zone>-<landing|integration>-<u2m|m2m>.json`. One APISIX VM per type; no high availability.
+- One directory per zone, segregation and traffic, `<zone>-<landing|integration>-<u2m|m2m>/`, with `zone.json` and one `<programme>.json` per programme (spec, section 1b). One APISIX VM per type; no high availability.
 - WAF defaults: `DetectionOnly`, paranoia 1, `body_kb` 1024, `max_args` 1000.
 - `coraza-filter`, the body gate, `real-ip` and `prometheus` always win over the file, wherever a plugin can be.
 - No secret in a file, a log line or a report. A failed step never removes the last good configuration.
@@ -26,13 +26,15 @@
 ## Decisions this plan adds to the spec
 
 - **Address:** `https://config.<zone>.<segregation>.<domain>:8444/<traffic>.json`, on `[pki.vm] ip`. The certificate is signed on the host by the VM intermediate CA of that segregation (made by `vm-pki`), so there is no root passphrase and the VM already trusts it. `config` becomes a reserved DNS label.
+- **Bundle:** the host serves one document per traffic, `{"parts": {"zone": {...}, "cistest": {...}}}`, made of the last good version of each file. The image joins the parts; ids become `<part>_<id>` (`_` is not allowed in a programme name, so there is no clash).
+- **Kinds:** the publisher keeps a table `KINDS = {"u2m": ..., "m2m": ...}` (name → validator), so the SFTPGo mailbox can be added later. Only these two are built.
 - **Digest:** sha256 (hex) of the served bytes, sent as `ETag`. The VM pulls again right after applying, to report at once.
 - **One library, two copies:** `gatewaylib.py` is written in refresquito-images and copied to opennebula with its fixtures; a test compares the sha256 written in `gatewaylib.lock`.
 - **Refused in phase 1:** non-empty `ssls`, `secrets` and `stream_routes` (phase 3, or read-only by design).
 
 ## Review Focus
 
-1. A file with two routes where only one is wrong: the whole file is refused and the previous one stays; the reason names the route. (Task 2, Task 6)
+1. A file with one wrong route: that whole file is refused and its previous version stays; the reason names the route; the files of the other programmes are applied. (Task 2, Task 6)
 2. `"sources": []` or a file removed from git: nobody gets in and the routes go, but SSH and ACME port 80 keep working. (Task 4)
 3. A new host name whose certificate is not issued yet: existing names keep serving with the current certificate. (Task 4)
 4. Exceptions with odd characters (`ARGS:a b`, quotes, newlines): refused, never written into a Coraza directive. (Task 2)
@@ -70,7 +72,9 @@ The spec depends on four behaviours nobody has seen. Run the pinned APISIX conta
 - Produces:
   - `RESOURCES: tuple[str, ...]` = routes, services, upstreams, stream_routes, consumers, consumer_groups, global_rules, plugin_configs, plugin_metadata, ssls, secrets, protos
   - `class GatewayError(ValueError)` with `.problems: list[str]`
-  - `load(raw: bytes, policy: dict, schema: dict, facts: dict | None = None) -> dict`: the parsed file, or `GatewayError` with **every** problem
+  - `load(raw: bytes, policy: dict, schema: dict, facts: dict | None = None) -> dict`: one parsed file, or `GatewayError` with **every** problem
+  - `merge(parts: dict[str, dict]) -> dict`: the native APISIX objects of all the parts, already segregated; each route keeps `refresquito = {"part", "waf", "clamav"}` with its WAF resolved (route over programme over zone)
+  - `clashes(parts: dict[str, dict]) -> dict[str, list[str]]`: part → problems only visible with all the parts (same host in two parts, same `jwt-auth` key)
   - `digest(raw: bytes) -> str`
   - `facts` (host only): `{"domain": str, "targets": {"nato/cistest": "10.102.2.10"}, "components": ["10.102.4.0/24"]}`; with `None` (the image) the target addresses are not checked
 
@@ -95,7 +99,7 @@ Cases, with their fragment:
 
 | Case | Problem |
 |---|---|
-| a U2M file with two programmes, `nato/cistest` and `nato/sirtap` | valid |
+| a U2M file of `cistest`, and a `zone.json` with a route to a component | valid (two cases) |
 | an M2M route with `jwt-auth` | valid |
 | an M2M route with no auth plugin and no `no_auth_reason` | `route api: name how the client identifies itself` |
 | `coraza-filter` in a route, a service, a plugin_config, a consumer, a consumer_group and a global_rule (six cases) | `coraza-filter is set by the platform` |
@@ -103,8 +107,11 @@ Cases, with their fragment:
 | `script`, and `filter_func`, in a route | `code is not allowed` |
 | `key-auth` with a literal `key` | `consumers/app: key must be a reference` |
 | non-empty `ssls`, `secrets`, `stream_routes` | `not available yet` |
-| `target` `occar/boxer` in a file of `nato` | `target is not a programme of nato` |
-| an upstream node that is neither the edge proxy of the target nor a component | `10.9.9.9 is not` |
+| `part` `boxer` in a file of `nato` | `boxer is not a programme of nato` |
+| in `cistest`, an upstream node that is the edge proxy of `sirtap`; in `zone`, one that is not a component | `is not the edge proxy of nato/cistest`; `is not a component` |
+| `global_rules` and `plugin_metadata` in the file of a programme | `only in zone.json` |
+| a reference (`upstream_id`, `service_id`, `plugin_config_id`, `group_id`) to an id that is not in the file | `is not in this file` |
+| an authenticated route in a file without consumers (`key-auth`, `jwt-auth`...; not `openid-connect`) | `no consumer can enter` |
 | a host outside `<label>.<zone>.<segregation>.<domain>`, one with two labels, one with a wildcard | `host` |
 | host label `acme` | `reserved` |
 | two routes with the same host, uri, methods and priority | `same as route` |
@@ -114,6 +121,25 @@ Cases, with their fragment:
 | not JSON; a JSON list; `traffic` `x2x` | `not a gateway file` |
 
 An exception target must match `^(ARGS|ARGS_NAMES|REQUEST_COOKIES|REQUEST_HEADERS)(:[A-Za-z0-9_.\-]{1,64})?$|^REQUEST_BODY$` and a rule `^9\d{5}$`.
+
+And the segregation, on `merge` and `clashes`, with `cistest` and `sirtap` both declaring route `api`, upstream `api` and consumer `app`:
+
+```python
+def test_equal_ids_do_not_clash(self):
+    self.assertEqual({r["id"] for r in m["routes"]}, {"cistest_api", "sirtap_api"})
+    self.assertEqual(route("cistest_api")["upstream_id"], "cistest_api")
+def test_consumers_of_one_do_not_enter_the_other(self):
+    self.assertEqual(route("cistest_api")["plugins"]["consumer-restriction"]["whitelist"], ["cistest_app"])
+def test_own_restriction_only_narrows(self): ...      # a whitelist of the file keeps only its own consumers, renamed
+def test_sources_per_programme(self):
+    self.assertEqual(route("cistest_api")["plugins"]["ip-restriction"]["whitelist"], ["192.0.2.0/24"])
+def test_shared_limit_groups_are_prefixed(self): ...  # limit-count "group": "g" -> "cistest_g"
+def test_waf_inheritance(self): ...                   # route over programme over zone
+def test_same_host_in_two_parts(self):
+    self.assertEqual(set(clashes(parts)), {"cistest", "sirtap"})
+```
+
+An own `ip-restriction` of a route is refused: the platform sets it from `sources`. Every reference the prefix must follow is listed in the library as one constant, `REFERENCES`, `traffic-split` upstreams included.
 
 - [ ] **Step 2:** Run `python3 tests/unit/test_gatewaylib.py`. Expected: FAIL, no module `gatewaylib`.
 - [ ] **Step 3:** Implement the library. Validate each resource against `schema["main"][...]` and each plugin against `schema["plugins"][name]["schema"]` with `jsonschema.Draft4Validator`, after removing `refresquito`; Lua exports an empty array as `{}`, so treat `{}` as `[]` where the schema asks for an array.
@@ -127,7 +153,7 @@ An exception target must match `^(ARGS|ARGS_NAMES|REQUEST_COOKIES|REQUEST_HEADER
 - Test: `tests/unit/test_apisix_render.py`
 
 **Interfaces:**
-- Consumes: Task 1 (directives), Task 2 (`load`).
+- Consumes: Task 1 (directives), Task 2 (`load`, `merge`); `gateway` below is the result of `merge`.
 - Produces: `render(env: dict, gateway: dict | None = None) -> str`; `waf_conf(mode, extra=(), paranoia=1, exceptions=()) -> dict`. With `gateway=None` the output is byte for byte the one of 0.1.5.
 
 - [ ] **Step 1: Write the failing tests** (class `GatewayFile`, a file with route `a` in `On` with one exception and route `b` that inherits `DetectionOnly`):
@@ -167,7 +193,7 @@ def test_without_a_file_nothing_changes(self): ...  # equal to the fixture rende
 - Test: `tests/unit/test_gateway_pull.py`
 
 **Interfaces:**
-- Consumes: `gatewaylib.load`, `gatewaylib.digest`, `render(env, gateway)`.
+- Consumes: `gatewaylib.load`, `merge`, `digest`, `render(env, gateway)`. Each part is validated apart: a refused part keeps its last good version and the others are applied.
 - Produces:
   - Context: `APISIX_GATEWAY_URL` (https). Empty: exactly the behaviour of 0.1.5.
   - Request headers read by Task 7: `X-Gateway-VM`, `X-Gateway-Applied` (digest or `none`), `X-Gateway-Result` (`ok` | `refused` | `failed`), `X-Gateway-Waf` (`loaded` | `missing`), `X-Gateway-Detail` (at most 500 printable ASCII characters), `If-None-Match`.
@@ -180,6 +206,7 @@ def test_without_a_file_nothing_changes(self): ...  # equal to the fixture rende
 def test_good_file_is_applied_and_kept(self): ...            # current.json == served bytes; second request carries its digest and "ok"
 def test_refused_file_keeps_the_last_good(self): ...         # apply not called; result "refused"; detail names the route
 def test_unreachable_host_keeps_the_last_good(self): ...     # URLError: apply not called, exit 0, one warning line
+def test_one_refused_part_does_not_stop_the_others(self): ... # result "refused", detail starts with "cistest:", sirtap applied
 def test_304_does_not_write(self): ...
 def test_404_withdraws_the_routes(self): ...                 # the file left git: health route only, sources empty
 def test_403_and_500_keep_the_last_good(self): ...
@@ -190,7 +217,7 @@ def test_names_are_the_route_hosts_sorted(self): ...
 
 - [ ] **Step 2:** Run `python3 tests/unit/test_gateway_pull.py`. Expected: FAIL, file not found.
 - [ ] **Step 3:** Implement the pull. TLS verified against the system store. Limit the answer to 1 MB. Write `current.json` with a rename, only after the render succeeded. Three seconds after a change, look in the journal of `apisix` for a rejected item since the write; if there is one, the result is `failed` with that line.
-- [ ] **Step 4:** Implement the firewall. nftables/ufw `before.rules` redirects TCP 443 to 9443. With a gateway URL, the rules of net-80 for 9080 and 9443 are removed and 9443 is opened only to `sources`; 22, 9091, 80 (ACME) and 2022 are not touched. Without a URL, only the redirect is new.
+- [ ] **Step 4:** Implement the firewall. nftables/ufw `before.rules` redirects TCP 443 to 9443. With a gateway URL, the rules of net-80 for 9080 and 9443 are removed and 9443, and 2022 when the mailbox is on, are opened only to the union of the `sources` of every part (2022: those of `zone.json`); 22, 9091 and 80 (ACME) are not touched. Without a URL, only the redirect is new.
 - [ ] **Step 5:** ACME: `refresquito-acme` adds the names of `/var/lib/refresquito-gateway/names`, when it exists, to `REFRESQUITO_TLS_NAMES`, dropping (with a log line) those that do not resolve yet, so one missing name does not block the rest. The pull runs `refresquito-acme renew-if-due` when `names` changed.
 - [ ] **Step 6:** Run the tests and `shellcheck` on the shell files. Expected: PASS, no finding.
 - [ ] **Step 7:** Commit: `apisix 0.1.6: pull the gateway file, report, firewall by sources`.
@@ -204,7 +231,8 @@ def test_names_are_the_route_hosts_sorted(self): ...
 - [ ] **Step 1:** Write the smoke script. A local https server with a throw-away CA plays the host. Checks, each one `check "<name>" "<command>"` as in `smoke-in-vm-apisix.sh`:
   - SQL injection: 200 and logged on route `b`, 403 on route `a`, same VM;
   - the exception silences 942100 on `query` of route `a`, still 403 on `id`;
-  - two host names reach two different fake upstreams;
+  - two programmes with the same ids: each host name reaches its fake upstream; a JWT of the consumer of one gets 403 on the other; an address in the `sources` of only one gets 403 on the other;
+  - a wrong part of one programme: the other one takes its change;
   - 443 answers from an address of `sources`; from another network namespace it does not; 22 still does;
   - the access log has the real client address;
   - a file with `coraza-filter` is refused and the routes stay;
@@ -226,7 +254,7 @@ def test_names_are_the_route_hosts_sorted(self): ...
   - `net.gateways: dict` = `{"enabled": False, "port": 8444, "wazuh": {}}`
   - `requests(gdir: Path) -> list[Path]`
   - `facts(C, net, seg) -> dict` (the `facts` of Task 2; a target needs a cluster and an `[[exception]]` segregation → programme TCP 443)
-  - `check(C, net, path: Path) -> tuple[dict | None, bytes, list[str]]`: file, bytes to serve, problems
+  - `check(C, net, directory: Path, published: dict) -> tuple[dict[str, dict], dict[str, list[str]]]`: the parts to serve and the problems of each part. With a clash, the part already published with that host keeps it and the other is refused; if neither is published, both are refused
 
 ```toml
 [gateways]
@@ -244,7 +272,7 @@ port = 8444
 
 The ports are the NodePorts of `charts/wazuh-oneke/values.yaml` (2026-12-29).
 
-- [ ] **Step 1: Write the failing tests**: the copied cases pass; the lock matches the copied files; `test_name_must_match_content` (`nato-landing-u2m.json` with `"traffic": "m2m"` → `does not match the file name`); `test_undeclared_segregation` (`nato/integration` → `is not in network.toml`); `test_target_without_exception` → `has no exception to nato/cistest TCP 443`; `test_unknown_wazuh_program_is_a_config_error`; `test_one_bad_file_does_not_affect_the_other`.
+- [ ] **Step 1: Write the failing tests**: the copied cases pass; the lock matches the copied files; `test_name_must_match_content` (`nato-landing-u2m/cistest.json` with `"traffic": "m2m"` or `"part": "sirtap"` → `does not match the file name`); `test_undeclared_segregation` (`nato/integration` → `is not in network.toml`); `test_target_without_exception` → `has no exception to nato/cistest TCP 443`; `test_unknown_wazuh_program_is_a_config_error`; `test_one_bad_part_does_not_affect_the_others`; `test_published_part_keeps_its_host`.
 - [ ] **Step 2:** Run `cd configuration && python3 -I test_gateways.py`. Expected: FAIL.
 - [ ] **Step 3:** Implement. Then run every `test_*.py` of `configuration/` one by one. Expected: PASS.
 - [ ] **Step 4:** Commit: `gateways: files of the APISIX gateways and their rules`.
@@ -259,9 +287,9 @@ The ports are the NodePorts of `charts/wazuh-oneke/values.yaml` (2026-12-29).
 **Interfaces:**
 - Consumes: `check` (Task 6), the headers of Task 4.
 - Produces:
-  - `/var/lib/one-red/gateways/published/<zone>/<segregation>/<traffic>.json` and `clients.json` (`{"<zone>/<segregation>": "<public /24>"}`); a refused file leaves the published one; a file deleted from git deletes it
+  - `/var/lib/one-red/gateways/published/<zone>/<segregation>/<traffic>.json` and `clients.json` (`{"<zone>/<segregation>": "<public /24>"}`); the served bundle, plus `parts/` with the last good version of each part; a part deleted from git leaves the bundle, and with no parts the file goes
   - `/var/lib/one-red/gateways/reports/<vm>.json`: `{"zone","program","traffic","vm","applied","result","waf","detail","at"}`
-  - `topology.json`: `gateways: [{"zone","program","traffic","git","published","problems","vms":[report]}]`, `git` and `published` being digests
+  - `topology.json`: `gateways: [{"zone","program","traffic","published","parts":{part:{"git","published","problems"}},"vms":[report]}]`; `git` and `published` are digests
 
 - [ ] **Step 1: Write the failing tests** with the server on a free port and throw-away certificates:
 
@@ -328,7 +356,7 @@ Nothing here runs without an explicit OK for each merge, release and `sudo`.
 
 - [ ] **Step 1 (owner decides):** withdraw the three `nato/integration` requests and create `nato/landing` with one APISIX U2M and one M2M.
 - [ ] **Step 2 (owner):** merge opennebula with the switch off; `sudo ./configuration.py plan`; release and register image 0.1.6; `sudo ./configuration.py vm-pki nato landing`; merge the chart.
-- [ ] **Step 3:** Pull request with the switch on and two files: U2M with a petstore of `nato/cistest`; M2M with an API of `nato/cistest` and `jwt-auth`. When `nato/sirtap` is running, a route to it too.
+- [ ] **Step 3:** Pull request with the switch on: U2M with a petstore of `nato/cistest`; M2M with an API of `nato/cistest` and `jwt-auth`. With `nato/sirtap` running, its own files too, and the segregation tried with real clients: a consumer and a network of one programme get 403 on the other.
 - [ ] **Step 4:** Check and write down: minutes from merge to applied; digest in git = published = applied; a browser of the local network opens the route with a valid certificate; the real client address in the log; a source not listed cannot connect; how the edge proxy presents its certificate for the public name, and what the application needed.
 - [ ] **Step 5:** An invalid file (it must stay on the previous one, with the reason in `topology.json`); a U2M change (the digest of M2M does not move); the host service stopped, then the VM restarted (the routes stay).
 - [ ] **Step 6:** An SQL injection on a DetectionOnly route: the event in the Wazuh of the zone, with its route. If it does not arrive, record why: phase 2 depends on it.
