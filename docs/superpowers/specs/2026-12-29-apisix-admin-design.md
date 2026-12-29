@@ -223,6 +223,8 @@ console checks first to help, and the image checks again.
 - The fixed plugins win over **all** those places, not only over the route.
 - **`${{` is refused in every text**: APISIX replaces variables in the raw file before reading it, so that text could erase
   the WAF of a route or the routes of another programme. The renderer refuses to write it too.
+- **A field named `<<` is refused**: the YAML reader of APISIX merges it even when quoted, so it would read something else
+  than what was validated.
 - **`_meta` is refused in every plugin**: in APISIX any plugin accepts there a Lua function, a new priority or a condition,
   enough to go round the WAF or an authentication. For the same reason a consumer carries only its credential and its
   limits (its plugins replace those of the route), and destinations are only declared as upstreams, never inside a route
