@@ -338,6 +338,7 @@ def test_own_segregation_gets_its_file(self): ...       # 200, ETag == digest, b
 def test_same_digest_is_304(self): ...
 def test_other_network_gets_403(self): ...              # also for a path of another zone with a forged Host header
 def test_unknown_path_and_traversal_get_404(self): ...  # /../clients.json, /u2m.json/.., /x.json
+def test_withdrawn_file_says_no_file(self): ...         # 404 with the JSON body {"error": "no file"}: the VM withdraws its routes only on this one; any other 404 has another body
 def test_only_get(self): ...                            # POST, PUT, DELETE -> 405
 def test_report_is_stored_and_survives_a_restart(self): ...
 def test_report_is_sanitised(self): ...                 # vm name ^[a-z0-9-]{1,63}$, detail cut, unknown result word -> 400
