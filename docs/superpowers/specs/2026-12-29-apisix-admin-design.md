@@ -272,6 +272,8 @@ Gateways › nato/landing        [ U2M ]  M2M        Programme: [ all | zone | c
   the console carries that file, by image version. `secrets` has a hand-written form.
 - Several edits can be gathered into **one** pull request before asking. The body says who, what and the readable
   difference; a change that weakens the WAF (On → DetectionOnly, a new exception) is marked in the title.
+- `until` of an exception is a date to review it, not an automatic end: the end is a pull request too. The console marks the
+  expired ones.
 - Routes the image makes from its context (health, mailbox) are shown as fixed, not editable.
 - Who may ask: the platform administrators, as for the other infrastructure changes; the rest see it read-only. Texts EN and ES.
 
