@@ -151,6 +151,15 @@ when it joins the files, and nobody can leave it from a file:
 | Mistakes | each file is validated and published apart: a wrong file of `cistest` leaves `cistest` on its last good one, and `sirtap` goes on receiving its changes |
 | Evidence | detections, access log and metrics carry the programme (prefix of the route id); the console filters by it |
 
+**The SFTP mailbox** (owner: it counts too). SFTP is encrypted end to end and has no host name, so APISIX cannot tell the
+programme of a connection on 2022. Its segregation has two halves:
+- here: a source of the M2M files marked `"sftp": true` may reach 2022; without the mark, nobody does. The web route of the
+  mailbox takes the same list;
+- in SFTPGo (its own design, `2026-12-29-sftpgo-admin-design.md`): each user belongs to one programme, enters only from the
+  networks of that programme, and sees only its folders. **Without that half the mailbox is not segregated.**
+
+The publisher and the report path are made so that the file of the mailbox can be added by that design.
+
 **What stays shared**, because it is one machine: CPU, memory, the public address, the version of APISIX, restarts and
 one certificate with the names of every programme (its clients can read them). An overload of one programme can slow the
 other. If a programme ever needs more than this, it needs its own gateway.

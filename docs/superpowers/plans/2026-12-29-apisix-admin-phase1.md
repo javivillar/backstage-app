@@ -117,6 +117,7 @@ Cases, with their fragment:
 | two routes with the same host, uri, methods and priority | `same as route` |
 | an exception with no reason; with target `ARGS:a b`; with `ARGS:x"`; with rule `942` | `exception` |
 | `sources` with `0.0.0.0/0`; with an origin `internet` | `sources` |
+| `"sftp": true` in a source of a U2M file | `sftp only enters by m2m` |
 | two wrong routes | both route ids, in one error |
 | not JSON; a JSON list; `traffic` `x2x` | `not a gateway file` |
 
@@ -217,7 +218,7 @@ def test_names_are_the_route_hosts_sorted(self): ...
 
 - [ ] **Step 2:** Run `python3 tests/unit/test_gateway_pull.py`. Expected: FAIL, file not found.
 - [ ] **Step 3:** Implement the pull. TLS verified against the system store. Limit the answer to 1 MB. Write `current.json` with a rename, only after the render succeeded. Three seconds after a change, look in the journal of `apisix` for a rejected item since the write; if there is one, the result is `failed` with that line.
-- [ ] **Step 4:** Implement the firewall. nftables/ufw `before.rules` redirects TCP 443 to 9443. With a gateway URL, the rules of net-80 for 9080 and 9443 are removed and 9443, and 2022 when the mailbox is on, are opened only to the union of the `sources` of every part (2022: those of `zone.json`); 22, 9091 and 80 (ACME) are not touched. Without a URL, only the redirect is new.
+- [ ] **Step 4:** Implement the firewall. nftables/ufw `before.rules` redirects TCP 443 to 9443. With a gateway URL, the rules of net-80 for 9080 and 9443 are removed and 9443, and 2022 when the mailbox is on, are opened only to the union of the `sources` of every part (2022: only the sources with `"sftp": true`, none by default; the web route of the mailbox gets an `ip-restriction` with the same list); 22, 9091 and 80 (ACME) are not touched. Without a URL, only the redirect is new.
 - [ ] **Step 5:** ACME: `refresquito-acme` adds the names of `/var/lib/refresquito-gateway/names`, when it exists, to `REFRESQUITO_TLS_NAMES`, dropping (with a log line) those that do not resolve yet, so one missing name does not block the rest. The pull runs `refresquito-acme renew-if-due` when `names` changed.
 - [ ] **Step 6:** Run the tests and `shellcheck` on the shell files. Expected: PASS, no finding.
 - [ ] **Step 7:** Commit: `apisix 0.1.6: pull the gateway file, report, firewall by sources`.
@@ -234,6 +235,7 @@ def test_names_are_the_route_hosts_sorted(self): ...
   - two programmes with the same ids: each host name reaches its fake upstream; a JWT of the consumer of one gets 403 on the other; an address in the `sources` of only one gets 403 on the other;
   - a wrong part of one programme: the other one takes its change;
   - 443 answers from an address of `sources`; from another network namespace it does not; 22 still does;
+  - with the mailbox on: 2022 answers to a source with `sftp` and not to one of another programme without it;
   - the access log has the real client address;
   - a file with `coraza-filter` is refused and the routes stay;
   - the server stopped, then a container restart: the routes stay;
