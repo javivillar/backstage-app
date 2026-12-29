@@ -132,7 +132,7 @@ Cases, with their fragment:
 | `coraza-filter` in a route, a service, a plugin_config, a consumer, a consumer_group and a global_rule (six cases) | `coraza-filter is set by the platform` |
 | `serverless-pre-function` in a plugin_config | `serverless-pre-function is not allowed` |
 | `script`, and `filter_func`, in a route | `code is not allowed` |
-| `key-auth` with a literal `key` | `consumers/app: key must be a reference` |
+| `key-auth` with a literal `key`; with `$ENV://X`; with `$secret://vault/1/a/b` | `consumers/app: key must be a reference`; for the other two `not available yet` (APISIX takes the text of a reference it cannot resolve as the key itself, and that text is in git) |
 | non-empty `ssls`, `secrets`, `stream_routes` | `not available yet` |
 | `part` `boxer` in a file of `nato` | `boxer is not a programme of nato` |
 | in `cistest`, an upstream node that is the edge proxy of `sirtap`; in `zone`, one that is not a component | `is not the edge proxy of nato/cistest`; `is not a component` |
@@ -171,7 +171,7 @@ def test_same_host_in_two_parts(self):
 An own `ip-restriction` of a route is refused: the platform sets it from `sources`. Every reference the prefix must follow is listed in the library as one constant, `REFERENCES`, `traffic-split` upstreams included.
 
 - [ ] **Step 2:** Run `python3 tests/unit/test_gatewaylib.py`. Expected: FAIL, no module `gatewaylib`.
-- [ ] **Step 3:** Implement the library. Validate each resource against `schema["main"][...]` and each plugin against `schema["plugins"][name]["schema"]` with `jsonschema.Draft4Validator`, after removing `refresquito`; Lua exports an empty array as `{}`, so treat `{}` as `[]` where the schema asks for an array.
+- [ ] **Step 3:** Implement the library. Validate each resource against `schema["main"][...]` and each plugin against `schema["plugins"][name]["schema"]` with `jsonschema.Draft7Validator` (Draft 4 ignores `const`, `if` and `exclusiveMinimum`), with the schema defaults filled in first, as APISIX does, after removing `refresquito`; Lua exports an empty array as `{}`, so treat `{}` as `[]` where the schema asks for an array.
 - [ ] **Step 4:** Run it again. Expected: PASS.
 - [ ] **Step 5:** Commit: `apisix: gatewaylib, the rules of a gateway file`.
 
@@ -249,6 +249,7 @@ def test_names_are_the_route_hosts_sorted(self): ...
 - [ ] **Step 2:** Run `python3 tests/unit/test_gateway_pull.py`. Expected: FAIL, file not found.
 - [ ] **Step 3:** Implement the pull. TLS verified against the system store. Limit the answer to 1 MB. Write `current.json` with a rename, only after the render succeeded. After every change of `apisix.yaml` (this pull, the render and the TLS hook) reload nginx gracefully in the container, with `worker_shutdown_timeout 60s` in `config.yaml`; never when the content is the same. Three seconds after a change, look in the journal of `apisix` for a rejected item since the write; if there is one, the result is `failed` with that line.
 - [ ] **Step 4:** Implement the firewall. nftables/ufw `before.rules` redirects TCP 443 to 9443. With a gateway URL, the rules of net-80 for 9080 and 9443 are removed and 9443, and 2022 when the mailbox is on, are opened only to the union of the `sources` of every part (2022: only the sources with `"sftp": true`, none by default; the web route of the mailbox gets an `ip-restriction` with the same list); 22, 9091 and 80 (ACME) are not touched. Without a URL, only the redirect is new.
+The pull also refuses a part that claims a name of `APISIX_SFTPGO_HOSTS`: it belongs to the mailbox (test `test_mailbox_host_is_refused`).
 - [ ] **Step 5:** ACME: `refresquito-acme` adds the names of `/var/lib/refresquito-gateway/names`, when it exists, to `REFRESQUITO_TLS_NAMES`, dropping (with a log line) those that do not resolve yet, so one missing name does not block the rest. The pull runs `refresquito-acme renew-if-due` when `names` changed.
 - [ ] **Step 6:** Run the tests and `shellcheck` on the shell files. Expected: PASS, no finding.
 - [ ] **Step 7:** Commit: `apisix 0.1.6: pull the gateway file, report, firewall by sources`.
