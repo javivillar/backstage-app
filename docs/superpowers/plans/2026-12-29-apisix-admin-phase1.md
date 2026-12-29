@@ -66,6 +66,8 @@ The spec depends on four behaviours nobody has seen. Run the pinned APISIX conta
 - Each rewrite of `apisix.yaml` leaks that memory again and the 4th or 5th ends in 503: **every change of the file is followed by a graceful `openresty -s reload`**.
 - Changes must not pile up: 845 MB warm, 1291 at the peak of one reload, 2558 after two with requests held, 3 GB after three. **No new change is applied while a worker of the previous one is still shutting down.** An APISIX VM needs 4 GB or more.
 - A comma in the target of an exception injects actions (`ctl:ruleEngine=Off` let the attack pass) and `/.*/` silences a rule everywhere: the allow-list of Task 2 is a security control, matched on the whole string (`re.fullmatch`).
+- **One WAF context per route, not per client.** APISIX builds a Coraza context (10.6 MB per worker) for each (route, consumer) pair, refused consumers included: 112 MB with 1 consumer, 419 with 30, 470 after 5 refused. The image replaces one line of `apisix/wasm.lua` (`get_plugin_ctx_key` returns a constant, since the contexts already live in the plugin conf table of the route): 111 MB with 1 and 108 with 30; 6000 requests with forced collection and 6 reloads without a fault. Coraza **stays in the access phase**: in rewrite it would also see unauthenticated requests, but with jwt-auth it stopped running phases 2 and 3 on later requests (cause unknown).
+- Rules on responses only log: a phase 3 `deny` still answers 200, today too.
 - Coraza lines carry no route id: the access log gets `route=` and both share the request id.
 - A `Host` that is an IP address is blocked in On: tests use a host name.
 
@@ -217,6 +219,19 @@ def test_without_a_file_nothing_changes(self): ...  # equal to the fixture rende
 - [ ] **Step 4:** Run it again. Expected: PASS, old tests included.
 - [ ] **Step 5:** Commit: `apisix: render a gateway file, Coraza per route`.
 
+### Task 3b: One WAF context per route (refresquito-images, after Task 4)
+
+**Files:**
+- Create: `hardening/roles/apisix/files/lua/apisix/wasm.lua` (the file of APISIX 3.19.0 with one line changed and a comment that says why)
+- Modify: `hardening/roles/apisix/tasks/main.yml`, the quadlet or `config.yaml` if the path needs it, `defaults/main.yml` (`apisix_wasm_lua_sha256`), `refresquito-apisix-check`
+- Test: `tests/unit/test_apisix_wasm_patch.py`
+
+- [ ] **Step 1: Write the failing tests:** the file differs from the pinned original in that function only (the original is a fixture with its sha256); the build task compares the sha256 of `/usr/local/apisix/apisix/wasm.lua` **in the container image** and fails if it changed, so an APISIX upgrade cannot be silently shadowed.
+- [ ] **Step 2:** Run them. Expected: FAIL.
+- [ ] **Step 3:** Implement: `extra_lua_path` finds the copy first, read-only, owned by root.
+- [ ] **Step 4:** Run them, and all of `tests/unit`. Expected: PASS.
+- [ ] **Step 5:** Commit: `apisix: one Coraza context per route, whatever the clients`.
+
 ### Task 4: Pull, apply, report, and who gets in (refresquito-images)
 
 **Files:**
@@ -268,6 +283,8 @@ With a gateway file, `render(env, gateway, mailbox_sources=())` writes the web r
 - [ ] **Step 1:** Write the smoke script. A local https server with a throw-away CA plays the host. Checks, each one `check "<name>" "<command>"` as in `smoke-in-vm-apisix.sh`:
   - SQL injection: 200 and logged on route `b`, 403 on route `a`, same VM;
   - the exception silences 942100 on `query` of route `a`, still 403 on `id`;
+  - 30 clients and 5 refused ones on one route: the memory of each worker grows by one context, not by 35; the same on a route with `service_id` and on one with `plugin_config_id`; an attack in the body is still 403 for each client after a first clean request;
+  - 2000 requests at a time over several routes with 30 clients: no 5xx, and every `[error]` line of the log is read and explained;
   - the same with an argument `a.b`, one `a-b` and the header `X-Test-Id` (the allow-list admits `.` and `-`, the spike did not try them): each exception silences only its own name. If one does not, take that character out of the allow-list;
   - two programmes with the same ids: each host name reaches its fake upstream; a JWT of the consumer of one gets 403 on the other; an address in the `sources` of only one gets 403 on the other;
   - a wrong part of one programme: the other one takes its change;
