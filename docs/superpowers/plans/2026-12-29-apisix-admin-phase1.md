@@ -64,6 +64,8 @@ The spec depends on four behaviours nobody has seen. Run the pinned APISIX conta
 - Exception: `SecAction "id:<9001001+n>,phase:1,pass,nolog,ctl:ruleRemoveTargetById=<rule>;<target>"` before the CRS include; paranoia: `SecAction "id:9000900,phase:1,pass,nolog,setvar:tx.blocking_paranoia_level=<n>"`.
 - About 11 MB per route and worker (869 MB with 30 routes): one WAF configuration per route is fine, **at most 30 routes per gateway** (`max_routes`).
 - Each rewrite of `apisix.yaml` leaks that memory again and the 4th or 5th ends in 503: **every change of the file is followed by a graceful `openresty -s reload`**.
+- Changes must not pile up: 845 MB warm, 1291 at the peak of one reload, 2558 after two with requests held, 3 GB after three. **No new change is applied while a worker of the previous one is still shutting down.** An APISIX VM needs 4 GB or more.
+- A comma in the target of an exception injects actions (`ctl:ruleEngine=Off` let the attack pass) and `/.*/` silences a rule everywhere: the allow-list of Task 2 is a security control, matched on the whole string (`re.fullmatch`).
 - Coraza lines carry no route id: the access log gets `route=` and both share the request id.
 - A `Host` that is an IP address is blocked in On: tests use a host name.
 
@@ -123,7 +125,7 @@ Cases, with their fragment:
 | a host outside `<label>.<zone>.<segregation>.<domain>`, one with two labels, one with a wildcard | `host` |
 | host label `acme` | `reserved` |
 | two routes with the same host, uri, methods and priority | `same as route` |
-| an exception with no reason; with target `ARGS:a b`; with `ARGS:x"`; with rule `942` | `exception` |
+| an exception with no reason; with rule `942`; with target `ARGS:a b`, `ARGS:x"`, `ARGS:q,ctl:ruleEngine=Off`, `ARGS:/.*/`, `ARGS:a;b`, `ARGS:a\|b`, `ARGS:q` + newline (one case each) | `exception` |
 | `sources` with `0.0.0.0/0`; with an origin `internet` | `sources` |
 | `"sftp": true` in a source of a U2M file | `sftp only enters by m2m` |
 | two wrong routes | both route ids, in one error |
@@ -218,6 +220,7 @@ def test_refused_file_keeps_the_last_good(self): ...         # apply not called;
 def test_unreachable_host_keeps_the_last_good(self): ...     # URLError: apply not called, exit 0, one warning line
 def test_one_refused_part_does_not_stop_the_others(self): ... # result "refused", detail starts with "cistest:", sirtap applied
 def test_304_does_not_write(self): ...
+def test_change_waits_for_the_old_workers(self): ... # old workers still draining: nothing written, result "ok" with the old digest, applied at the next run
 def test_404_withdraws_the_routes(self): ...                 # the file left git: health route only, sources empty
 def test_403_and_500_keep_the_last_good(self): ...
 def test_reboot_without_host_uses_current_json(self): ...
@@ -357,7 +360,7 @@ The three Wazuh keys only when the zone has `[gateways.wazuh.<zone>]`.
 **Interfaces:**
 - Consumes: `gateway_context` (Task 8), image `refresquito-apisix-coraza-ubuntu2404-0.1.6`.
 
-- [ ] **Step 1: Add the failing checks**: the module of an `apisix` declares `variable "gateway_context"` with default `{}` and merges `lookup(var.gateway_context, "u2m", {})` (or `m2m`) into the context; a value of `componentContext` wins over it; `REFRESQUITO_TLS_NAMES` is `<vm>.<zone>.<segregation>.<domain>`; no other component mentions the variable; a second `apisix` of the same traffic in a segregation fails with `only one APISIX u2m`.
+- [ ] **Step 1: Add the failing checks**: the module of an `apisix` declares `variable "gateway_context"` with default `{}` and merges `lookup(var.gateway_context, "u2m", {})` (or `m2m`) into the context; a value of `componentContext` wins over it; `REFRESQUITO_TLS_NAMES` is `<vm>.<zone>.<segregation>.<domain>`; no other component mentions the variable; a second `apisix` of the same traffic in a segregation fails with `only one APISIX u2m`; `memory_mb` 2048 is no longer in the list of `apisix`.
 - [ ] **Step 2:** Run `bash charts/console-vms-oneke/tests/render-test.sh`. Expected: the new checks FAIL.
 - [ ] **Step 3:** Implement. Read PR #613 (`console-vms-oneke 0.4.2`, image 0.1.5) first: this replaces it; do not close it without the owner.
 - [ ] **Step 4:** Run the script and `gen-techdocs.py`. Expected: PASS, no pending change. Commit: `console-vms-oneke: gateway configuration by zone, APISIX 0.1.6`.
