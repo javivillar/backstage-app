@@ -1,6 +1,6 @@
 # Platform console: administration of the APISIX + Coraza gateways (U2M and M2M)
 
-Date: 2026-12-29 · Status: draft, builder check done, two answers of the owner pending (section 9) · Repos: backstage-app (console), opennebula (host),
+Date: 2026-12-29 · Status: complete, builder check done, awaiting the owner's approval · Repos: backstage-app (console), opennebula (host),
 refresquito-images (APISIX image), refresquito-services (`charts/console-vms-oneke`)
 
 Takes over sections 2 and 3 (state and Coraza mode of APISIX) of the parked design
@@ -21,7 +21,11 @@ place, and **every change is a pull request**.
 - The platform team also declares the **route of each application** (option A). A cluster portal does not ask for routes.
 - The same configuration the APISIX Dashboard allows, if possible, from the console.
 - APISIX **pulls** its configuration; it does not travel in the VM context.
-- **Two configurations of APISIX and Coraza: one for U2M and one for M2M.**
+- **Two configurations of APISIX and Coraza: one for U2M and one for M2M**, different from each other.
+- Each zone has one APISIX U2M and one APISIX M2M, **shared by the programmes of the zone**: those of `nato` receive the
+  traffic for `nato/cistest` and `nato/sirtap`. **No high availability.**
+- Traffic enters **through the tunnel between sites and from the local network**, on both.
+- Wazuh is one per programme today; in the future there may be only one per zone.
 
 ## Goals
 
@@ -91,9 +95,8 @@ configuration/gateways/<zone>-<landing|integration>-u2m.json
 configuration/gateways/<zone>-<landing|integration>-m2m.json
 ```
 
-**One VM per type and segregation (my call)**: the internal DNS keeps one address per name and ACME validates the VM the
-name resolves to, so a second VM would get neither traffic nor certificate. High availability needs a shared address
-and is a later design; the console refuses a second APISIX of the same type. A pull request changes one of the two
+**One VM per type and segregation (owner: no high availability)**: the internal DNS keeps one address per name and ACME validates the VM the
+name resolves to, so a second VM would get neither traffic nor certificate. The console refuses a second APISIX of the same type. A pull request changes one of the two
 files, never both. A missing file means only the health route, as today.
 
 | | U2M (people) | M2M (machines) |
@@ -109,6 +112,7 @@ Those are the defaults of a new route, editable; both start in **DetectionOnly**
 ```json
 {
   "zone": "occar", "program": "landing", "traffic": "u2m",
+  "sources": [ { "name": "office", "origin": "local", "cidr": "192.0.2.0/24" } ],
   "waf": { "mode": "DetectionOnly", "paranoia": 1, "body_kb": 1024, "max_args": 1000 },
   "routes": [ {
     "id": "example", "hosts": ["example.occar.landing.iaas.refresquito.io"], "uri": "/*",
@@ -123,7 +127,7 @@ Those are the defaults of a new route, editable; both start in **DetectionOnly**
 }
 ```
 
-Everything outside `waf` and `refresquito` is the native APISIX object. `refresquito` is what the platform adds; the
+Everything outside `sources`, `waf` and `refresquito` is the native APISIX object. `refresquito` is what the platform adds; the
 image removes it before APISIX sees the file. The WAF of a route inherits from the file.
 
 ### 2. Path of a change
@@ -193,7 +197,7 @@ console checks first to help, and the image checks again.
 - **Going to On** shows first what would have been blocked in the last 7 days on that route: requests, rules, client
   addresses. With no traffic seen it says so and asks for confirmation.
 - **From a detection to an exception**: "Create exception" on a detected rule fills in route, rule and argument.
-- **Data** (section 9, question 2): the Coraza lines reach Wazuh when the VM has `WAZUH_MANAGER`; the backend reads them from the
+- **Data** (section 9): the Coraza lines reach Wazuh when the VM has `WAZUH_MANAGER`; the backend reads them from the
   indexer with a read-only account. The image must log the route id and the
   client address in each line (today the address comes empty). Without Wazuh the screen says that
   there is no data, never "0 attacks".
@@ -206,7 +210,7 @@ Platform › Interconnection keeps its page; each APISIX gets **Administer**, wh
 ```
 Gateways › occar/landing        [ U2M ]  M2M
  apisix-u2m-0 running · WAF loaded · applied = git · 3 min ago          1 change asked for (PR)
- Routes | Coraza | Clients | Plugins | Certificates and others | YAML | History
+ Routes | Access | Coraza | Clients | Plugins | Certificates and others | YAML | History
  Route      Host                 Destination      Coraza       ClamAV   24 h
  example    example.occar…       occar/<prog>     Detection    no       12 detected
  [Add route]
@@ -215,6 +219,7 @@ Gateways › occar/landing        [ U2M ]  M2M
 | Tab | Resources |
 |---|---|
 | Routes | routes, services, upstreams, stream_routes |
+| Access | sources: who may enter, local network or tunnel |
 | Coraza | policy of the file, mode per route, exceptions, detections |
 | Clients | consumers, credentials, consumer_groups |
 | Plugins | global_rules, plugin_configs, plugin_metadata |
@@ -242,11 +247,11 @@ for M2M, which need no shared secret, and decide the store only if a key is real
 
 Each one works by itself, has its own plan and is tested on a VM.
 
-0. **Prerequisites (owner)**: a zone with a gateway and a programme. Proposal: `nato/landing`, with `nato/cistest` as
-   destination. Decide what to do with the three `nato/integration` requests.
+0. **Prerequisites (owner)**: a zone with a gateway and a programme. Proposal: `nato/landing`, with routes
+   to `nato/cistest` and `nato/sirtap`. Decide what to do with the three `nato/integration` requests.
 1. **Path**: image (all resource types, digest check, WAF per route, fixed plugins, report, names to ACME, schema
    export), context by zone, host service and DNS. Proven with a hand-written file: U2M and M2M route, broken file, host stopped.
-2. **Console: Routes and Coraza**, state, YAML, History.
+2. **Console: Routes, Access and Coraza**, state, YAML, History.
 3. **Console: Clients, Plugins, Certificates and others.**
 
 ### 8. Tests that must pass
@@ -256,19 +261,30 @@ Each one works by itself, has its own plan and is tested on a VM.
 - A broken file, an unreachable host and a reboot with the host stopped: the gateway keeps its routes.
 - A U2M change leaves the applied digest of M2M as it was.
 - The gateway of another segregation gets 403 for the file.
+- Two programmes behind the same gateway: each host name reaches its own, and a WAF change in one leaves the other alone.
+- A client outside `sources` cannot connect; one inside is logged with its real address.
 - An exception stops one rule on one argument of one route, and the same attack elsewhere is still detected.
 
-### 9. Open for the owner
+### 9. Entry and Wazuh
 
-1. **Who enters through each gateway.** There is no Traefik in front of a landing zone and APISIX listens on 9443.
-   Proposal: 443 straight to APISIX (redirect on the VM), with the allowed source networks declared in each file: U2M
-   the networks of the users, M2M only the declared addresses.
-2. **Which Wazuh receives the detections of a zone.** Proposal: one of the same zone. A zone without Wazuh has routes and
-   modes, but no detections nor the preview before On.
+**Entry.** Nothing stands in front of a landing zone: clients reach APISIX directly on 443 (the VM redirects it to 9443).
+Each file declares its `sources`, a list of networks with a name and an origin (`local` or `tunnel`); the firewall of the
+VM lets in only those. U2M: the networks of the users and of the other site. M2M: only the addresses of the systems that
+call. An empty list lets nobody in. The client address is the one of the connection, so `X-Forwarded-For` is not trusted
+from anybody; with the tunnel, the gateway of the other site is the one address trusted for it. The tunnel is not built
+yet: its sources can be declared, and only `local` is tested in this design. The host must keep the client address
+towards the gateways (phase 1 proves it: without it neither `sources` nor the limits per address work).
+
+**Wazuh.** An agent reports to one manager, and a gateway serves several programmes. So `network.toml` names **one Wazuh
+per zone** for its gateways: today the one of a programme of that zone (`nato`: `nato/sirtap`, my call), later the
+one of the zone, by changing that value. The host derives from it the context of the VMs and the exception to the manager.
+The team of that Wazuh sees the detections of the other programmes of the zone: same classification, but known and
+accepted here. Each detection carries route and target programme, so the screen filters by programme. The console reads
+the indexer of that Wazuh. A zone without Wazuh (`occar` today) has routes and modes, but no detections nor preview.
 
 **Rollout**: the new image means recreating the gateway VMs (they hold no data). Never without the owner's OK.
 
 ## Left to the builder
 
-The https server and its unit, field names inside `refresquito`, the form library, the layout of the pages, the shape
-of the Wazuh query, and how the CI gets the schemas.
+The https server and its unit, field names inside `refresquito`, the form library, the layout of the pages, and the
+shape of the Wazuh query.
