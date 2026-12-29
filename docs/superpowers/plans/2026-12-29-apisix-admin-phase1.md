@@ -384,6 +384,7 @@ and for the publisher: the bundle never passes 1 MB, the limit of the image: the
 ```json
 {"u2m": {"APISIX_GATEWAY_URL": "https://config.nato.landing.<domain>:8444/u2m.json",
          "REFRESQUITO_ACME_URL": "…", "REFRESQUITO_CA_ROOT_B64": "…", "REFRESQUITO_ACME_HTTP01_FROM": "…",
+         "REFRESQUITO_TLS_DOMAIN": "nato.landing.<domain>",
          "WAZUH_MANAGER": "…", "WAZUH_EVENT_PORT": "…", "WAZUH_ENROLL_PORT": "…"},
  "m2m": {"…": "the same with /m2m.json"}}
 ```
@@ -404,10 +405,10 @@ The three Wazuh keys only when the zone has `[gateways.wazuh.<zone>]`.
 **Interfaces:**
 - Consumes: `gateway_context` (Task 8), image `refresquito-apisix-coraza-ubuntu2404-0.1.6`.
 
-- [ ] **Step 1: Add the failing checks**: the module of an `apisix` declares `variable "gateway_context"` with default `{}` and merges `lookup(var.gateway_context, "u2m", {})` (or `m2m`) into the context; a value of `componentContext` wins over it; `REFRESQUITO_TLS_NAMES` is `<vm>.<zone>.<segregation>.<domain>`; no other component mentions the variable; a second `apisix` of the same traffic in a segregation fails with `only one APISIX u2m`; `memory_mb` 2048 is no longer in the list of `apisix`.
+- [ ] **Step 1: Add the failing checks**: the module of an `apisix` declares `variable "gateway_context"` with default `{}` and merges `lookup(var.gateway_context, "u2m", {})` (or `m2m`) into the context; a value of `componentContext` wins over it; `REFRESQUITO_TLS_NAMES` is `<vm>.` + `REFRESQUITO_TLS_DOMAIN` of the gateway context, and is not set when that key is missing; no other component mentions the variable; a second `apisix` of the same traffic in a segregation fails with `only one APISIX u2m`; `memory_mb` 2048 is no longer in the list of `apisix`.
 - [ ] **Step 2:** Run `bash charts/console-vms-oneke/tests/render-test.sh`. Expected: the new checks FAIL.
-- [ ] **Step 3:** Implement. Read PR #613 (`console-vms-oneke 0.4.2`, image 0.1.5) first: this replaces it; do not close it without the owner.
-- [ ] **Step 4:** Run the script and `gen-techdocs.py`. Expected: PASS, no pending change. Commit: `console-vms-oneke: gateway configuration by zone, APISIX 0.1.6`.
+- [ ] **Step 3:** Implement, **with the image still at 0.1.4**. Changing the image swaps the root disk of the four APISIX VMs already declared (OpenNebula provider 1.6.0, `on_disk_change`), so it is a separate step of Task 10, with the owner's OK; it replaces PR #613 (image 0.1.5), which stays open until then.
+- [ ] **Step 4:** Run the script and `gen-techdocs.py`. Expected: PASS, no pending change. Commit: `console-vms-oneke: gateway configuration by zone`.
 
 ### Task 10: Live test, with the owner
 
