@@ -221,6 +221,10 @@ console checks first to help, and the image checks again.
   `fault-injection`, `example-plugin`), `public-api`, and loggers towards addresses outside the platform. Authentication,
   `redirect`, limits, CORS and rewrites are in. A plugin enters the list with a test that the WAF still sees the request.
 - The fixed plugins win over **all** those places, not only over the route.
+- **`_meta` is refused in every plugin**: in APISIX any plugin accepts there a Lua function, a new priority or a condition,
+  enough to go round the WAF or an authentication. For the same reason a consumer carries only its credential and its
+  limits (its plugins replace those of the route), and destinations are only declared as upstreams, never inside a route
+  or a plugin.
 - **No secret values**: fields known to hold one (keys, passwords, tokens, private keys) only accept a reference.
 - A WAF exception names one rule id, a route and a reason. Never the whole CRS. An expiry date is optional; an expired
   one is flagged on the screen, not removed by itself.

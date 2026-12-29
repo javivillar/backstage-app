@@ -88,7 +88,24 @@ The spec depends on four behaviours nobody has seen. Run the pinned APISIX conta
   - `bundle(raw: bytes) -> dict[str, bytes]`: part → its JSON bytes, from `{"parts": {...}}`; `GatewayError` if it is not that
   - `facts` (host only): `{"domain": str, "targets": {"nato/cistest": "10.102.2.10"}, "components": ["10.102.4.0/24"]}`; with `None` (the image) the target addresses are not checked
 
-`gateway-policy.json` holds `allowed_plugins`, `auth_plugins`, `secret_fields` (plugin → fields, from `encrypt_fields`) `max_routes` (30) and `reserved_labels` (`platform`, `acme`, `config`). `allowed_plugins` is the `plugins:` list of `config.yaml` **minus**: every `serverless-*`, `ext-plugin-*`, `ai*`, `*-logger`, `*-logging`; and `inspect`, `example-plugin`, `mocking`, `fault-injection`, `public-api`, `aws-lambda`, `azure-functions`, `openwhisk`, `openfunction`, `datadog`, `lago`, `loggly`, `syslog`, `sls-logger`, `tencent-cloud-cls`, `zipkin`, `echo`, `mcp-bridge`, `openapi-to-mcp`, `chaitin-waf`, `forward-auth`, `opa`, `proxy-mirror`, `kafka-proxy`, `http-dubbo`, `degraphql`, `dingtalk-auth`, `feishu-auth`, and the four fixed ones.
+`gateway-policy.json` holds `allowed_plugins`, `auth_plugins`, `secret_fields` (plugin → fields, from `encrypt_fields`) `max_routes` (30) and `reserved_labels` (`platform`, `acme`, `config`). `allowed_plugins` is the `plugins:` list of `config.yaml` **minus**: every `serverless-*`, `ext-plugin-*`, `ai*`, `*-logger`, `*-logging`; and `inspect`, `example-plugin`, `mocking`, `fault-injection`, `public-api`, `aws-lambda`, `azure-functions`, `openwhisk`, `openfunction`, `datadog`, `lago`, `loggly`, `syslog`, `sls-logger`, `tencent-cloud-cls`, `zipkin`, `echo`, `mcp-bridge`, `openapi-to-mcp`, `chaitin-waf`, `forward-auth`, `opa`, `proxy-mirror`, `kafka-proxy`, `http-dubbo`, `degraphql`, `dingtalk-auth`, `feishu-auth`, `body-transformer` (its templates run Lua), `wolf-rbac`, `authz-casdoor`, `cas-auth`, `saml-auth`, `ldap-auth`, `ldap-auth-advanced`, `clamav-scan` (set by `refresquito.clamav`), `ip-restriction` (set from `sources`), and the four fixed ones.
+
+**Closed doors** (read in the source of APISIX 3.19; each one gets a case in `gateway-cases.json`):
+
+| Door | Rule | Problem |
+|---|---|---|
+| `_meta` in **any** plugin: `pre_function` runs Lua, `priority` moves it before the WAF, `filter` and `disable` skip an authentication | refused at any depth, `multi-auth` and `workflow` included | `_meta is not allowed` |
+| the plugins of a consumer or a consumer_group replace those of the route | a consumer only has auth plugins and `limit-*`; a group only `limit-*` | `is not allowed in a consumer` |
+| plugins nested in `multi-auth` (`auth_plugins`) and `workflow` (`actions`) | checked as any other, secrets included | the fragment of the plugin |
+| an upstream written inside a route, a service or `traffic-split` | only `upstream_id` | `use upstream_id` |
+| `discovery_type`, `service_name`, or a `tls` client key in an upstream | refused | `is not allowed in an upstream` |
+| a route without `hosts`, or with `host`, `remote_addr(s)` or `script_id` | `hosts` with at least one name; the others refused | `hosts` / `is not allowed in a route` |
+| `anonymous_consumer` in an auth plugin | refused | `anonymous_consumer` |
+| `consumer-restriction` with a `type` other than `consumer_name`, a `blacklist` or `allowed_by_methods` | refused; the final one is always written by `merge` | `consumer-restriction` |
+| `limit-*` with a `policy` other than `local`; `oas-validator` with `spec_url` | refused | `only the local policy`; `spec_url` |
+| `openid-connect` and `authz-keycloak` addresses outside `https://<name>.<domain>` | refused when `facts` is given | `is outside the platform` |
+
+An authentication may come from the route, its service or its `plugin_config`: the checks of M2M and the `consumer-restriction` look at the three together.
 
 - [ ] **Step 1: Write the failing tests.** `gateway-cases.json` is a list of `{"name", "file", "facts", "problems"}`; `problems` are fragments that must each appear in one problem, `[]` = valid. The console reuses this file in phase 2. The test runs every case:
 
@@ -142,6 +159,7 @@ def test_equal_ids_do_not_clash(self):
 def test_consumers_of_one_do_not_enter_the_other(self):
     self.assertEqual(route("cistest_api")["plugins"]["consumer-restriction"]["whitelist"], ["cistest_app"])
 def test_own_restriction_only_narrows(self): ...      # a whitelist of the file keeps only its own consumers, renamed
+def test_auth_inherited_from_a_service_also_gets_the_restriction(self): ... # and from a plugin_config
 def test_sources_per_programme(self):
     self.assertEqual(route("cistest_api")["plugins"]["ip-restriction"]["whitelist"], ["192.0.2.0/24"])
 def test_shared_limit_groups_are_prefixed(self): ...  # limit-count "group": "g" -> "cistest_g"
