@@ -289,6 +289,26 @@ pass without inspection, also in On; (B) a JSON body of 81 levels stops the Cora
 - [ ] **Step 5:** `refresquito-apisix-check` tries the self-test on every worker and reports the memory and the reloads.
 - [ ] **Step 6:** Docs, with the limits for applications. Commit: `apisix: a request body cannot stop Coraza or make it look away`.
 
+### Task 4c: A change of routes does not make the requests wait (image, added 2026-12-29, chosen by the owner)
+
+Evidence and prototype (not reviewed, with counters of its bench): `no-reload-spike.md` in the workspace of this plan. Today each reload makes
+all requests wait 8 to 13 s while the workers load Coraza. It starts from the result of Task 4b and keeps all its protections. One reload for each change stays.
+
+**Files:** `lua/apisix/wasm.lua`, `refresquito-apisix-render`, `refresquito-apisix-gateway` (the pull), the build check of the replaced APISIX files, `docs/apisix-coraza.md`, tests in `tests/unit/`.
+
+**Interfaces:** each worker writes one journal line when all kinds of objects have the version of the file and their contexts exist: `refresquito: version <V> in use, refused: <kind/id list or none>`. The pull reads only this form, from the error channel, as it reads the refusals today.
+
+- [ ] **Step 1:** Tests that fail today, on the real APISIX with the real wasm: a reload with 30 routes under constant traffic, longest wait under 1 s and no failed request, with 2 CPUs and with 1; a refused change (route, consumer, Coraza directive) is found and the previous file is back; two writes within one second, both workers use the second.
+- [ ] **Step 2:** `wasm.lua`: the Coraza contexts are kept by the text of their configuration; one that no object names is deleted, never while a request uses it. A request ends with the context it began with.
+- [ ] **Step 3:** `wasm.lua`: the module and the contexts are loaded in the nginx master (`init_by_lua`). An error there (bad directive, broken YAML, missing file) never stops the master; the route answers 503 in On, not uninspected.
+- [ ] **Step 4:** The render gives each written file a later whole second as mtime.
+- [ ] **Step 5:** The pull waits for the version line of every current worker in place of "began after the reload"; no line within the time limit counts as "not known", as today. On a refusal it writes the previous file at once.
+- [ ] **Step 6:** The memory watch of Task 4b is right after a fork (RSS or touching mappings, not the biggest mapping). Its tests and all those of 4b pass again with the module in the master.
+- [ ] **Step 7:** Docs: what still pauses (start, restart, `config.yaml`, 3 to 4 s of slow answers when the WAF text of all routes changes); `unique_id` of Coraza repeats between workers, `request_id` does not. The checksum of the replaced APISIX file stays in the build.
+- [ ] **Step 8:** Commit: `apisix: a change of routes does not make the requests wait`.
+
+In the VM (Task 5): longest wait of a reload under traffic, HTTP/2 and TLS under load, a transfer through the stream of the mailbox that is open during a reload, `clamav-scan`, a worker killed, and memory after 12 reloads.
+
 ### Task 5: Build the image and prove it on a VM (refresquito-images)
 
 **Files:**
