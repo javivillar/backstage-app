@@ -363,7 +363,7 @@ def test_report_is_sanitised(self): ...                 # vm name ^[a-z0-9-]{1,6
 def test_slow_client_does_not_block_another(self): ...  # a client that sends nothing; timeout 10 s
 ```
 
-and for the publisher: a refused file keeps the published one and lists its problems; a deleted file is withdrawn; `enabled = false` publishes nothing and removes the unit; the leaf certificate is reissued with less than 10 days left.
+and for the publisher: the bundle never passes 1 MB, the limit of the image: the part that grew is refused, not the others; the published version of a part is checked again with the network of today: if its programme left the zone it is withdrawn, any other problem is only listed; a refused file keeps the published one and lists its problems; a deleted file is withdrawn; `enabled = false` publishes nothing and removes the unit; the leaf certificate is reissued with less than 10 days left.
 
 - [ ] **Step 2:** Run both test files. Expected: FAIL.
 - [ ] **Step 3:** Implement the server: `ThreadingHTTPServer`, TLS 1.2+, one certificate per segregation chosen by SNI. The segregation is decided by the **client address**, never by the name asked.
