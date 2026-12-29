@@ -284,6 +284,7 @@ With a gateway file, `render(env, gateway, mailbox_sources=())` writes the web r
   - SQL injection: 200 and logged on route `b`, 403 on route `a`, same VM;
   - the exception silences 942100 on `query` of route `a`, still 403 on `id`;
   - 30 clients and 5 refused ones on one route: the memory of each worker grows by one context, not by 35; the same on a route with `service_id` and on one with `plugin_config_id`; an attack in the body is still 403 for each client after a first clean request;
+  - `package.searchpath` in the running container finds the copy of `apisix/wasm.lua` of the image, not the built-in one (add it to `tests/smoke-in-vm-apisix.sh`), and `refresquito-apisix-check` passes with the podman of the VM;
   - 2000 requests at a time over several routes with 30 clients: no 5xx, and every `[error]` line of the log is read and explained;
   - the same with an argument `a.b`, one `a-b` and the header `X-Test-Id` (the allow-list admits `.` and `-`, the spike did not try them): each exception silences only its own name. If one does not, take that character out of the allow-list;
   - two programmes with the same ids: each host name reaches its fake upstream; a JWT of the consumer of one gets 403 on the other; an address in the `sources` of only one gets 403 on the other;
