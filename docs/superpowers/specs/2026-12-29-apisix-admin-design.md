@@ -1,6 +1,6 @@
 # Platform console: administration of the APISIX + Coraza gateways (U2M and M2M)
 
-Date: 2026-12-29 · Status: design, awaiting the owner's approval · Repos: backstage-app (console), opennebula (host),
+Date: 2026-12-29 · Status: draft, builder check done, two answers of the owner pending (section 9) · Repos: backstage-app (console), opennebula (host),
 refresquito-images (APISIX image), refresquito-services (`charts/console-vms-oneke`)
 
 Takes over sections 2 and 3 (state and Coraza mode of APISIX) of the parked design
@@ -91,8 +91,10 @@ configuration/gateways/<zone>-<landing|integration>-u2m.json
 configuration/gateways/<zone>-<landing|integration>-m2m.json
 ```
 
-Every APISIX VM of that type in the segregation (`apisix-u2m-0`, `-1`...) applies the same file. A pull request changes
-one of the two, never both. A missing file means only the health route, as today.
+**One VM per type and segregation (my call)**: the internal DNS keeps one address per name and ACME validates the VM the
+name resolves to, so a second VM would get neither traffic nor certificate. High availability needs a shared address
+and is a later design; the console refuses a second APISIX of the same type. A pull request changes one of the two
+files, never both. A missing file means only the health route, as today.
 
 | | U2M (people) | M2M (machines) |
 |---|---|---|
@@ -145,23 +147,43 @@ An invalid file is not published: the previous one stays and the reason goes to 
 error text). The host keeps the last report per VM and puts it in `topology.json`. No new path towards the console.
 
 **What a route needs besides APISIX** goes in the same pull request or is derived by the host:
-- the `[[exception]]` from the segregation to the target programme (TCP 443) in `network.toml`, added with the first
-  route to it and proposed for removal with the last one;
-- the DNS name: the host sets the route hosts as `DNS_ALIASES` of the VMs; the VM adds them to its ACME certificate.
+- **Network**: nothing new. The console already opens the landing zone to the edge proxy of every programme of its zone
+  (443) when it creates either of them. The console only refuses a route whose exception is missing. U2M and M2M share
+  that opening (it is per segregation): they are independent in configuration, not in network.
+- **DNS name**: the internal DNS of the host takes the route hosts straight from the published files, pointing at the
+  gateway. `DNS_ALIASES` is not touched: Terraform owns those VMs. The VM adds the hosts to its ACME certificate.
+- **The application**: the gateway passes the Host of the request, so redirects and cookies keep working. The application
+  must accept that public name (its Ingress, certificate and Keycloak client). "Add route" lists those steps; they are
+  not done by this pull request. How the edge proxy presents a certificate for that name is proven in phase 1.
 
-### 3. Rules (checked in the console, in the CI of opennebula, on the host and in the image)
+**First start.** ACME and the trust in the root are not wired by the chart today, and `componentContext` cannot differ
+by zone. The host publishes the ACME URL, the root certificate, the validation address and the configuration URL in the
+ProviderConfig Secret of each segregation (as it does with `clamav_host`) and the chart puts them in the context. The
+owner runs `vm-pki` once per segregation. A new VM that starts with the host down has only the health route until it
+answers.
+
+**The file wins over the context.** Once a file exists, `APISIX_WAF_MODE`, `APISIX_UPSTREAM_NODES` and
+`APISIX_ROUTES_URL` are ignored and the state says so. The mailbox stays as it is (`APISIX_SFTPGO_*`, fixed routes shown
+read-only), so stream routes are **read-only** in this design: a new port needs a listener, the firewall and a restart.
+
+### 3. Rules (checked in the console, on the host and in the image)
+
+opennebula has no workflow for `configuration/` and none is added (Actions minutes): **the host is the gate**, the
+console checks first to help, and the image checks again.
+
 
 - Valid against the APISIX schemas of the image version in use.
 - `target` is a programme of the **same zone**, and the upstream nodes are the edge proxy of that programme. The one
   other destination is a component of the same segregation (SFTPGo, Kafka, forge).
 - Host names under the segregation of the gateway; no two routes with the same host, path, method and priority.
 - **Fixed plugins** always win over the route: `coraza-filter`, the body gate, `real-ip`, `prometheus`.
-- **Plugins not offered and refused** (my call): those that run code or external programs, or answer before the WAF:
-  `serverless-*`, `ext-plugin-*`, `inspect`, `example-plugin`, `mocking`, `script`/`filter_func` fields, the function
-  clouds (`aws-lambda`, `azure-functions`, `openwhisk`, `openfunction`) and `public-api`. Also loggers and plugins with
-  a free destination address unless it is inside the platform.
+- **Plugins by allow-list** (my call), one list for every place a plugin can be (routes, services, plugin_configs,
+  consumers, consumer_groups, global_rules). Left out: what runs code or external programs (`serverless-*`,
+  `ext-plugin-*`, `inspect`, `script` and `filter_func` fields, function clouds), what makes up answers (`mocking`,
+  `fault-injection`, `example-plugin`), `public-api`, and loggers towards addresses outside the platform. Authentication,
+  `redirect`, limits, CORS and rewrites are in. A plugin enters the list with a test that the WAF still sees the request.
+- The fixed plugins win over **all** those places, not only over the route.
 - **No secret values**: fields known to hold one (keys, passwords, tokens, private keys) only accept a reference.
-- Stream routes only on the ports the image and the firewall allow (2022 today).
 - A WAF exception names one rule id, a route and a reason. Never the whole CRS. An expiry date is optional; an expired
   one is flagged on the screen, not removed by itself.
 
@@ -171,8 +193,9 @@ error text). The host keeps the last report per VM and puts it in `topology.json
 - **Going to On** shows first what would have been blocked in the last 7 days on that route: requests, rules, client
   addresses. With no traffic seen it says so and asks for confirmation.
 - **From a detection to an exception**: "Create exception" on a detected rule fills in route, rule and argument.
-- **Data**: the Coraza lines already reach Wazuh when the VM has `WAZUH_MANAGER`; the backend reads them from the
-  indexer with a read-only account. The image must log the route id in each line. Without Wazuh the screen says that
+- **Data** (section 9, question 2): the Coraza lines reach Wazuh when the VM has `WAZUH_MANAGER`; the backend reads them from the
+  indexer with a read-only account. The image must log the route id and the
+  client address in each line (today the address comes empty). Without Wazuh the screen says that
   there is no data, never "0 attacks".
 
 ### 5. Console
@@ -222,18 +245,28 @@ Each one works by itself, has its own plan and is tested on a VM.
 0. **Prerequisites (owner)**: a zone with a gateway and a programme. Proposal: `nato/landing`, with `nato/cistest` as
    destination. Decide what to do with the three `nato/integration` requests.
 1. **Path**: image (all resource types, digest check, WAF per route, fixed plugins, report, names to ACME, schema
-   export), host service, checks in CI. Proven with a hand-written file: U2M and M2M route, broken file, host stopped.
+   export), context by zone, host service and DNS. Proven with a hand-written file: U2M and M2M route, broken file, host stopped.
 2. **Console: Routes and Coraza**, state, YAML, History.
 3. **Console: Clients, Plugins, Certificates and others.**
 
 ### 8. Tests that must pass
 
 - An SQL injection: logged on a DetectionOnly route and 403 on an On route **of the same VM**.
-- A file that tries to replace `coraza-filter`, use `serverless-pre-function` or carry a key is refused in all four places.
+- A file that tries to replace `coraza-filter`, use `serverless-pre-function` or carry a key is refused in all three places.
 - A broken file, an unreachable host and a reboot with the host stopped: the gateway keeps its routes.
 - A U2M change leaves the applied digest of M2M as it was.
 - The gateway of another segregation gets 403 for the file.
 - An exception stops one rule on one argument of one route, and the same attack elsewhere is still detected.
+
+### 9. Open for the owner
+
+1. **Who enters through each gateway.** There is no Traefik in front of a landing zone and APISIX listens on 9443.
+   Proposal: 443 straight to APISIX (redirect on the VM), with the allowed source networks declared in each file: U2M
+   the networks of the users, M2M only the declared addresses.
+2. **Which Wazuh receives the detections of a zone.** Proposal: one of the same zone. A zone without Wazuh has routes and
+   modes, but no detections nor the preview before On.
+
+**Rollout**: the new image means recreating the gateway VMs (they hold no data). Never without the owner's OK.
 
 ## Left to the builder
 
