@@ -294,7 +294,7 @@ pass without inspection, also in On; (B) a JSON body of 81 levels stops the Cora
 Evidence and prototype (not reviewed, with counters of its bench): `no-reload-spike.md` in the workspace of this plan. Today each reload makes
 all requests wait 8 to 13 s while the workers load Coraza. It starts from the result of Task 4b and keeps all its protections. One reload for each change stays.
 
-**Files:** `lua/apisix/wasm.lua`, `refresquito-apisix-render`, `refresquito-apisix-gateway` (the pull), the build check of the replaced APISIX files, `docs/apisix-coraza.md`, tests in `tests/unit/`.
+**Files:** `lua/apisix/wasm.lua`, `refresquito-apisix-render`, `refresquito-gateway-pull`, the build check of the replaced APISIX files, `docs/apisix-coraza.md`, tests in `tests/unit/`.
 
 **Interfaces:** each worker writes one journal line when all kinds of objects have the version of the file and their contexts exist: `refresquito: version <V> in use, refused: <kind/id list or none>`. The pull reads only this form, from the error channel, as it reads the refusals today.
 
