@@ -100,10 +100,12 @@ The spec depends on four behaviours nobody has seen. Run the pinned APISIX conta
 | an upstream written inside a route, a service or `traffic-split` | only `upstream_id` | `use upstream_id` |
 | `discovery_type`, `service_name`, or a `tls` client key in an upstream | refused | `is not allowed in an upstream` |
 | a route without `hosts`, or with `host`, `remote_addr(s)` or `script_id` | `hosts` with at least one name; the others refused | `hosts` / `is not allowed in a route` |
+| `${{` in any value or field name: APISIX replaces it in the raw text of `apisix.yaml` before parsing, so a file could drop its own WAF or delete another programme | refused everywhere; `merge` and the render (Task 3) also refuse to write a result that contains it | `${{ is not allowed` |
+| `openid-connect` with `bearer_only` accepts any token of the realm | out of `allowed_plugins` until phase 3 | `openid-connect is not allowed` |
 | `anonymous_consumer` in an auth plugin | refused | `anonymous_consumer` |
 | `consumer-restriction` with a `type` other than `consumer_name`, a `blacklist` or `allowed_by_methods` | refused; the final one is always written by `merge` | `consumer-restriction` |
 | `limit-*` with a `policy` other than `local`; `oas-validator` with `spec_url` | refused | `only the local policy`; `spec_url` |
-| `openid-connect` and `authz-keycloak` addresses outside `https://<name>.<domain>` | refused when `facts` is given | `is outside the platform` |
+| `authz-keycloak` addresses outside `https://<name>.<domain>` | refused when `facts` is given | `is outside the platform` |
 
 An authentication may come from the route, its service or its `plugin_config`: the checks of M2M and the `consumer-restriction` look at the three together.
 
@@ -148,7 +150,7 @@ Cases, with their fragment:
 | two wrong routes | both route ids, in one error |
 | not JSON; a JSON list; `traffic` `x2x` | `not a gateway file` |
 
-An exception target must match `^(ARGS|ARGS_NAMES|REQUEST_COOKIES|REQUEST_HEADERS)(:[A-Za-z0-9_.\-]{1,64})?$|^REQUEST_BODY$` and a rule `^9\d{5}$`.
+An exception target must match `^(ARGS|ARGS_NAMES|REQUEST_COOKIES|REQUEST_HEADERS):[A-Za-z0-9_.\-]{1,64}$|^REQUEST_BODY$` (the name is mandatory), at most 20 per route, and a rule `^9\d{5}$`.
 
 And the segregation, on `merge` and `clashes`, with `cistest` and `sirtap` both declaring route `api`, upstream `api` and consumer `app`:
 
