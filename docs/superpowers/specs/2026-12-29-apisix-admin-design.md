@@ -1,6 +1,6 @@
 # Platform console: administration of the APISIX + Coraza gateways (U2M and M2M)
 
-Date: 2026-12-29 · Status: complete, builder check done, awaiting the owner's approval · Repos: backstage-app (console), opennebula (host),
+Date: 2026-12-29 · Status: approved by the owner on 2026-12-29 · Repos: backstage-app (console), opennebula (host),
 refresquito-images (APISIX image), refresquito-services (`charts/console-vms-oneke`)
 
 Takes over sections 2 and 3 (state and Coraza mode of APISIX) of the parked design
