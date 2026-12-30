@@ -4,8 +4,14 @@ The backend of the **SBOM** tab: the CycloneDX SBOM that the CI of an applicatio
 the registry (`oras attach`, artifact type `application/vnd.cyclonedx+json`), for the images a component runs
 (annotation `refresquito.io/sbom-images`, written by the catalog of refresquito-services with the tag deployed).
 
+For a **managed namespace** (Platform as a Service) the platform does not build the images: Harbor makes their SBOM on
+push, in SPDX (artifact type `application/vnd.goharbor.harbor.sbom.v1`), and it is read when there is no CycloneDX one
+(`spdx.ts`). The images are the ones that run now (plugin `managed-namespaces`, `GET /images?entity=`). Config:
+`paas.harborHost` allows the images of its projects `app-*`, and `sbom.harborDockerConfig` is the credential to read them.
+Harbor makes no SBOM for a multi-platform index.
+
 - `GET /api/sbom/image?ref=<image>`: its summary (components, ecosystems, licenses, the Refresquito frameworks).
-- `GET /api/sbom/image/raw?ref=<image>`: the CycloneDX document.
+- `GET /api/sbom/image/raw?ref=<image>`: the document, CycloneDX or SPDX.
 - `GET /api/sbom/compliance`: the CIS compliance of the nodes (operating system) for the page **CIS nodes**: the newest
   SCA scan of each node as the security exporter of wazuh-oneke (>= 0.25.0, USE-CASES.md Part M) scored it with the
   scope of the platform (`GET <sbom.vulnerabilitiesUrl>/compliance`): `{configured, nodes, stale, scope}`;

@@ -107,7 +107,7 @@ export const PaasStatePage = () => {
               [t('paas.team.folder'), <Id key="c">{form ? `${form.repository} · ${form.stages.map(s => `${form.path}/${s}`).join(', ')}` : '<folder>/<stage>'}</Id>],
             ]}
           />
-          <Link to="/console/docs/default/component/platform-as-a-service">{t('paas.team.guide')}</Link>
+          <Link to="/console/entity/default/component/managed-namespaces/docs">{t('paas.team.guide')}</Link>
         </Card>
         <PendingChanges plugin="managed-namespaces" path="/pulls" match={`console/paas-${name}--`} applies={t('paas.applies')} always />
       </Box>

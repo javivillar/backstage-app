@@ -28,6 +28,9 @@ export type Range = (typeof RANGES)[number];
 export const LEVELS = ['error', 'warning', 'info'] as const;
 export const CONTAINERS = ['api', 'web'] as const;
 const ALL = '$__all';
+/** A managed namespace (Platform as a Service): the platform does not know the names of its containers nor how it writes
+ * its levels, so its Logs dashboard has only the search. */
+export const hasLogFilters = (entity: Entity) => entity.metadata.annotations?.['refresquito.io/delivery'] !== 'managed-namespace';
 
 const uidOf = (entity: Entity, kind: GrafanaKind) =>
   entity.metadata.annotations?.[kind === 'logs' ? GRAFANA_LOGS : GRAFANA_PERFORMANCE];
@@ -72,7 +75,8 @@ export const EntityGrafanaContent = ({ kind }: { kind: GrafanaKind }) => {
   const uid = uidOf(entity, kind);
   if (!base || !uid) return <Typography color="text.secondary">{t('graf.none')}</Typography>;
   const logs = kind === 'logs';
-  const vars = logs ? { level, container, search: applied } : {};
+  const filters = hasLogFilters(entity);
+  const vars = logs ? { ...(filters ? { level, container } : {}), search: applied } : {};
   const frame = grafanaUrl(base, uid, { range, theme, kiosk: true, ...vars });
   const full = grafanaUrl(base, uid, { range, ...vars });
   const stage = ann['refresquito.io/stage'] || 'pro';
@@ -94,14 +98,18 @@ export const EntityGrafanaContent = ({ kind }: { kind: GrafanaKind }) => {
           </Box>
           {logs && (
             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
-              <TextField select size="small" label={t('graf.level')} value={level} onChange={e => setLevel(e.target.value)} sx={{ minWidth: 130 }}>
-                <MenuItem value="">{t('graf.allLevels')}</MenuItem>
-                {LEVELS.map(l => <MenuItem key={l} value={l}>{l}</MenuItem>)}
-              </TextField>
-              <TextField select size="small" label={t('graf.container')} value={container} onChange={e => setContainer(e.target.value)} sx={{ minWidth: 140 }}>
-                <MenuItem value="">{t('graf.allContainers')}</MenuItem>
-                {CONTAINERS.map(c => <MenuItem key={c} value={c}>{c}</MenuItem>)}
-              </TextField>
+              {filters && (
+                <>
+                  <TextField select size="small" label={t('graf.level')} value={level} onChange={e => setLevel(e.target.value)} sx={{ minWidth: 130 }}>
+                    <MenuItem value="">{t('graf.allLevels')}</MenuItem>
+                    {LEVELS.map(l => <MenuItem key={l} value={l}>{l}</MenuItem>)}
+                  </TextField>
+                  <TextField select size="small" label={t('graf.container')} value={container} onChange={e => setContainer(e.target.value)} sx={{ minWidth: 140 }}>
+                    <MenuItem value="">{t('graf.allContainers')}</MenuItem>
+                    {CONTAINERS.map(c => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+                  </TextField>
+                </>
+              )}
               <TextField
                 size="small"
                 type="search"
