@@ -36,7 +36,7 @@ export const EntityIdeContent = () => {
   ].filter(Boolean);
   return (
     <Card title={t('ide.title')} sub={t('ide.sub')}>
-      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '12px 20px', alignItems: 'center' }}>
+      <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: '12px 20px', alignItems: 'flex-end', typography: 'body2', color: 'text.primary' }}>
         <Box>
           <Typography variant="body2" color="text.secondary">
             {t('ide.repository')}
@@ -69,11 +69,11 @@ export const EntityIdeContent = () => {
         </Button>
       </Box>
       {notes.map(n => (
-        <Typography key={String(n)} role="status">
+        <Typography key={String(n)} role="status" variant="body2" color="text.primary">
           {n}
         </Typography>
       ))}
-      <Box component="ul" sx={{ m: 0, pl: 2.5, color: 'text.secondary' }}>
+      <Box component="ul" sx={{ m: 0, pl: 2.5, typography: 'body2', color: 'text.secondary' }}>
         <li>{t('ide.who')}</li>
         <li>{t('ide.github')}</li>
         <li>{t('ide.backup')}</li>
