@@ -49,13 +49,13 @@ const show = async (path: string, lang: 'en' | 'es' = 'en') => {
 const noKeys = () => expect(document.body.textContent).not.toMatch(/paas\.[a-z]/);
 const kpi = (label: string) => screen.getAllByText(label)[0].parentElement!;
 const type = (label: RegExp, value: string) => fireEvent.change(screen.getByRole('textbox', { name: label }), { target: { value } });
+const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 /** sends the form: inside act, or the effects of the page it goes to wait for the end of findBy */
 const sendWith = (name: string) =>
   act(async () => {
     press(name);
     await new Promise(r => setTimeout(r, 0));
   });
-const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
 
 describe('Platform as a Service', () => {
   it('shows who uses it and its figures', async () => {

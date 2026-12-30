@@ -692,9 +692,6 @@ const SourceView = ({ kind, imageRef: ref, system, managed }: { kind: 'image' | 
   );
 };
 
-/** The SBOM tab inside the console: one image or release at a time. */
-export const EntitySbomConsoleContent = () => <WithSources>{sources => <Sources sources={sources} />}</WithSources>;
-
 const Sources = ({ sources }: { sources: SbomSource[] }) => {
   const { entity } = useEntity();
   const [i, setI] = useState(0);
@@ -718,3 +715,6 @@ const Sources = ({ sources }: { sources: SbomSource[] }) => {
     </Box>
   );
 };
+
+/** The SBOM tab inside the console: one image or release at a time. */
+export const EntitySbomConsoleContent = () => <WithSources>{sources => <Sources sources={sources} />}</WithSources>;
