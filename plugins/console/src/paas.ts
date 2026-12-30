@@ -29,6 +29,13 @@ export type RequestState = {
   steps: Array<{ id: 'request' | 'approval' | 'namespaces' | 'harbor' | 'deploy'; state: StepState }>;
 };
 
+export type ImageState = 'ready' | 'checking' | 'unsigned' | 'critical' | 'excepted' | 'failed';
+/** the figures of the scan are there only when it has ended */
+export type ImageVersion = { digest: string; tags: string[]; pushed?: string; size?: number; state: ImageState; sbom: boolean; critical?: number; high?: number; medium?: number };
+export type ImageRepository = { name: string; versions: ImageVersion[]; more: boolean };
+/** The project of Harbor of an application (packages/backend managedNamespacesImages.ts). */
+export type ProjectImages = { available: boolean; reason?: string; url?: string; repositories: ImageRepository[] };
+
 /** A refusal of the backend, with what is wrong by field when it is about the form. */
 export class PaasError extends Error {
   constructor(message: string, readonly status: number, readonly fields: Record<string, string> = {}) {

@@ -3,15 +3,18 @@ import { renderInTestApp, TestApiProvider } from '@backstage/test-utils';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import { I18nProvider } from '../../i18n';
-import type { PaasView, RequestState } from '../../paas';
+import type { ImageState, ImageVersion, PaasView, ProjectImages, RequestState } from '../../paas';
 import { asked, form, running, stage, view } from './fixture';
 import { PaasFormPage } from './PaasFormPage';
+import { PaasImagesPage } from './PaasImagesPage';
 import { PaasPage } from './PaasPage';
 import { PaasStatePage } from './PaasStatePage';
 
 jest.setTimeout(30_000);
 const json = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status });
 let answers: { view: PaasView; state?: RequestState; may: boolean; sbom: (ref: string) => Response; send: () => Response };
+const version = (n: string, state: ImageState): ImageVersion => ({ digest: `sha256:${n}`, tags: [`1.${n}`], pushed: '2026-12-30T08:00:00Z', size: 60e6, state, sbom: true, critical: state === 'critical' ? 1 : 0, high: 0, medium: 0 });
+let images: ProjectImages;
 let sent: Array<{ method: string; url: string; body: any }>;
 const fetchFake = async (url: RequestInfo | URL, init?: RequestInit) => {
   const u = String(url).replace('http://b/', '');
@@ -19,14 +22,17 @@ const fetchFake = async (url: RequestInfo | URL, init?: RequestInit) => {
     sent.push({ method: init.method, url: u, body: JSON.parse(String(init.body)) });
     return answers.send();
   }
-  if (u.startsWith('sbom/image')) return answers.sbom(decodeURIComponent(u.split('ref=')[1]));
+  if (u.startsWith('sbom/image?')) return answers.sbom(decodeURIComponent(u.split('ref=')[1]));
   if (u.startsWith('managed-namespaces/pulls')) return json({ pulls: answers.state?.pull ? [answers.state.pull] : [] });
   if (u.endsWith('/state')) return answers.state ? json(answers.state) : json({ error: 'Nobody has asked for nothing.' }, 404);
+  if (u.endsWith('/app/inventory/images')) return json(images);
+  if (u === 'sbom/images') return json({ images: [{ name: 'postgres', project: 'common', repository: 'common/postgres', tags: ['18', '17'].map((tag, i) => ({ tag, pull: `harbor.x/common/postgres:${tag}`, summary: 'Database', audience: 'apps', state: i ? 'retired' : 'approved', inHarbor: true })) }] });
   if (u === 'managed-namespaces/app/inventory') return json({ form, may: answers.may, url: 'https://github.com/o/r/blob/main/apps/inventory.yaml', version: 'v1' });
   if (u === 'managed-namespaces/') return json(answers.view);
   return json({}, 404);
 };
 beforeEach(() => {
+  images = { available: true, url: 'https://harbor.nato.example/harbor/projects/7/repositories', repositories: [{ name: 'web', more: false, versions: [version('2', 'ready'), version('1', 'ready'), version('0', 'critical')] }] };
   sent = [];
   answers = { view: view(), may: true, sbom: () => json({ image: 'x', summary: { components: 1 } }), send: () => json({ pull: { number: 7 }, name: 'inventory' }) };
 });
@@ -38,6 +44,7 @@ const show = async (path: string, lang: 'en' | 'es' = 'en') => {
           <Route path="/console/paas" element={<PaasPage />} />
           <Route path="/console/paas/new" element={<PaasFormPage />} />
           <Route path="/console/paas/app/:name" element={<PaasStatePage />} />
+          <Route path="/console/paas/app/:name/images" element={<PaasImagesPage />} />
           <Route path="/console/paas/app/:name/change" element={<PaasFormPage />} />
         </Routes>
       </I18nProvider>
@@ -200,5 +207,58 @@ describe('the state of one', () => {
   it('says that there is none with that name', async () => {
     await show('/console/paas/app/nothing');
     expect(await screen.findByText('There is nothing with that name')).toBeInTheDocument();
+  });
+});
+
+describe('the images of a managed namespace', () => {
+  const PAGE = '/console/paas/app/inventory/images';
+  const withStages = (dev: string, pro: string) => {
+    const at = (s: 'dev' | 'pro', n: string) => stage('inventory', s, { images: [`harbor.nato.example/app-inventory/web@sha256:${n}`] });
+    answers.state = { ...running, app: { ...running.app!, stages: [at('dev', dev), at('pro', pro)] } };
+  };
+
+  it('takes what dev runs to pro: the file, the lines and what changes', async () => {
+    withStages('2', '1');
+    const writeText = jest.fn(async () => undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    await show(PAGE);
+    fireEvent.click(await screen.findByRole('button', { name: 'Take 1.2 to pro' }));
+    expect(await screen.findByText('pro goes from 1.1 to 1.2.')).toBeInTheDocument();
+    expect(screen.getByText('deploy/pro/values.yaml')).toBeInTheDocument();
+    await act(async () => press('Copy these lines'));
+    expect(writeText).toHaveBeenCalledWith('web:\n  image: harbor.nato.example/app-inventory/web@sha256:2');
+    expect(screen.getByText('Copied')).toBeInTheDocument();
+    expect(sent).toEqual([]);
+    noKeys();
+  });
+
+  it('gives nothing to copy of a blocked version, and says why', async () => {
+    withStages('2', '1');
+    await show(PAGE);
+    fireEvent.click(await screen.findByRole('button', { name: 'See why: 1.0' }));
+    expect(screen.getByText(/Harbor does not let it be pulled/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Copy/ })).toBeNull();
+    noKeys();
+  });
+
+  it('shows what runs also when Harbor cannot be read, and why', async () => {
+    withStages('2', '1');
+    images = { available: false, reason: 'Harbor answered 500', repositories: [] };
+    await show(PAGE);
+    expect(await screen.findByText('Harbor answered 500')).toBeInTheDocument();
+    expect(screen.getAllByText(/^sha256:/)).toHaveLength(2);
+    expect(screen.queryByText('There are no images yet')).toBeNull();
+    noKeys();
+  });
+
+  it('says how to push the first one, and how to use one of the platform that is not retired', async () => {
+    withStages('2', '1');
+    images = { available: true, repositories: [] };
+    await show(PAGE, 'es');
+    expect(await screen.findByText(/docker push harbor.nato.example\/app-inventory\/web:1.0.0/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Imágenes de la plataforma' }));
+    expect(await screen.findByText('FROM harbor.x/common/postgres:18')).toBeInTheDocument();
+    expect(screen.queryByText('postgres:17')).toBeNull();
+    noKeys();
   });
 });

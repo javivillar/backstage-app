@@ -1,5 +1,5 @@
 /**
- * Platform as a Service, for the console (Portal › Development › Platform as a Service): the managed namespaces, asking
+ * Platform as a Service, for the console (Portal › Platform as a Service): the managed namespaces, asking
  * for one and changing it. See managedNamespacesModel.ts (the file) and managedNamespacesView.ts (what is shown).
  *
  *   GET  /api/managed-namespaces                {available, reason?, cluster, domain, hosts, harbor, admin, teams, systems, apps[], warnings[], repo}
@@ -7,6 +7,7 @@
  *   GET  /api/managed-namespaces/app/:name        {form, may, url, version}: the file in the main branch
  *   PUT  /api/managed-namespaces/app/:name        the form and its version -> {pull, changes[]}; 409 when the file is another now
  *   GET  /api/managed-namespaces/app/:name/state  {name, title, steps[], stages[], pull?}
+ *   GET  /api/managed-namespaces/app/:name/images {available, reason?, url?, repositories[]}: its project of Harbor (managedNamespacesImages.ts)
  *   GET  /api/managed-namespaces/images?entity= {available, images[]}: what a stage runs (users, and the scorecard)
  *   GET  /api/managed-namespaces/pulls          {pulls}, and POST /pulls/:number/cancel (consolePulls.ts)
  *
@@ -19,7 +20,7 @@
  * namespaces that the catalogue says are managed and that have the label of one.
  *
  * app-config: paas.repositoryHosts (where the repositories of the teams may be; empty: nothing can be asked for),
- * paas.harborHost (shown to the teams), console.cluster (zone and program: the cluster of the file),
+ * paas.harborHost (shown to the teams; the images of their projects are read there with sbom.harborDockerConfig), console.cluster (zone and program: the cluster of the file),
  * console.manage.repo / branch (the services repository).
  */
 import type { Entity } from '@backstage/catalog-model';
@@ -32,6 +33,7 @@ import { mayAct, ownsEntity } from './clusterActions';
 import { GitHubFiles, platformRefusal, ReadOnlyError } from './clusterVms';
 import { cancelHandler, PullReader, pullsHandler } from './consolePulls';
 import { appPath, BRANCHES, branchOf, branchPrefix, changeFile, changeText, clustersOf, fileOf, formOf, FormError, NAME, NotManaged, readForm, requestText, RESERVED, SIZES } from './managedNamespacesModel';
+import { ProjectReader } from './managedNamespacesImages';
 import { type App, appsOf, closedOf, DELIVERY, imagesOf, isManaged, MANAGED, quotaOf, readyOf, type StageState, stepsOf } from './managedNamespacesView';
 
 const items = (r: unknown): any[] => (r as { items?: any[] })?.items ?? [];
@@ -67,6 +69,7 @@ export default createBackendPlugin({
         const cluster = zone && program ? `${zone}-${program}` : undefined;
         const hosts = config.getOptionalStringArray('paas.repositoryHosts') ?? [];
         const harbor = config.getOptionalString('paas.harborHost') ?? '';
+        const projects = new ProjectReader(harbor, config.getOptionalString('sbom.harborDockerConfig'));
         // backstage.<domain of the cluster>: the addresses of the applications are <name>.<domain>
         const domain = new URL(config.getString('app.baseUrl')).hostname.split('.').slice(1).join('.');
         const groups = [...new Set(['backstage-admin', ...(config.getOptionalStringArray('console.actions.groups') ?? [])])];
@@ -330,6 +333,20 @@ export default createBackendPlugin({
             const pull = app ? undefined : mine[0];
             if (!app && !pull) throw new Refused(warnings.length ? `Nothing is known of ${name} now: ${warnings.join(', ')} could not be read.` : `Nobody has asked for ${name}.`, warnings.length ? 502 : 404);
             res.json({ name, title: app?.title ?? name, app, pull, steps: stepsOf(pull, app?.stages ?? []), harbor, warnings });
+          } catch (e) {
+            failed(res, e);
+          }
+        });
+
+        router.get('/app/:name/images', async (req, res) => {
+          try {
+            const w = await asks(req);
+            const name = nameOf(req);
+            // the robot reads every project of a team: only the one of an application that who asks can see
+            if (!appsOf(await known(w.credentials)).some(a => a.name === name)) throw new Refused(`There is no managed namespace ${name} in the catalogue.`, 404);
+            const images = await projects.images(name);
+            if (images.reason) logger.warn(`managed-namespaces: images of ${name}: ${images.reason}`);
+            res.json(images);
           } catch (e) {
             failed(res, e);
           }

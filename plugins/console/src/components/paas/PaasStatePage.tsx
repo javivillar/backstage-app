@@ -32,7 +32,7 @@ export const PaasStatePage = () => {
   const { loading, data, error, reload } = usePaas<RequestState>(`/app/${name}/state`);
   // the file: who may change it. There is none while the request waits
   const file = usePaas<{ form: Form; may: boolean; url: string }>(data?.app ? `/app/${name}` : undefined);
-  const crumbs: Array<[string, string?]> = [[t('nav.portal'), '/console'], [t('nav.development')], [t('nav.paas'), '/console/paas'], [name]];
+  const crumbs: Array<[string, string?]> = [[t('nav.portal'), '/console'], [t('nav.paas'), '/console/paas'], [name]];
   if (error) {
     return (
       <>
@@ -61,6 +61,7 @@ export const PaasStatePage = () => {
           <>
             <Button variant="outlined" disabled={loading} onClick={reload}>{t('paas.r.refresh')}</Button>
             {file.data?.may && <Button component={RouterLink} to={`/console/paas/app/${name}/change`} variant="outlined">{t('paas.ask.change')}</Button>}
+            {last && <Button component={RouterLink} to={`/console/paas/app/${name}/images`} variant="outlined">{t('paas.i.title')}</Button>}
             {last && <Button component={RouterLink} to={entityPath(last.entity)} variant="contained" disableElevation>{t('paas.open')}</Button>}
             {!last && data.pull && <Button href={data.pull.url} target="_blank" rel="noopener noreferrer" variant="contained" disableElevation>{t('paas.openPull')}</Button>}
           </>

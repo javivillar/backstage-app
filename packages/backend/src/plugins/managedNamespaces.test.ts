@@ -200,3 +200,19 @@ describe('the list', () => {
     expect((await call('GET', '/images?entity=component:default/iam-oneke')).status).toBe(404);
   });
 });
+
+describe('the images of its project of Harbor', () => {
+  it('reads only the project of an application of the catalogue, and only for who has signed in', async () => {
+    const asked: string[] = [];
+    global.fetch = (async (url: any) => {
+      asked.push(String(url));
+      return new Response('[]', { status: 200 });
+    }) as typeof fetch;
+    const call = await start(TEAM, { repositoryHosts: ['gitlab.x'], harborHost: 'harbor.x' });
+    expect(await call('GET', '/app/visits/images')).toMatchObject({ status: 200, body: { available: true, repositories: [] } });
+    expect(asked).toEqual([expect.stringContaining('https://harbor.x/api/v2.0/projects/app-visits/repositories')]);
+    expect((await call('GET', '/app/another/images')).status).toBe(404);
+    expect((await call('GET', '/app/visits/images', undefined, false)).status).toBe(401);
+    expect(asked).toHaveLength(1);
+  });
+});
