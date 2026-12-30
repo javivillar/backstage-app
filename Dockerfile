@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
 # The image of Backstage on Docker Hardened Images: Debian 13, no shell, no compilers, no apt or npm, uid 65532.
 # Built on the host by scripts/release.sh from the copies of these bases in Harbor (dhi.io asks for a login).
-ARG NODE_DEV=dhi.io/node:24-debian13-dev@sha256:6177fa08a215a509f47d88df1d21aa1434226e7219f27ca0d584bbe7d94bf985
+ARG NODE_DEV=dhi.io/node:24-debian13-dev@sha256:05355ee791c9ba7fd5839d7edb152a637321ce66e2b6d0899717c5ed8e7063bc
 ARG NODE=dhi.io/node:24-debian13@sha256:1358b5eba9e6a28d22b27370b7c32ca2a8f5fe83879445978801405a5616d9dd
 # the final image: Python (mkdocs of TechDocs) has every library that the binary of Node needs, not the other way round
-ARG BASE=dhi.io/python:3.15-debian13@sha256:393c812988d0d42812baba8228df37c2b71527039eabe41487e5b6bee83bd624
+ARG BASE=dhi.io/python:3.15-debian13@sha256:6e6160e495d92b185d5c5b5ec0a1816cce38a056d5cf2ca451ccc31f0b8ffa36
 
 # Stage 1 - only the package.json files, so that the install is cached until one changes
 FROM ${NODE_DEV} AS packages
@@ -56,18 +56,27 @@ FROM ${BASE} AS mkdocs
 USER 0
 ENV HOME=/tmp
 RUN ["python3", "-m", "venv", "--without-pip", "/opt/venv"]
-RUN ["pip", "--python", "/opt/venv/bin/python3", "install", "--no-cache-dir", "mkdocs-techdocs-core==1.4.2"]
+RUN ["pip", "--python", "/opt/venv/bin/python3", "install", "--no-cache-dir", "mkdocs-techdocs-core==2.0.0"]
 
 FROM ${NODE} AS node
 
-# Stage 7 - the image
-FROM ${BASE}
+# Stage 7 - the base without the Debian packages that nothing here uses (docker/trim.py)
+FROM ${BASE} AS root
+USER 0
 COPY --from=node /usr/bin/node /usr/bin/node
+COPY docker/trim.py /tmp/trim.py
+RUN ["python3", "/tmp/trim.py"]
+RUN ["python3", "-c", "import os; os.remove('/tmp/trim.py')"]
+
+# Stage 8 - the image: from scratch, so that what was taken out is not in a layer below either
+FROM scratch
+COPY --from=root / /
 COPY --from=mkdocs /opt/venv /opt/venv
 COPY --from=claude /opt/claude /opt/claude
 # owned by root: the process cannot change its own code
 COPY --from=production --chown=0:0 /app /app
 ENV PATH=/opt/venv/bin:/opt/claude/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
     NODE_ENV=production \
     NODE_OPTIONS=--no-node-snapshot
 WORKDIR /app
