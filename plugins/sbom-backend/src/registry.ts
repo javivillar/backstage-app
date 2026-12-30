@@ -5,6 +5,8 @@
  */
 
 export const SBOM_ARTIFACT_TYPE = 'application/vnd.cyclonedx+json';
+/** the SBOM that Harbor makes of an image: SPDX JSON, in a manifest with this config and no artifactType */
+export const HARBOR_SBOM_TYPE = 'application/vnd.goharbor.harbor.sbom.v1';
 
 const MANIFEST_TYPES = [
   'application/vnd.oci.image.index.v1+json',
@@ -35,7 +37,8 @@ export function parseImageRef(ref: string): ImageRef {
   let name = ref;
   let reference = 'latest';
   if (at >= 0) {
-    name = ref.slice(0, at);
+    // name:tag@digest: the digest says which one
+    name = ref.slice(0, at).replace(/:[\w][\w.-]*$/, '');
     reference = ref.slice(at + 1);
   } else {
     const colon = ref.lastIndexOf(':');
@@ -164,9 +167,31 @@ export class RegistryClient {
     return pick((await tag.json()) as { manifests?: Descriptor[] });
   }
 
-  async manifest(image: ImageRef, digest: string): Promise<{ layers?: Descriptor[]; annotations?: Record<string, string> }> {
+  /**
+   * The SBOM that Harbor made of the digest. Its list of referrers does not always say the type of that artifact, so an
+   * entry without one is read. undefined only when the image can be read and has none.
+   */
+  async harborSbom(image: ImageRef, digest: string): Promise<{ digest: string; layer: Descriptor; created?: string } | undefined> {
+    const res = await this.get(image, `/referrers/${digest}`, 'application/vnd.oci.image.index.v1+json');
+    if (res.status === 401 || res.status === 403) {
+      throw new RegistryError(`This portal may not read ${image.repository} in ${image.host} (${res.status}): it needs a credential of that registry`, 502);
+    }
+    // it says nothing of the image: "none" would be a guess
+    if (res.status === 429 || res.status >= 500) throw new RegistryError(`${image.host} answered ${res.status} for the SBOM of ${image.repository}`, 502);
+    const found = res.ok ? ((await res.json()) as { manifests?: Descriptor[] }).manifests ?? [] : [];
+    for (const d of found.filter(m => !m.artifactType || m.artifactType === HARBOR_SBOM_TYPE)) {
+      const manifest = await this.manifest(image, d.digest);
+      const layer = manifest.layers?.[0];
+      if (manifest.config?.mediaType === HARBOR_SBOM_TYPE && layer) return { digest: d.digest, layer, created: manifest.annotations?.['org.opencontainers.artifact.created'] };
+    }
+    // a registry can answer an empty list for a digest it does not have, or does not show (a tag was already resolved)
+    if (image.reference === digest) await this.must(image, `/manifests/${digest}`, `The image ${digest}`, MANIFEST_TYPES);
+    return undefined;
+  }
+
+  async manifest(image: ImageRef, digest: string): Promise<{ config?: Descriptor; layers?: Descriptor[]; annotations?: Record<string, string> }> {
     const res = await this.must(image, `/manifests/${digest}`, `The manifest ${digest}`, 'application/vnd.oci.image.manifest.v1+json');
-    return (await res.json()) as { layers?: Descriptor[]; annotations?: Record<string, string> };
+    return (await res.json()) as { config?: Descriptor; layers?: Descriptor[]; annotations?: Record<string, string> };
   }
 
   async blob(image: ImageRef, digest: string, maxBytes: number): Promise<Buffer> {
@@ -226,10 +251,26 @@ export interface FoundSbom {
   bom: unknown;
 }
 
-/** The newest CycloneDX SBOM attached to the image (by `created` of oras attach), or undefined when it has none. */
+/**
+ * The newest CycloneDX SBOM attached to the image (by `created` of oras attach), else the SPDX one that Harbor made;
+ * undefined when it has neither.
+ */
 export async function findSbom(client: RegistryClient, ref: string, maxBytes = 20 * 1024 * 1024): Promise<FoundSbom | undefined> {
-  const found = await findAttached(client, ref, SBOM_ARTIFACT_TYPE, maxBytes);
-  if (!found) return undefined;
+  const image = parseImageRef(ref);
+  let found: FoundAttachment | undefined;
+  try {
+    found = await findAttached(client, ref, SBOM_ARTIFACT_TYPE, maxBytes);
+  } catch (e) {
+    // refused: harborSbom asks the same and says why
+    if (!(e instanceof RegistryError) || !/answered 40[13] /.test(e.message)) throw e;
+  }
+  if (!found) {
+    const digest = await client.resolve(image);
+    const own = await client.harborSbom(image, digest);
+    if (!own) return undefined;
+    const bom = JSON.parse((await client.blob(image, own.layer.digest, maxBytes)).toString('utf8'));
+    return { image: ref, digest, sbomDigest: own.digest, created: own.created, bom };
+  }
   const { attachedDigest, content, ...rest } = found;
   return { ...rest, sbomDigest: attachedDigest, bom: content };
 }

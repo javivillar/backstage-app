@@ -121,7 +121,7 @@ import { EntityKubernetesContent, isKubernetesAvailable } from '@backstage/plugi
 import { TopologyPage } from '@backstage-community/plugin-topology/legacy';
 import { FillTopology } from './FillTopology';
 import { EntityDatahubCard, EntityDatahubContent, isDatahubAvailable } from '@internal/plugin-datahub';
-import { EntityQualityConsoleContent, EntityQualityDetailContent, EntitySbomConsoleContent, EntitySbomContent, isSbomAvailable } from '@internal/plugin-sbom';
+import { EntityQualityConsoleContent, EntityQualityDetailContent, EntitySbomConsoleContent, EntitySbomContent, isManagedNamespace, isSbomAvailable } from '@internal/plugin-sbom';
 import { EntityTechInsightsScorecardContent } from '@backstage-community/plugin-tech-insights';
 import { EntityServiceMetadataCard, hasServiceMetadata } from './EntityServiceMetadataCard';
 import { EntityAvailabilityCard } from './EntityAvailabilityCard';
@@ -405,12 +405,14 @@ const dependenciesContent = (
 );
 
 /**
- * An application of the platform (it runs images with their SBOM, or is built on a line of the Python Framework):
+ * An application of the platform (it runs images with their SBOM, is built on a line of the Python Framework, or is a
+ * managed namespace):
  * its scorecard Quality & Security (Tech Insights; facts in plugins/sbom-backend/src/techInsights.ts).
  */
 const isApplication = (entity: Entity) =>
   !(entity.metadata.tags ?? []).includes('framework-line') &&
-  (!!entity.metadata.annotations?.['refresquito.io/sbom-images'] ||
+  (isManagedNamespace(entity) ||
+    !!entity.metadata.annotations?.['refresquito.io/sbom-images'] ||
     !!entity.metadata.annotations?.['refresquito.io/framework-line']);
 
 /** the security assistant, about this project: its page with ?project=<name> (packages/app/.../SecAssistantPage.tsx) */

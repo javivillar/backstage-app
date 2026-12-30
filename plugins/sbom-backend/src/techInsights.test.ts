@@ -4,8 +4,10 @@ import {
   compareLines,
   frameworkLines,
   isApplication,
+  managedFacts,
   lineEntityOf,
   normalizeLine,
+  supplyChainFactRetriever,
   weeklyFactRetriever,
   weeklyFacts,
 } from './techInsights';
@@ -404,5 +406,64 @@ describe('weekly history (heatmap)', () => {
     expect(weeklyFactRetriever.id).toBe('refresquitoWeeklyFactRetriever');
     expect(Object.keys(weeklyFactRetriever.schema)).toHaveLength(11);
     expect(weeklyFactRetriever.entityFilter).toEqual([{ kind: 'component' }]);
+  });
+});
+
+describe('a managed namespace', () => {
+  const entity = { apiVersion: 'backstage.io/v1alpha1', kind: 'Component', metadata: { name: 'inventory-oneke', annotations: { 'refresquito.io/delivery': 'managed-namespace' } }, spec: {} } as Entity;
+
+  it('is an application of the scorecard', () => {
+    expect(isApplication(entity)).toBe(true);
+  });
+
+  it('has the facts of its images and none of a framework or of a quality report', () => {
+    const facts = managedFacts(entity, [{ ref: 'harbor.x/app-inventory/web@sha256:1', sbom: null }]);
+    expect(facts).toMatchObject({ imageCount: 1, sbomOnEveryImage: false, imagesScanned: false });
+    // one that could not be read: nobody knows
+    expect(managedFacts(entity, [{ ref: 'harbor.x/app-inventory/web@sha256:1' }])).not.toHaveProperty('sbomOnEveryImage');
+    // a check whose facts are missing is not run: these would fail for ever
+    for (const k of ['onLatestFrameworkLine', 'frameworkLineMaintained', 'imagesMatchFrameworkLine', 'qualityReport', 'testsFailed', 'secretsFound', 'securityExceptions']) expect(facts).not.toHaveProperty(k);
+  });
+});
+
+describe('the facts of the managed namespaces of the catalog', () => {
+  const real = global.fetch;
+  afterEach(() => {
+    global.fetch = real;
+  });
+  const run = async (images: object, status = 200) => {
+    const warn = jest.fn();
+    global.fetch = (async (input: any) => {
+      const url = String(input?.url ?? input);
+      const answer = (b: unknown, code = 200) => new Response(JSON.stringify(b), { status: code, headers: { 'content-type': 'application/json' } });
+      if (url.includes('/entities')) {
+        return answer([{ apiVersion: 'backstage.io/v1alpha1', kind: 'Component', metadata: { name: 'inventory-oneke', namespace: 'default', annotations: { 'refresquito.io/delivery': 'managed-namespace' } }, spec: {} }]);
+      }
+      if (url.includes('managed-namespaces/images')) return answer(images, status);
+      if (url.includes('/image?')) return answer({ summary: { total: 1, components: [], frameworks: [], ecosystems: {}, licenses: {} } });
+      return answer({ configured: false, scan: null });
+    }) as typeof fetch;
+    const facts = await supplyChainFactRetriever.handler({
+      discovery: { getBaseUrl: async (id: string) => `http://b/${id}` },
+      auth: { getOwnServiceCredentials: async () => ({}), getPluginRequestToken: async () => ({ token: 't' }) },
+      logger: { warn, debug: jest.fn(), info: jest.fn(), error: jest.fn() },
+    } as never);
+    return { facts, warn };
+  };
+
+  it('come from what its namespace runs', async () => {
+    const { facts } = await run({ available: true, images: ['harbor.x/app-inventory/web@sha256:1'] });
+    expect(facts).toHaveLength(1);
+    expect(facts[0].facts).toMatchObject({ imageCount: 1, sbomOnEveryImage: true });
+  });
+
+  it.each([
+    ['nothing is deployed', { available: true, images: [] }, 200, 0],
+    ['the cluster cannot be read', { available: false, images: [], reason: 'workloads (403)' }, 200, 1],
+    ['the plugin fails', {}, 502, 1],
+  ])('are none when %s, instead of a failure', async (_what, images, status, warnings) => {
+    const { facts, warn } = await run(images, status);
+    expect(facts).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(warnings);
   });
 });

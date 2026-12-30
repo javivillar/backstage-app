@@ -16,8 +16,9 @@ import Tabs from '@mui/material/Tabs';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import Download from '@mui/icons-material/Download';
-import { SbomSource, sbomSources } from '../annotations';
+import { isManagedNamespace, SbomSource } from '../annotations';
 import { Component, Exposure, Feed, ImageComponent, ImageSbom, LicenseReport, Vulnerability, useDownload, useSbom, useVulnerabilities } from '../api';
+import { WithSources } from './ManagedSources';
 
 const ECOSYSTEM_LABEL: Record<string, string> = {
   pypi: 'Python',
@@ -80,10 +81,10 @@ function Summary({ data }: { data: ImageSbom }) {
   return (
     <InfoCard
       title="SBOM"
-      subheader={`${s.total} components · CycloneDX ${s.specVersion ?? ''}${s.generator ? ` · ${s.generator}` : ''}`}
+      subheader={`${s.total} components · ${s.format ?? 'CycloneDX'} ${s.specVersion ?? ''}${s.generator ? ` · ${s.generator}` : ''}`}
       action={
-        <Button size="small" startIcon={<Download fontSize="small" />} onClick={() => download(data.kind, data.image).catch(e => setError((e as Error).message))}>
-          CycloneDX JSON
+        <Button size="small" startIcon={<Download fontSize="small" />} onClick={() => download(data.kind, data.image, s.format).catch(e => setError((e as Error).message))}>
+          {s.format ?? 'CycloneDX'} JSON
         </Button>
       }
     >
@@ -597,6 +598,7 @@ function Components({ components }: { components: Component[] }) {
 }
 
 function SbomView({ source }: { source: SbomSource }) {
+  const { entity } = useEntity();
   const { loading, error, data } = useSbom(source.kind, source.ref);
   if (loading) return <Progress />;
   if (error) {
@@ -611,12 +613,19 @@ function SbomView({ source }: { source: SbomSource }) {
       <Box sx={{ display: 'grid', gap: 2 }}>
         <InfoCard title="SBOM">
           <Typography variant="body2">
-            {source.kind === 'release' ? (
+            {isManagedNamespace(entity) && (
+              <>
+                The image <code>{source.ref}</code> has no SBOM: Harbor makes it when the image is pushed for one platform. Ask
+                for it in Harbor, or push the image again.
+              </>
+            )}
+            {!isManagedNamespace(entity) && source.kind === 'release' && (
               <>
                 The release <code>{source.ref}</code> has no SBOM file: it was published before its release workflow made
                 SBOMs.
               </>
-            ) : (
+            )}
+            {!isManagedNamespace(entity) && source.kind !== 'release' && (
               <>
                 The image <code>{source.ref}</code> has no SBOM attached: it was built before its CI made SBOMs. The next
                 image its CI publishes (a merge in <code>main</code>) will have one.
@@ -642,8 +651,10 @@ function SbomView({ source }: { source: SbomSource }) {
  * a library it is made of (refresquito.io/sbom-releases).
  */
 export function EntitySbomContent() {
-  const { entity } = useEntity();
-  const sources = sbomSources(entity);
+  return <WithSources>{sources => <Sources sources={sources} />}</WithSources>;
+}
+
+function Sources({ sources }: { sources: SbomSource[] }) {
   const [current, setCurrent] = useState(0);
   if (!sources.length) {
     return <Typography variant="body2">This component says no images or releases (refresquito.io/sbom-images, refresquito.io/sbom-releases).</Typography>;

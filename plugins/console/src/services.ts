@@ -59,7 +59,7 @@ const DEFS: Def[] = [
   { id: 'catalogue', console: 'portal', category: 'cat.applications', icon: '', items: [['', 'nav.catalogue'], { page: 'apis' }, { page: 'docs' }, { page: 'dependencies' }], also: ['entity'] },
   {
     id: 'development', console: 'portal', category: 'cat.applications', icon: 'developer-assistant',
-    items: [{ page: 'create' }, ['frameworks', 'nav.frameworks'], ['heatmap', 'nav.heatmap'], ['development/python-framework-app', 'nav.newPython'], ['development/spring-framework-app', 'nav.newSpring'], ['new-framework', 'nav.newFramework']],
+    items: [{ page: 'create' }, ['frameworks', 'nav.frameworks'], ['heatmap', 'nav.heatmap'], ['development/python-framework-app', 'nav.newPython'], ['development/spring-framework-app', 'nav.newSpring'], ['new-framework', 'nav.newFramework'], ['paas', 'nav.paas'], ['paas/new', 'nav.paasNew']],
   },
   { id: 'assistants', console: 'portal', category: 'cat.applications', icon: 'assistants', items: [{ layer: 'assistants' }] },
   {

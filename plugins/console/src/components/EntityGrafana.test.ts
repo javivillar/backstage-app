@@ -1,4 +1,4 @@
-import { grafanaUrl, hasGrafanaDashboard, GRAFANA_URL, GRAFANA_LOGS } from './EntityGrafana';
+import { grafanaUrl, hasGrafanaDashboard, hasLogFilters, GRAFANA_URL, GRAFANA_LOGS } from './EntityGrafana';
 import { TAB_GROUPS } from './ConsoleEntityLayout';
 
 const entity = (annotations: Record<string, string>) => ({
@@ -32,6 +32,13 @@ describe('hasGrafanaDashboard', () => {
     expect(hasGrafanaDashboard('logs')(entity({ [GRAFANA_URL]: 'http://g', [GRAFANA_LOGS]: 'x' }) as any)).toBe(true);
     expect(hasGrafanaDashboard('performance')(entity({ [GRAFANA_URL]: 'http://g', [GRAFANA_LOGS]: 'x' }) as any)).toBe(false);
     expect(hasGrafanaDashboard('logs')(entity({ [GRAFANA_LOGS]: 'x' }) as any)).toBe(false);
+  });
+});
+
+describe('hasLogFilters', () => {
+  it('leaves level and container out only for a managed namespace', () => {
+    expect(hasLogFilters(entity({ 'refresquito.io/delivery': 'managed-namespace' }) as any)).toBe(false);
+    expect(hasLogFilters(entity({}) as any)).toBe(true);
   });
 });
 

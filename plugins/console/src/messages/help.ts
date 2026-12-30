@@ -174,7 +174,7 @@ const TEXTS: Record<string, Texts> = {
       ['One application with its web: Python. Several services: Spring.', 'Una sola aplicación con su web: Python. Varios servicios: Spring.'],
       ['The form creates the repository and opens what is needed to deploy it.', 'El formulario crea el repositorio y abre lo necesario para desplegarla.'],
     ],
-    words: [['Line: a version of the framework that is maintained until a date.', 'Línea: una versión del framework que se mantiene hasta una fecha.']],
+    words: [['Managed namespace: a place for an application already in containers, without a framework.', 'Namespace gestionado: un sitio para una aplicación que ya está en contenedores, sin framework.'], ['Line: a version of the framework that is maintained until a date.', 'Línea: una versión del framework que se mantiene hasta una fecha.']],
   },
   assistants: {
     what: ['Assistants that know Refresquito. Each one has a job and sees only what it needs for it.', 'Asistentes que conocen Refresquito. Cada uno tiene un trabajo y solo ve lo que necesita para hacerlo.'],

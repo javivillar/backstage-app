@@ -58,6 +58,7 @@ describe('parseImageRef', () => {
   it('reads tags and digests, and wants a registry host', () => {
     expect(parseImageRef('ghcr.io/owner/app-api:abc123')).toEqual({ host: 'ghcr.io', repository: 'owner/app-api', reference: 'abc123' });
     expect(parseImageRef(`localhost:5000/app@${IMAGE}`)).toEqual({ host: 'localhost:5000', repository: 'app', reference: IMAGE });
+    expect(parseImageRef(`localhost:5000/app:1.2@${IMAGE}`)).toEqual({ host: 'localhost:5000', repository: 'app', reference: IMAGE });
     expect(() => parseImageRef('owner/app:1')).toThrow(/registry/);
     expect(() => parseImageRef('ghcr.io/owner/app:../x')).toThrow(/valid/);
   });
@@ -87,6 +88,13 @@ describe('findSbom', () => {
     const client = new RegistryClient(creds, ((url: string, init?: RequestInit) =>
       String(url).includes('sha256-') ? Promise.resolve(new Response('', { status: 404 })) : fetchImpl(url, init)) as typeof fetch);
     expect(await findSbom(client, 'ghcr.io/owner/app-api:abc123')).toBeUndefined();
+  });
+
+  it.each([429, 500])('does not say "none" when the registry answers %s', async status => {
+    const { fetchImpl } = registry({ referrersApi: true });
+    const client = new RegistryClient(creds, ((url: string, init?: RequestInit) =>
+      String(url).includes('/referrers/') ? Promise.resolve(new Response('', { status })) : fetchImpl(url, init)) as typeof fetch);
+    await expect(findSbom(client, `ghcr.io/owner/app-api@${IMAGE}`)).rejects.toThrow(String(status));
   });
 
   it('tells when the registry refuses the credentials', async () => {
