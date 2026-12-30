@@ -308,7 +308,7 @@ export function requestText(form: Form, cluster: string, by: string): { title: s
       '**Merging it is the approval.** Argo CD then makes the namespaces. Two things are still by hand',
       '(`charts/managed-namespace-oneke/OPERATIONS.md`):',
       '',
-      `1. On the host of Harbor: \`sudo ./harbor/install-harbor.sh app ${form.name} --pull-robot\``,
+      `1. On the host of Harbor: \`sudo ./harbor/install-harbor.sh app ${form.name} --pull-robot --cluster ${cluster}\` (the last part lets the SBOM tab read its images)`,
       '2. The pull secret `harbor-pull` in each namespace.',
     ].join('\n'),
   };
