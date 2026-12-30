@@ -1,4 +1,4 @@
-import { createBackendModule } from '@backstage/backend-plugin-api';
+import { type BackstageCredentials, createBackendModule } from '@backstage/backend-plugin-api';
 import { CatalogClient } from '@backstage/catalog-client';
 import { Entity, stringifyEntityRef } from '@backstage/catalog-model';
 import {
@@ -21,7 +21,8 @@ import { frameworkPackages, splitByLayer } from './layers';
  * the credentials of this backend.
  *
  * An application is a Component with the annotation refresquito.io/sbom-images or refresquito.io/framework-line that
- * is not itself a line of the framework (type library, tag framework-line). The checks are in app-config
+ * is not itself a line of the framework (type library, tag framework-line), or a managed namespace
+ * (refresquito.io/delivery), which gives only the facts about its images. The checks are in app-config
  * (techInsights.factChecker.checks, chart cnoe-oneke).
  */
 
@@ -49,10 +50,13 @@ const list = (entity: Entity, key: string) =>
 export const isFrameworkLine = (e: Entity) =>
   e.kind.toLowerCase() === 'component' && (e.metadata.tags ?? []).includes('framework-line');
 
+/** an application of Platform as a Service: it has no framework, and what it runs is asked to its namespace */
+export const isManagedNamespace = (e: Entity) => e.metadata.annotations?.['refresquito.io/delivery'] === 'managed-namespace';
+
 export const isApplication = (e: Entity) =>
   e.kind.toLowerCase() === 'component' &&
   !isFrameworkLine(e) &&
-  (list(e, ANNOTATION_SBOM_IMAGES).length > 0 || !!e.metadata.annotations?.[ANNOTATION_FRAMEWORK_LINE]);
+  (isManagedNamespace(e) || list(e, ANNOTATION_SBOM_IMAGES).length > 0 || !!e.metadata.annotations?.[ANNOTATION_FRAMEWORK_LINE]);
 
 /** "3.1" < "3.10": compared by number, part by part */
 export function compareLines(a: string, b: string): number {
@@ -187,6 +191,16 @@ export function applicationFacts(
 }
 
 /**
+ * The facts of a managed namespace: the ones about its images. The ones of a framework, and of the quality report that
+ * the CI of a framework attaches, are left out: a check without its facts is not run, instead of failing for ever.
+ */
+export function managedFacts(entity: Entity, images: ImageFacts[]): TechInsightFact['facts'] {
+  const none = [qualityFacts(undefined, new Exceptions(undefined)), exceptionFacts(new Exceptions(undefined), undefined)].flatMap(f => Object.keys(f));
+  const drop = new Set([...none, 'frameworkLine', 'latestFrameworkLine', 'onLatestFrameworkLine', 'frameworkLineMaintained', 'imagesMatchFrameworkLine', 'frameworkInImages', 'frameworkLayerCritical', 'frameworkLayerHigh', 'ownLayerCritical', 'ownLayerHigh']);
+  return Object.fromEntries(Object.entries(applicationFacts(entity, [], images)).filter(([k]) => !drop.has(k)));
+}
+
+/**
  * The counted CRITICAL / HIGH split into the framework layer and the application's own (layers.ts). -1 unless every
  * image is scanned: a partial count would look better than it is.
  */
@@ -306,6 +320,22 @@ export function exceptionFacts(exc: Exceptions, report: QualityReport | undefine
   };
 }
 
+/** The images a managed namespace runs now (plugin managed-namespaces); [] when it runs none or cannot be read. */
+async function runningImages(ctx: FactRetrieverContext, credentials: BackstageCredentials, ref: string): Promise<string[]> {
+  try {
+    const { token } = await ctx.auth.getPluginRequestToken({ onBehalfOf: credentials, targetPluginId: 'managed-namespaces' });
+    const base = await ctx.discovery.getBaseUrl('managed-namespaces');
+    const res = await fetch(`${base}/images?entity=${encodeURIComponent(ref)}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) throw new Error(`${res.status}`);
+    const body = (await res.json()) as { available: boolean; images: string[]; reason?: string };
+    if (!body.available) throw new Error(body.reason);
+    return body.images;
+  } catch (e) {
+    ctx.logger.warn(`tech-insights: the images of ${ref} could not be read: ${(e as Error).message}`);
+    return [];
+  }
+}
+
 /**
  * The facts of every application of the catalog, as the supply-chain retriever stores them; the weekly retriever
  * keeps a few of the same facts (weeklyFacts), so both read the catalog, the SBOMs and the scans the same way.
@@ -359,16 +389,20 @@ async function allApplicationFacts(ctx: FactRetrieverContext): Promise<TechInsig
 
   const facts: TechInsightFact[] = [];
   for (const entity of apps) {
+    const managed = isManagedNamespace(entity);
+    const refs = managed ? await runningImages(ctx, credentials, stringifyEntityRef(entity)) : list(entity, ANNOTATION_SBOM_IMAGES);
+    // not deployed yet, or its namespace could not be read: nothing is known, so nothing is said
+    if (managed && !refs.length) continue;
     const images: ImageFacts[] = [];
-    for (const ref of list(entity, ANNOTATION_SBOM_IMAGES)) {
+    for (const ref of refs) {
       const sbom = await get<{ summary: SbomSummary | null }>('/image', ref);
       const scan = await get<{ configured: boolean; scan: ImageScan | null }>('/vulnerabilities', ref);
-      const quality = await get<{ report: QualityReport | null }>('/quality', ref);
+      const quality = managed ? undefined : await get<{ report: QualityReport | null }>('/quality', ref);
       images.push({ ref, sbom: sbom ? sbom.summary : undefined, scan, quality: quality ? quality.report : undefined });
     }
     facts.push({
       entity: { namespace: entity.metadata.namespace ?? 'default', kind: entity.kind, name: entity.metadata.name },
-      facts: applicationFacts(entity, lines, images, await packagesOf(lineEntityOf(entity, items))),
+      facts: managed ? managedFacts(entity, images) : applicationFacts(entity, lines, images, await packagesOf(lineEntityOf(entity, items))),
     });
     logger.debug(`tech-insights: facts of ${stringifyEntityRef(entity)}`);
   }

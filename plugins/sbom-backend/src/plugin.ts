@@ -1,6 +1,7 @@
 import { coreServices, createBackendPlugin } from '@backstage/backend-plugin-api';
 import express, { Request, Response, Router } from 'express';
-import { SbomSummary, summarize } from './cyclonedx';
+import type { SbomSummary } from './cyclonedx';
+import { isSpdx, summarizeAny } from './spdx';
 import { evaluateLicenses, policyFrom } from './licenses';
 import { QualityReport, parseQuality } from './quality';
 import {
@@ -43,6 +44,8 @@ import { imageCatalogFromConfig, imageDetailFromConfig } from './imageCatalogCon
  *   sbom:
  *     allowedImages: ['ghcr.io/javivillar/']   # only images under these prefixes are read (default: none)
  *     dockerConfig: ${GHCR_DOCKERCONFIG}         # a Docker config JSON with the pull credentials of the registry
+ *     harborDockerConfig: ${HARBOR_DOCKERCONFIG} # the same for the Harbor of the zone (paas.harborHost), whose projects
+ *                                                  # app-* are read too: the images of the managed namespaces
  *     allowedReleases: ['javivillar/']           # only releases of repositories under these prefixes
  *     vulnerabilitiesUrl: http://wazuh-oneke-security-exporter.<ns>:9950   # the security exporter of wazuh-oneke
  *                                                  # (its last image scan); empty: the tab shows no vulnerabilities
@@ -66,13 +69,16 @@ export const sbomPlugin = createBackendPlugin({
       },
       async init({ httpRouter, httpAuth, config, logger }) {
         const settings = config.getOptionalConfig('sbom');
-        const allowed = settings?.getOptionalStringArray('allowedImages') ?? [];
+        // the images of the managed namespaces: the projects app-* of the Harbor of the zone
+        const harborHost = config.getOptionalString('paas.harborHost');
+        const allowed = [...(settings?.getOptionalStringArray('allowedImages') ?? []), ...(harborHost ? [`${harborHost}/app-`] : [])];
         const dockerConfig = settings?.getOptionalString('dockerConfig');
+        const harborDockerConfig = settings?.getOptionalString('harborDockerConfig');
         const allowedReleases = settings?.getOptionalStringArray('allowedReleases') ?? [];
         const licensePolicy = policyFrom(settings?.getOptionalConfig('licenses'));
         // the summary of an SBOM, with the license policy applied to its components
         const summaryOf = (bom: unknown): SbomSummary => {
-          const summary = summarize(bom);
+          const summary = summarizeAny(bom);
           return { ...summary, licensePolicy: evaluateLicenses(summary.components, licensePolicy) };
         };
         const vulnerabilitiesUrl = settings?.getOptionalString('vulnerabilitiesUrl') ?? '';
@@ -81,9 +87,9 @@ export const sbomPlugin = createBackendPlugin({
           ?.getOptionalString('token');
         const client = new RegistryClient(host => {
           try {
-            return credentialsFromDockerConfig(dockerConfig, host);
+            return credentialsFromDockerConfig(harborDockerConfig, host) ?? credentialsFromDockerConfig(dockerConfig, host);
           } catch {
-            logger.warn('sbom: sbom.dockerConfig is not a Docker config JSON; reading without credentials');
+            logger.warn('sbom: sbom.dockerConfig or sbom.harborDockerConfig is not a Docker config JSON; reading without credentials');
             return undefined;
           }
         });
@@ -93,7 +99,8 @@ export const sbomPlugin = createBackendPlugin({
         const TTL = 15 * 60 * 1000;
         const lookup = async (ref: string) => {
           const hit = cache.get(ref);
-          if (hit && Date.now() - hit.at < TTL) return hit;
+          // Harbor makes the SBOM some seconds after the push: that there is none is kept for a minute only
+          if (hit && Date.now() - hit.at < (hit.found ? TTL : 60_000)) return hit;
           const found = await findSbom(client, ref);
           const entry = { at: Date.now(), found, summary: found ? summaryOf(found.bom) : undefined };
           cache.set(ref, entry);
@@ -222,9 +229,10 @@ export const sbomPlugin = createBackendPlugin({
             const ref = imageOf(req);
             const { found } = await lookup(ref);
             if (!found) throw new RegistryError(`${ref} has no SBOM attached`, 404);
-            const file = `${ref.split('/').pop()!.replace(/[:@]/g, '-')}.cdx.json`;
+            const spdx = isSpdx(found.bom);
+            const file = `${ref.split('/').pop()!.replace(/[:@]/g, '-')}.${spdx ? 'spdx' : 'cdx'}.json`;
             res.setHeader('Content-Disposition', `attachment; filename="${file}"`);
-            res.type('application/vnd.cyclonedx+json').send(JSON.stringify(found.bom, null, 2));
+            res.type(spdx ? 'application/spdx+json' : 'application/vnd.cyclonedx+json').send(JSON.stringify(found.bom, null, 2));
           }),
         );
         router.get(

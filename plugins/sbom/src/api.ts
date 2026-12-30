@@ -27,6 +27,8 @@ export interface LicenseReport {
 }
 
 export interface SbomSummary {
+  /** without it, CycloneDX */
+  format?: 'SPDX';
   specVersion?: string;
   generatedAt?: string;
   generator?: string;
@@ -214,19 +216,45 @@ export function useDownload() {
   const discovery = useApi(discoveryApiRef);
   const { fetch } = useApi(fetchApiRef);
   return useCallback(
-    async (kind: 'image' | 'release', image: string) => {
+    async (kind: 'image' | 'release', image: string, format?: 'SPDX') => {
       const base = await discovery.getBaseUrl('sbom');
       const res = await fetch(`${base}/${kind}/raw?ref=${encodeURIComponent(image)}`);
       if (!res.ok) throw new Error(await errorText(res));
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${image.split('/').pop()!.replace(/[:@]/g, '-')}.cdx.json`;
+      a.download = `${image.split('/').pop()!.replace(/[:@]/g, '-')}.${format ? 'spdx' : 'cdx'}.json`;
       a.click();
       URL.revokeObjectURL(url);
     },
     [discovery, fetch],
   );
+}
+
+/** The images a managed namespace runs now; undefined ref: nothing is asked. */
+export function useRunningImages(ref: string | undefined) {
+  const discovery = useApi(discoveryApiRef);
+  const { fetch } = useApi(fetchApiRef);
+  const [state, setState] = useState<{ loading: boolean; error?: string; images: string[] }>({ loading: Boolean(ref), images: [] });
+  useEffect(() => {
+    let alive = true;
+    if (!ref) return undefined;
+    setState({ loading: true, images: [] });
+    (async () => {
+      const res = await fetch(`${await discovery.getBaseUrl('managed-namespaces')}/images?entity=${encodeURIComponent(ref)}`);
+      if (!res.ok) throw new Error(await errorText(res));
+      const body = (await res.json()) as { available: boolean; images: string[]; reason?: string };
+      if (!body.available) throw new Error(body.reason ?? 'not available');
+      return body.images;
+    })().then(
+      images => alive && setState({ loading: false, images }),
+      e => alive && setState({ loading: false, error: (e as Error).message, images: [] }),
+    );
+    return () => {
+      alive = false;
+    };
+  }, [discovery, fetch, ref]);
+  return state;
 }
 
 /** The quality report of an application (quality.json its CI attaches to its images; the same on each of them). */

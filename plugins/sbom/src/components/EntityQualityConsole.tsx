@@ -4,7 +4,7 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import { type ReactNode, useState } from 'react';
-import { sbomImages } from '../annotations';
+import { isManagedNamespace, sbomImages } from '../annotations';
 import { type QualityPart, type QualityReport, useQuality } from '../api';
 import { EntityQualityDetailContent } from './EntityQualityDetail';
 
@@ -78,7 +78,8 @@ export const EntityQualityConsoleContent = ({ scorecard, ask }: { scorecard?: Re
   const report = data?.report ?? undefined;
   const f = report ? qualityFigures(report) : undefined;
   let note: string | undefined;
-  if (!image) note = 'The catalog says no image of it (refresquito.io/sbom-images).';
+  if (isManagedNamespace(entity)) note = 'Its tests run in the repository of its team: the platform does not read them.';
+  else if (!image) note = 'The catalog says no image of it (refresquito.io/sbom-images).';
   else if (error) note = `The quality report could not be read: ${error}`;
   else if (!loading && !report) note = `The image ${image} has no quality report attached: it was built before its CI made them.`;
   return (
