@@ -16,8 +16,10 @@ import {
   hasGrafanaDashboard,
   EntityDataContent,
   EntityProtectionContent,
+  EntityIdeContent,
   EntitySecretsContent,
   hasAppSecrets,
+  hasIde,
   hasDataProduct,
   EntityNetworkContent,
   EntityUserJourneyContent,
@@ -60,6 +62,7 @@ import Inventory from '@mui/icons-material/Inventory2';
 import BubbleChart from '@mui/icons-material/BubbleChart';
 import SupportAgent from '@mui/icons-material/SupportAgent';
 import Key from '@mui/icons-material/Key';
+import Code from '@mui/icons-material/Code';
 import VpnKey from '@mui/icons-material/VpnKey';
 import BusinessIcon from '@mui/icons-material/Business';
 import { EntitySecurityContent, isSecurityAvailable } from '@internal/plugin-keycloak';
@@ -900,6 +903,10 @@ export const consoleEntityPage = entityPageWith(
     {/* the secrets of a business application: which exist, where they come from, who reads them; a value on request */}
     <EntityLayout.Route path="/secrets" title={tabLabel(<VpnKey />, 'Secrets')} if={hasAppSecrets}>
       <EntitySecretsContent />
+    </EntityLayout.Route>
+    {/* the code of a business application, opened in the IDE service of the program (Eclipse Che) */}
+    <EntityLayout.Route path="/ide" title={tabLabel(<Code />, 'IDE')} if={hasIde}>
+      <EntityIdeContent />
     </EntityLayout.Route>
     <EntityLayout.Route path="/costs" title={tabLabel(<Savings />, 'Costs')} if={hasNamespace}>
       <ConsoleCosts />
