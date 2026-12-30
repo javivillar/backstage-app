@@ -85,14 +85,15 @@ export const sbomPlugin = createBackendPlugin({
         const githubToken = (config.getOptionalConfigArray('integrations.github') ?? [])
           .find(c => (c.getOptionalString('host') ?? 'github.com') === 'github.com')
           ?.getOptionalString('token');
-        const client = new RegistryClient(host => {
+        const credentialsOf = (key: string, value: string | undefined, host: string) => {
           try {
-            return credentialsFromDockerConfig(harborDockerConfig, host) ?? credentialsFromDockerConfig(dockerConfig, host);
+            return credentialsFromDockerConfig(value, host);
           } catch {
-            logger.warn('sbom: sbom.dockerConfig or sbom.harborDockerConfig is not a Docker config JSON; reading without credentials');
+            logger.warn(`sbom: sbom.${key} is not a Docker config JSON; reading without it`);
             return undefined;
           }
-        });
+        };
+        const client = new RegistryClient(host => credentialsOf('harborDockerConfig', harborDockerConfig, host) ?? credentialsOf('dockerConfig', dockerConfig, host));
 
         // an image tag of the platform is a commit: what it points at does not change, so its SBOM is kept a while
         const cache = new Map<string, { at: number; found: FoundSbom | undefined; summary?: SbomSummary }>();

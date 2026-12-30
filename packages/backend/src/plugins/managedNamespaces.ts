@@ -4,18 +4,19 @@
  *
  *   GET  /api/managed-namespaces                {available, reason?, cluster, domain, hosts, harbor, admin, teams, systems, apps[], warnings[], repo}
  *   POST /api/managed-namespaces                the form -> {pull, name}: a pull request with apps/<name>.yaml
- *   GET  /api/managed-namespaces/app/:name        {form, may, url}: the file in the main branch
- *   PUT  /api/managed-namespaces/app/:name        the form -> {pull, changes[]}
+ *   GET  /api/managed-namespaces/app/:name        {form, may, url, version}: the file in the main branch
+ *   PUT  /api/managed-namespaces/app/:name        the form and its version -> {pull, changes[]}; 409 when the file is another now
  *   GET  /api/managed-namespaces/app/:name/state  {name, title, steps[], stages[], pull?}
  *   GET  /api/managed-namespaces/images?entity= {available, images[]}: what a stage runs (users, and the scorecard)
  *   GET  /api/managed-namespaces/pulls          {pulls}, and POST /pulls/:number/cancel (consolePulls.ts)
  *
  * Nothing is written in the cluster: every change is a pull request on the services repository, and merging it is the
  * approval of the platform team. Who may ask: a member of the team that owns the application, or an administrator of
- * the portal. For a change the team is the one of the file in the main branch, not the one the form sends.
+ * the portal. For a change the team is the one of the file in the main branch, not the one the form sends; and the new one
+ * too, when it changes.
  *
  * Reads with the service account of Backstage: namespaces, quotas, network policies and workloads, only in the
- * namespaces that the catalogue says are managed.
+ * namespaces that the catalogue says are managed and that have the label of one.
  *
  * app-config: paas.repositoryHosts (where the repositories of the teams may be; empty: nothing can be asked for),
  * paas.harborHost (shown to the teams), console.cluster (zone and program: the cluster of the file),
@@ -30,7 +31,7 @@ import Router from 'express-promise-router';
 import { mayAct, ownsEntity } from './clusterActions';
 import { GitHubFiles, platformRefusal, ReadOnlyError } from './clusterVms';
 import { cancelHandler, PullReader, pullsHandler } from './consolePulls';
-import { appPath, BRANCHES, branchOf, branchPrefix, changeFile, changeText, clustersOf, fileOf, formOf, FormError, NAME, readForm, requestText, SIZES } from './managedNamespacesModel';
+import { appPath, BRANCHES, branchOf, branchPrefix, changeFile, changeText, clustersOf, fileOf, formOf, FormError, NAME, NotManaged, readForm, requestText, RESERVED, SIZES } from './managedNamespacesModel';
 import { type App, appsOf, closedOf, DELIVERY, imagesOf, isManaged, MANAGED, quotaOf, readyOf, type StageState, stepsOf } from './managedNamespacesView';
 
 const items = (r: unknown): any[] => (r as { items?: any[] })?.items ?? [];
@@ -110,7 +111,9 @@ export default createBackendPlugin({
           };
           const exists = await soft('namespaces', async () => {
             try {
-              await core.readNamespace({ name: s.namespace });
+              // an entry of the catalogue can say any namespace: only the ones the platform made for this are shown
+              const labels = (await core.readNamespace({ name: s.namespace })).metadata?.labels;
+              if (labels?.[DELIVERY] !== MANAGED) throw new Error(`${s.namespace} is not a managed namespace`);
               return true;
             } catch (e) {
               if (codeOf(e) === 404) return false;
@@ -153,6 +156,7 @@ export default createBackendPlugin({
         const failed = (res: express.Response, e: unknown) => {
           if (e instanceof FormError) res.status(400).json({ error: e.message, fields: e.fields });
           else if (e instanceof Refused) res.status(e.status).json({ error: e.message, fields: e.fields });
+          else if (e instanceof NotManaged) res.status(404).json({ error: 'That application is not in a managed namespace.' });
           else if (e instanceof ReadOnlyError) res.status(e.status).json({ error: e.message });
           else if ((e as Error)?.name === 'AuthenticationError' || (e as Error)?.name === 'NotAllowedError') res.status(401).json({ error: 'Sign in to see the managed namespaces' });
           else {
@@ -165,7 +169,7 @@ export default createBackendPlugin({
           return req.params.name;
         };
         /** the file of the main branch, or undefined when there is none */
-        const current = async (name: string) => ((await repo.sha(appPath(name))) ? (await repo.get(appPath(name))).text : undefined);
+        const current = async (name: string) => ((await repo.sha(appPath(name))) ? repo.get(appPath(name)) : undefined);
         const teamExists = async (owner: string) => {
           const group = await catalog.getEntityByRef(`group:default/${owner}`, { credentials: await auth.getOwnServiceCredentials() });
           if (!group) throw new FormError({ owner: `${owner} is not a team of the catalogue.` });
@@ -187,12 +191,10 @@ export default createBackendPlugin({
             busy.delete(name);
           }
         };
-        const openFor = async (name: string) => {
-          pulls.forget();
-          return (await pulls.list([branchPrefix(name)])).find(p => p.state !== 'merged' && p.state !== 'closed');
-        };
+        const openFor = (name: string) => pulls.openWith(branchPrefix(name));
         const free = async (name: string) => {
           const taken = (why: string) => new Refused(why, 409, { name: why });
+          if (RESERVED.has(name)) throw taken(`${name} is a name of the platform.`);
           if (await current(name)) throw taken(`${name} already exists: there is a file for it in the main branch.`);
           const open = await openFor(name);
           if (open) throw taken(`${name} is already asked for in #${open.number}.`);
@@ -271,8 +273,8 @@ export default createBackendPlugin({
             const name = nameOf(req);
             const file = await current(name);
             if (!file) throw new Refused(`There is no managed namespace ${name}.`, 404);
-            const form = formOf(file);
-            res.json({ form, may: mayFor(w, form.owner), url: urlOf(name) });
+            const form = formOf(file.text);
+            res.json({ form, may: mayFor(w, form.owner), url: urlOf(name), version: file.sha });
           } catch (e) {
             failed(res, e);
           }
@@ -283,16 +285,22 @@ export default createBackendPlugin({
             const w = await asks(req);
             const name = nameOf(req);
             const done = await alone(name, async () => {
-              const file = await current(name);
-              if (!file) throw new Refused(`There is no managed namespace ${name}.`, 404);
+              const read = await current(name);
+              if (!read) throw new Refused(`There is no managed namespace ${name}.`, 404);
+              const file = read.text;
               const before = formOf(file);
               // the owner of the file decides, whatever owner the form sends
               if (!mayFor(w, before.owner)) throw new Refused(only(before.owner), 403);
               if (!clustersOf(file).includes(cluster ?? '')) throw new Refused(`${name} is not in this cluster: change it from the portal of ${clustersOf(file).join(', ')}.`, 409);
               const asked = readForm({ ...(req.body as object), name }, { hosts });
+              // the form sends every field: over a newer file it would undo what somebody else changed
+              if ((req.body as { version?: unknown })?.version !== read.sha) throw new Refused(`${name} has changed since this form was opened: open it again.`, 409);
               const open = await openFor(name);
               if (open) throw new Refused(`${name} already has a change waiting, #${open.number}: it has to end first.`, 409);
-              if (asked.owner !== before.owner) await teamExists(asked.owner);
+              if (asked.owner !== before.owner) {
+                if (!mayFor(w, asked.owner)) throw new Refused(only(asked.owner), 403, { owner: only(asked.owner) });
+                await teamExists(asked.owner);
+              }
               const form = await settleSystem(asked, before);
               const { text, changes } = changeFile(file, form);
               const { title, body: words } = changeText(form, changes, w.user);

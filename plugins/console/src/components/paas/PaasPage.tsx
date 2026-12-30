@@ -46,9 +46,9 @@ export const PaasPage = () => {
     else if (c.known && !c.unknown) tone = 'good';
     return { value: c.known ? t('paas.of', { n: c.yes, m: c.known }) : '—', note: unread(c.unknown), tone };
   };
-  const sbom = sboms.loading && images.length ? { value: '—', note: t('paas.reading') } : figure(images.map(i => sboms.has[i]));
-  // a namespace that is not there yet has no network and no quota to judge
+  // a namespace that is not there yet has no images, no network and no quota to judge
   const there = stages.filter(s => s.exists !== false);
+  const sbom = sboms.loading && images.length ? { value: '—', note: t('paas.reading') } : figure([...images.map(i => sboms.has[i]), ...there.filter(s => !s.images).map(() => undefined)]);
   const quotas = there.map(fullest);
   const high = quotas.filter(q => q !== undefined && q > QUOTA_HIGH).length;
   const quotaRead = quotas.some(q => q !== undefined);

@@ -22,7 +22,7 @@ const fetchFake = async (url: RequestInfo | URL, init?: RequestInit) => {
   if (u.startsWith('sbom/image')) return answers.sbom(decodeURIComponent(u.split('ref=')[1]));
   if (u.startsWith('managed-namespaces/pulls')) return json({ pulls: answers.state?.pull ? [answers.state.pull] : [] });
   if (u.endsWith('/state')) return answers.state ? json(answers.state) : json({ error: 'Nobody has asked for nothing.' }, 404);
-  if (u === 'managed-namespaces/app/inventory') return json({ form, may: answers.may, url: 'https://github.com/o/r/blob/main/apps/inventory.yaml' });
+  if (u === 'managed-namespaces/app/inventory') return json({ form, may: answers.may, url: 'https://github.com/o/r/blob/main/apps/inventory.yaml', version: 'v1' });
   if (u === 'managed-namespaces/') return json(answers.view);
   return json({}, 404);
 };
@@ -170,7 +170,7 @@ describe('the form', () => {
     answers.state = running;
     await sendWith('Ask for the change');
     await screen.findByText('It is running.');
-    expect(sent).toEqual([{ method: 'PUT', url: 'managed-namespaces/app/inventory', body: { ...form, size: 'L' } }]);
+    expect(sent).toEqual([{ method: 'PUT', url: 'managed-namespaces/app/inventory', body: { ...form, size: 'L', version: 'v1' } }]);
   });
 
   it('is not for who does not own it', async () => {

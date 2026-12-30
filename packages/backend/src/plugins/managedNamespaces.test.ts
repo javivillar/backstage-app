@@ -19,14 +19,14 @@ class Hub {
     const body = init?.body ? JSON.parse(init.body) : undefined;
     if (path.startsWith('contents/')) {
       const text = this.files[path.slice('contents/'.length)];
-      return text === undefined ? answer({}, 404) : answer({ sha: 's', content: Buffer.from(text).toString('base64') });
+      return text === undefined ? answer({}, 404) : answer({ sha: `v${text.length}`, content: Buffer.from(text).toString('base64') });
     }
     if (path === 'git/trees') this.written = body.tree;
     if (path === 'pulls' && init?.method === 'POST') {
       this.pulls.unshift({ number: this.pulls.length + 1, state: 'open', head: { ref: body.head, sha: 'c' }, body: body.body, title: body.title, html_url: 'https://github.com/o/r/pull/1', created_at: new Date().toISOString() });
       return answer({ number: this.pulls.length, html_url: 'https://github.com/o/r/pull/1' });
     }
-    if (path === 'pulls') return answer(this.pulls);
+    if (path === 'pulls') return answer(this.pulls.filter(p => url.searchParams.get('state') !== 'open' || p.state === 'open'));
     if (path.startsWith('pulls/')) return answer({ mergeable_state: 'clean' });
     if (path.includes('check-runs')) return answer({ check_runs: [] });
     return answer({ sha: 'x', object: { sha: 'x' }, tree: { sha: 'x' } });
@@ -38,7 +38,7 @@ const entities = [
   group('logistics-team'), group('facilities-team'),
   { apiVersion: 'backstage.io/v1alpha1', kind: 'System', metadata: { name: 'logistics', namespace: 'default' }, spec: { owner: 'logistics-team' } },
   component('visits-dev-oneke', { 'refresquito.io/delivery': 'managed-namespace', 'refresquito.io/application': 'visits', 'refresquito.io/stage': 'dev', 'backstage.io/kubernetes-namespace': 'nato-cistest-visits-dev-oneke' }),
-  component('iam-oneke', { 'refresquito.io/url': 'https://keycloak.platform.example' }),
+  component('iam-oneke', { 'refresquito.io/url': 'https://sso.platform.example' }),
 ];
 const good = { name: 'inventory', title: 'Inventory', description: 'Stock', system: 'logistics', owner: 'logistics-team', tier: 'silver', dataClassification: 'INTERNAL', repository: 'https://gitlab.x/apps/inventory', path: 'deploy', format: 'yaml', stages: ['dev'], size: 'S', plan: 'none', reason: 'It keeps no data' };
 const real = global.fetch;
@@ -97,8 +97,9 @@ describe('asking for a managed namespace', () => {
   it.each([
     ['a file of main', 'inventory', 'already exists'],
     ['an application of the catalogue', 'visits', 'visits-dev-oneke'],
-    ['the address of a service of the platform', 'keycloak', 'iam-oneke'],
-    ['a service of the platform', 'iam', 'iam-oneke'],
+    ['the address of a service of the platform', 'sso', 'iam-oneke'],
+    ['a service of the platform', 'iam', 'of the platform'],
+    ['a service that is not deployed here', 'gravitee', 'of the platform'],
   ])('refuses the name of %s', async (_what, name, why) => {
     hub.files[appPath('inventory')] = 'name: inventory';
     const call = await start(ADMIN);
@@ -133,8 +134,36 @@ describe('changing one', () => {
     hub.files[appPath('inventory')] = file('logistics-team');
     const call = await start(TEAM);
     expect(await call('GET', '/app/inventory')).toMatchObject({ status: 200, body: { may: true, form: { size: 'S' } } });
-    expect(await call('PUT', '/app/inventory', { ...good, size: 'M' })).toMatchObject({ status: 200, body: { changes: ['size: S -> M'] } });
+    const { version } = (await call('GET', '/app/inventory')).body;
+    expect(await call('PUT', '/app/inventory', { ...good, size: 'M', version })).toMatchObject({ status: 200, body: { changes: ['size: S -> M'] } });
     expect(hub.written[0].content).toContain('# by hand');
+  });
+
+  it('does not undo what changed after the form was opened', async () => {
+    hub.files[appPath('inventory')] = file('logistics-team');
+    const call = await start(TEAM);
+    const { version } = (await call('GET', '/app/inventory')).body;
+    hub.files[appPath('inventory')] = file('logistics-team').replace('size: S', 'size: L # more');
+    expect(await call('PUT', '/app/inventory', { ...good, title: 'Stock', version })).toMatchObject({ status: 409, body: { error: expect.stringContaining('open it again') } });
+    expect((await call('PUT', '/app/inventory', { ...good, title: 'Stock' })).status).toBe(409);
+    expect(hub.written).toHaveLength(0);
+  });
+
+  it('gives it to another team only when who asks is in both', async () => {
+    hub.files[appPath('inventory')] = file('logistics-team');
+    const change = async (refs: string[]) => {
+      const call = await start(refs);
+      const { version } = (await call('GET', '/app/inventory')).body;
+      return (await call('PUT', '/app/inventory', { ...good, owner: 'facilities-team', version })).status;
+    };
+    expect(await change(TEAM)).toBe(403);
+    expect(await change([...TEAM, 'group:default/facilities-team'])).toBe(200);
+  });
+
+  it('is not for an application of a framework', async () => {
+    hub.files[appPath('petstore')] = 'name: petstore\nplatform: {}\n';
+    const call = await start(ADMIN);
+    expect((await call('GET', '/app/petstore')).status).toBe(404);
   });
 
   it('asks the owner of the file, not the one the form sends', async () => {

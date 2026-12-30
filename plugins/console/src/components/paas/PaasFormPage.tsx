@@ -88,8 +88,8 @@ const NetworkFlow = ({ d }: { d: Draft }) => {
   );
 };
 
-/** The six steps, for a new one and for a change. before: the form of the file in the main branch, when it is a change. */
-const PaasForm = ({ view, before }: { view: PaasView; before?: Form }) => {
+/** The six steps, for a new one and for a change. before and version: the file in the main branch, when it is a change. */
+const PaasForm = ({ view, before, version }: { view: PaasView; before?: Form; version?: string }) => {
   const { t } = useI18n();
   const call = usePaasCall();
   const navigate = useNavigate();
@@ -134,7 +134,7 @@ const PaasForm = ({ view, before }: { view: PaasView; before?: Form }) => {
     setSending(true);
     setFailed(undefined);
     try {
-      await call(before ? 'PUT' : 'POST', before ? `/app/${before.name}` : '/', formOfDraft(d));
+      await call(before ? 'PUT' : 'POST', before ? `/app/${before.name}` : '/', before ? { ...formOfDraft(d), version } : formOfDraft(d));
       navigate(`/console/paas/app/${d.name}`);
     } catch (e) {
       const fields = e instanceof PaasError ? e.fields : {};
@@ -304,7 +304,7 @@ export const PaasFormPage = () => {
   const { t } = useI18n();
   const { name } = useParams();
   const view = usePaas<PaasView>('/');
-  const file = usePaas<{ form: Form; may: boolean; url: string }>(name ? `/app/${name}` : undefined);
+  const file = usePaas<{ form: Form; may: boolean; url: string; version: string }>(name ? `/app/${name}` : undefined);
   const title = name ? t('paas.change', { name }) : t('nav.paasNew');
   const error = view.error ?? file.error;
   let body: ReactNode = <Progress />;
@@ -314,7 +314,7 @@ export const PaasFormPage = () => {
     else if (!view.data.hosts.length) body = <Alert severity="warning">{t('paas.noHost')}</Alert>;
     else if (file.data && !file.data.may) body = <Alert severity="info">{t('paas.notYours', { owner: file.data.form.owner })}</Alert>;
     else if (!name && !view.data.teams.length) body = <Alert severity="info">{t('paas.noTeam')}</Alert>;
-    else body = <PaasForm view={view.data} before={file.data?.form} />;
+    else body = <PaasForm view={view.data} before={file.data?.form} version={file.data?.version} />;
   }
   return (
     <>

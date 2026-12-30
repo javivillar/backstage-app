@@ -419,6 +419,8 @@ describe('a managed namespace', () => {
   it('has the facts of its images and none of a framework or of a quality report', () => {
     const facts = managedFacts(entity, [{ ref: 'harbor.x/app-inventory/web@sha256:1', sbom: null }]);
     expect(facts).toMatchObject({ imageCount: 1, sbomOnEveryImage: false, imagesScanned: false });
+    // one that could not be read: nobody knows
+    expect(managedFacts(entity, [{ ref: 'harbor.x/app-inventory/web@sha256:1' }])).not.toHaveProperty('sbomOnEveryImage');
     // a check whose facts are missing is not run: these would fail for ever
     for (const k of ['onLatestFrameworkLine', 'frameworkLineMaintained', 'imagesMatchFrameworkLine', 'qualityReport', 'testsFailed', 'secretsFound', 'securityExceptions']) expect(facts).not.toHaveProperty(k);
   });

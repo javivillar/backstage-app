@@ -73,7 +73,7 @@ describe('the steps of a request', () => {
     ['its image cannot be pulled', undefined, [stage({ exists: true, workloads: { ready: 0, total: 1 } })], 'done done done now waiting'],
     ['one stage of two runs', undefined, [stage({ exists: true, workloads: { ready: 1, total: 1 } }), stage({ exists: true, workloads: { ready: 0, total: 0 } })], 'done done done done now'],
     ['everything runs', undefined, [stage({ exists: true, workloads: { ready: 2, total: 2 } })], 'done done done done done'],
-    ['its workloads cannot be read', undefined, [stage({ exists: true })], 'done done done now unknown'],
+    ['its workloads cannot be read', undefined, [stage({ exists: true })], 'done done done unknown unknown'],
   ])('%s', (_what, pull, stages, want) => {
     expect(states(pull, stages)).toBe(want);
   });

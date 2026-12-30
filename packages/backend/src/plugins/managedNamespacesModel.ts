@@ -52,6 +52,19 @@ export class FormError extends Error {
   }
 }
 
+/** A file that is not one of a managed namespace. */
+export class NotManaged extends Error {}
+
+/**
+ * The names the template refuses because they are of the platform, deployed in this cluster or not (rq.managedChecks:
+ * the services, their hosts and the ones of their APIs), and the ones whose dashboards have the uid <name>-logs.
+ */
+export const RESERVED = new Set(
+  `cnoe secrets nodes pki iam segments continuity paas seaweedfs events protection observability activepieces headlamp whisker
+  opsassistant secassistant functionalassistant architectassistant developerassistant operaton superset alfrescodms gravitee
+  datahub wazuh misp shuffle intelmq argocd backstage iris grafana keycloak rabbitmq alfresco`.split(/\s+/),
+);
+
 export const appPath = (name: string) => `bootstrap/app-of-apps/apps/${name}.yaml`;
 export const BRANCHES = 'console/paas-';
 /** One prefix per application: `--` cannot be part of a name. */
@@ -89,7 +102,7 @@ export function readForm(body: unknown, opts: { hosts: string[] }): Form {
   const title = line('title', 80);
   const description = line('description', 300);
   const system = text(b.system);
-  if (!SYSTEM.test(system)) bad.system = 'The name of a business service: lowercase letters, digits and dashes.';
+  if (!SYSTEM.test(system) || system.endsWith('-')) bad.system = 'The name of a business service: lowercase letters, digits and dashes.';
   const owner = text(b.owner);
   if (!OWNER.test(owner)) bad.owner = 'The name of a team of the catalogue: lowercase letters, digits and dashes.';
   const tier = oneOf(TIERS, b.tier);
@@ -173,7 +186,7 @@ function readFile(content: string) {
   const doc = parseDocument(content);
   if (doc.errors.length || !isMap(doc.contents)) throw new Error('The file is not valid YAML.');
   const raw = doc.toJS() as Raw;
-  if (!raw.namespace || typeof raw.namespace !== 'object') throw new Error('The file is not one of a managed namespace.');
+  if (!raw.namespace || typeof raw.namespace !== 'object') throw new NotManaged('The file is not one of a managed namespace.');
   return { doc, raw };
 }
 
@@ -237,7 +250,7 @@ export function changeFile(content: string, form: Form): { text: string; changes
     } else doc.setIn(path, plain ? to : quoted(to));
   };
   const set = (label: string, path: string[], from: unknown, to: unknown) => {
-    if (shown(from) === shown(to)) return;
+    if (JSON.stringify(from || undefined) === JSON.stringify(to || undefined)) return;
     changes.push(`${label}: ${shown(from)} -> ${shown(to)}`);
     if (to === undefined) doc.deleteIn(path);
     else if (typeof to === 'string') setText(path, to);
@@ -257,7 +270,11 @@ export function changeFile(content: string, form: Form): { text: string; changes
   set('repository', ['namespace', 'repository'], was.repository, form.repository);
   set('folder', ['namespace', 'path'], was.path, form.path);
   set('format', ['namespace', 'format'], was.format, form.format);
-  set('web address', ['namespace', 'web'], was.web, form.web);
+  if (JSON.stringify(was.web) !== JSON.stringify(form.web)) {
+    changes.push(`web address: ${shown(was.web)} -> ${shown(form.web)}`);
+    if (form.web) doc.setIn(['namespace', 'web'], doc.createNode({ service: quoted(form.web.service), port: form.web.port }));
+    else doc.deleteIn(['namespace', 'web']);
+  }
   set('stages', ['namespace', 'stages'], was.stages, form.stages);
   set('backup plan', ['backup', 'plan'], was.plan, form.plan);
   set('reason of no backup', ['backup', 'reason'], was.reason, form.plan === 'none' ? form.reason : undefined);

@@ -37,7 +37,8 @@ export function parseImageRef(ref: string): ImageRef {
   let name = ref;
   let reference = 'latest';
   if (at >= 0) {
-    name = ref.slice(0, at);
+    // name:tag@digest: the digest says which one
+    name = ref.slice(0, at).replace(/:[\w][\w.-]*$/, '');
     reference = ref.slice(at + 1);
   } else {
     const colon = ref.lastIndexOf(':');
@@ -175,6 +176,8 @@ export class RegistryClient {
     if (res.status === 401 || res.status === 403) {
       throw new RegistryError(`This portal may not read ${image.repository} in ${image.host} (${res.status}): it needs a credential of that registry`, 502);
     }
+    // it says nothing of the image: "none" would be a guess
+    if (res.status === 429 || res.status >= 500) throw new RegistryError(`${image.host} answered ${res.status} for the SBOM of ${image.repository}`, 502);
     const found = res.ok ? ((await res.json()) as { manifests?: Descriptor[] }).manifests ?? [] : [];
     for (const d of found.filter(m => !m.artifactType || m.artifactType === HARBOR_SBOM_TYPE)) {
       const manifest = await this.manifest(image, d.digest);

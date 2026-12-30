@@ -122,7 +122,8 @@ export function verdict(stages: StageState[], sboms: Record<string, boolean>, t:
   const quota = Math.max(0, ...stages.map(s => fullest(s) ?? 0));
   if (quota > QUOTA_HIGH) return { tone: 'warn', text: t('paas.st.quota', { n: Math.round(quota) }) };
   if (stages.some(s => s.exists === false)) return { tone: 'info', text: t('paas.st.missing') };
-  if (stages.some(s => s.exists === undefined || s.closed === undefined || !s.workloads)) return { tone: 'neu', text: t('paas.notRead') };
+  const unread = (s: StageState) => s.exists === undefined || s.closed === undefined || !s.workloads || !s.images || !s.quota || s.images.some(i => sboms[i] === undefined);
+  if (stages.some(unread)) return { tone: 'neu', text: t('paas.notRead') };
   if (!work.total) return { tone: 'neu', text: t('paas.st.none') };
   return { tone: 'pos', text: t('paas.st.ok') };
 }

@@ -130,6 +130,11 @@ backup: { plan: critical }
     expect(parse(changeFile(none.text, form()).text)).toEqual(parse(byHand));
   });
 
+  it('writes a reason and a Service that YAML would read as something else', () => {
+    expect(parse(changeFile(byHand, form({ plan: 'none', reason: 'none' })).text).backup).toEqual({ plan: 'none', reason: 'none' });
+    expect(changeFile(byHand, form({ web: { service: 'on', port: 80 } })).text).toContain('service: "on"');
+  });
+
   it('refuses another name, a stage less, and nothing at all', () => {
     expect(() => changeFile(byHand, form({ name: 'other' }))).toThrow(/name does not change/);
     expect(() => changeFile(byHand, form({ stages: ['pro'] }))).toThrow(/dev cannot be taken out/);

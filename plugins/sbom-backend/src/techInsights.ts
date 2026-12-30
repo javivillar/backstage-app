@@ -197,6 +197,8 @@ export function applicationFacts(
 export function managedFacts(entity: Entity, images: ImageFacts[]): TechInsightFact['facts'] {
   const none = [qualityFacts(undefined, new Exceptions(undefined)), exceptionFacts(new Exceptions(undefined), undefined)].flatMap(f => Object.keys(f));
   const drop = new Set([...none, 'frameworkLine', 'latestFrameworkLine', 'onLatestFrameworkLine', 'frameworkLineMaintained', 'imagesMatchFrameworkLine', 'frameworkInImages', 'frameworkLayerCritical', 'frameworkLayerHigh', 'ownLayerCritical', 'ownLayerHigh']);
+  // an SBOM that could not be read is not one that is missing: without the fact, its check is not run
+  if (images.some(i => i.sbom === undefined)) drop.add('sbomOnEveryImage');
   return Object.fromEntries(Object.entries(applicationFacts(entity, [], images)).filter(([k]) => !drop.has(k)));
 }
 

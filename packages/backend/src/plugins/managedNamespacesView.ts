@@ -134,7 +134,8 @@ export function stepsOf(pull: Pick<ChangePull, 'state'> | undefined, stages: Sta
   let harbor: StepState = 'waiting';
   let deploy: StepState = 'waiting';
   if (namespaces === 'done') {
-    harbor = running ? 'done' : 'now';
+    if (running) harbor = 'done';
+    else harbor = unread ? 'unknown' : 'now';
     if (all) deploy = 'done';
     else if (unread) deploy = 'unknown';
     else deploy = running ? 'now' : 'waiting';
