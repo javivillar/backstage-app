@@ -17,7 +17,7 @@ const under = (path: string, base: string) => path === base || path.startsWith(`
 const AREA_PATHS: Array<[string, string[]]> = [
   ['create', ['/console/create', '/console/development', '/console/paas/new']],
   ['newframework', ['/console/new-framework']],
-  ['frameworks', ['/console/frameworks', '/console/heatmap', '/console/paas']],
+  ['frameworks', ['/console/frameworks', '/console/heatmap', '/console/ide', '/console/paas']],
   ['business', ['/console/business-map', '/console/data-continuity', '/console/continuity-navigator']],
   ['continuity', ['/console/continuity']],
   ['costs', ['/console/costs']],

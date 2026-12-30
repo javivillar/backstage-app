@@ -18,6 +18,31 @@ export function ideLink(base: string, slug: string, branch?: string): string {
   return `${base.replace(/\/+$/, '')}/#https://github.com/${slug}${tree}`;
 }
 
+/** The blank spaces of the chart che-oneke (values `cards`): each one is a devfile that its dashboard serves. */
+export const BLANK_SPACES = ['python', 'java', 'node', 'basic'] as const;
+
+/** The link that opens a new empty space with the tools of a kind. */
+export const blankLink = (base: string, kind: (typeof BLANK_SPACES)[number]): string => {
+  const ide = base.replace(/\/+$/, '');
+  return `${ide}/#${ide}/dashboard/devfile-registry/spaces/${kind}.yaml`;
+};
+
+/** The spaces of the person, in the dashboard of Eclipse Che. */
+export const spacesLink = (base: string): string => `${base.replace(/\/+$/, '')}/dashboard/#/workspaces`;
+
+export type IdeApp = { slug: string; title: string };
+
+/** The repositories of the business applications, each one once: named by the application, not by one of its deployments. */
+export function ideApps(entities: Entity[]): IdeApp[] {
+  const rank = (e: Entity) => (e.spec?.type === 'business-application' ? 0 : 1);
+  const found = new Map<string, IdeApp>();
+  for (const e of entities.filter(hasIde).sort((a, b) => rank(a) - rank(b) || a.metadata.name.localeCompare(b.metadata.name))) {
+    const slug = repoSlug(e)!;
+    if (!found.has(slug)) found.set(slug, { slug, title: e.metadata.title ?? e.metadata.name });
+  }
+  return [...found.values()].sort((a, b) => a.title.localeCompare(b.title));
+}
+
 /** The address of the IDE service among the entities of the catalogue: the one in the namespace of the application first. */
 export function ideBase(services: Entity[], namespace: string): string | undefined {
   const url = (e: Entity) => e.metadata.annotations?.['refresquito.io/url'];

@@ -11,6 +11,7 @@ import ApiIcon from '@mui/icons-material/Api';
 import AssignmentIcon from '@mui/icons-material/Assignment';
 import AppsIcon from '@mui/icons-material/Apps';
 import ArchitectureIcon from '@mui/icons-material/Architecture';
+import IntegrationInstructionsIcon from '@mui/icons-material/IntegrationInstructions';
 import CodeIcon from '@mui/icons-material/Code';
 import ComputerIcon from '@mui/icons-material/Computer';
 import DashboardIcon from '@mui/icons-material/Dashboard';
@@ -105,6 +106,7 @@ export const NAV_ICONS: Record<string, SvgIconComponent> = {
   '/console/development/python-framework-app': TerminalIcon,
   '/console/development/spring-framework-app': WidgetsIcon,
   '/console/new-framework': AddCircleIcon,
+  '/console/ide': IntegrationInstructionsIcon,
   '/console/paas': CloudQueueIcon,
   '/console/paas/new': AddBoxIcon,
   '/console/ops-assistant': EngineeringIcon,
