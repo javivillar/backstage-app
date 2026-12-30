@@ -10,6 +10,7 @@ import { MANAGE } from './messages/manage';
 import { BUSINESS_MAP } from './messages/businessMap';
 import { BUSINESS_MAP_DASHBOARDS } from './messages/businessMapDashboards';
 import { DEVELOPMENT } from './messages/development';
+import { PAAS } from './messages/paas';
 import { INTERCONNECTION } from './messages/interconnection';
 import { PROGRAMMES } from './messages/programmes';
 import { ORGANISATION } from './messages/organisation';
@@ -134,7 +135,7 @@ const SHELL: Messages = {
   'page.activepieces': { en: 'Workflow integration', es: 'Integración de flujos' },
 };
 
-export const MESSAGES: Messages = { ...SHELL, ...ZONE, ...CLUSTER, ...PORTAL, ...ENTITY, ...CONTINUITY, ...MONITORING, ...MANAGE, ...BUSINESS_MAP, ...BUSINESS_MAP_DASHBOARDS, ...DEVELOPMENT, ...INTERCONNECTION, ...ACCESS_ADMIN, ...PROGRAMMES, ...ORGANISATION, ...PRICES, ...PROTECTION, ...SECRETS, ...IDE, ...NAVIGATOR, ...PULLS, ...NETWORKS, ...CHANGES, ...SERVERS, ...FRAME, ...HELP };
+export const MESSAGES: Messages = { ...SHELL, ...ZONE, ...CLUSTER, ...PORTAL, ...ENTITY, ...CONTINUITY, ...MONITORING, ...MANAGE, ...BUSINESS_MAP, ...BUSINESS_MAP_DASHBOARDS, ...DEVELOPMENT, ...PAAS, ...INTERCONNECTION, ...ACCESS_ADMIN, ...PROGRAMMES, ...ORGANISATION, ...PRICES, ...PROTECTION, ...SECRETS, ...IDE, ...NAVIGATOR, ...PULLS, ...NETWORKS, ...CHANGES, ...SERVERS, ...FRAME, ...HELP };
 
 const KEY = 'rq-console-lang';
 

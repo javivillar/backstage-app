@@ -58,6 +58,9 @@ import { ContinuityNavigatorPage } from './navigator/ContinuityNavigatorPage';
 import { DataContinuityPage, ProtectionAppPage, ProtectionPlansPage, ProtectionStorePage } from './protection/Protection';
 import { FrameworksPage } from './frameworks/FrameworksPage';
 import { FrameworkLinePage } from './frameworks/FrameworkLinePage';
+import { PaasFormPage } from './paas/PaasFormPage';
+import { PaasPage } from './paas/PaasPage';
+import { PaasStatePage } from './paas/PaasStatePage';
 import { HeatmapPage } from './frameworks/HeatmapPage';
 import { NewFrameworkPage } from './frameworks/NewFrameworkPage';
 import { NewAppWizard } from './NewAppWizard';
@@ -151,6 +154,10 @@ export const ConsoleRouter = ({ entityContent, pages = [], apiDefinition }: { en
         <Route path="/frameworks" element={<FrameworksPage />} />
         <Route path="/frameworks/:line" element={<FrameworkLinePage />} />
         <Route path="/heatmap" element={<HeatmapPage />} />
+        <Route path="/paas" element={<PaasPage />} />
+        <Route path="/paas/new" element={<PaasFormPage key="new" />} />
+        <Route path="/paas/app/:name" element={<PaasStatePage />} />
+        <Route path="/paas/app/:name/change" element={<PaasFormPage key="change" />} />
         <Route path="/images" element={<ImageCatalogPage />} />
         <Route path="/continuity" element={<ContinuityPage />} />
         <Route path="/continuity/:service" element={<ContinuityServicePage />} />

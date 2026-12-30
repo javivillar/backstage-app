@@ -28,4 +28,7 @@ export function sbomSources(entity: Entity): SbomSource[] {
   ];
 }
 
-export const isSbomAvailable = (entity: Entity): boolean => sbomSources(entity).length > 0;
+/** An application of Platform as a Service: the images it runs are read from its namespace, not from the catalog. */
+export const isManagedNamespace = (entity: Entity): boolean => entity.metadata.annotations?.['refresquito.io/delivery'] === 'managed-namespace';
+
+export const isSbomAvailable = (entity: Entity): boolean => isManagedNamespace(entity) || sbomSources(entity).length > 0;

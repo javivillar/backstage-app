@@ -4,6 +4,8 @@ import HowToRegIcon from '@mui/icons-material/HowToReg';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import AccountTreeIcon from '@mui/icons-material/AccountTree';
 import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings';
+import AddBoxIcon from '@mui/icons-material/AddBox';
+import CloudQueueIcon from '@mui/icons-material/CloudQueue';
 import AddCircleIcon from '@mui/icons-material/AddCircle';
 import ApiIcon from '@mui/icons-material/Api';
 import AssignmentIcon from '@mui/icons-material/Assignment';
@@ -103,6 +105,8 @@ export const NAV_ICONS: Record<string, SvgIconComponent> = {
   '/console/development/python-framework-app': TerminalIcon,
   '/console/development/spring-framework-app': WidgetsIcon,
   '/console/new-framework': AddCircleIcon,
+  '/console/paas': CloudQueueIcon,
+  '/console/paas/new': AddBoxIcon,
   '/console/ops-assistant': EngineeringIcon,
   '/console/sec-assistant': ShieldIcon,
   '/console/functional-assistant': LightbulbIcon,
