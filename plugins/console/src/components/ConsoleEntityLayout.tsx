@@ -16,7 +16,7 @@ type Tab = TabProps & { key: string };
 export const TAB_GROUPS: Array<{ label: string; paths: string[] }> = [
   { label: 'Overview', paths: ['/'] },
   { label: 'Operate', paths: ['/live', '/logging', '/performance', '/calls', '/network', '/dependencies', '/user-journey', '/changes', '/incidents', '/impact'] },
-  { label: 'Build', paths: ['/ci-cd', '/api', '/docs'] },
+  { label: 'Build', paths: ['/ci-cd', '/ide', '/api', '/docs'] },
   { label: 'Secure', paths: ['/security', '/data', '/data-continuity', '/sbom', '/access', '/secrets'] },
   { label: 'Spend', paths: ['/costs'] },
 ];

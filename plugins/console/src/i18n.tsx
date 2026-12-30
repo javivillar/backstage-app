@@ -18,6 +18,7 @@ import { PRICES } from './messages/prices';
 import { PROTECTION } from './messages/protection';
 import { SECRETS } from './messages/secrets';
 import { CHANGES } from './messages/changes';
+import { IDE } from './messages/ide';
 import { ACCESS_ADMIN } from './messages/accessAdmin';
 import { PULLS } from './messages/pulls';
 import { NAVIGATOR } from './messages/navigator';
@@ -134,7 +135,7 @@ const SHELL: Messages = {
   'page.activepieces': { en: 'Workflow integration', es: 'Integración de flujos' },
 };
 
-export const MESSAGES: Messages = { ...SHELL, ...ZONE, ...CLUSTER, ...PORTAL, ...ENTITY, ...CONTINUITY, ...MONITORING, ...MANAGE, ...BUSINESS_MAP, ...BUSINESS_MAP_DASHBOARDS, ...DEVELOPMENT, ...PAAS, ...INTERCONNECTION, ...ACCESS_ADMIN, ...PROGRAMMES, ...ORGANISATION, ...PRICES, ...PROTECTION, ...SECRETS, ...NAVIGATOR, ...PULLS, ...NETWORKS, ...CHANGES, ...SERVERS, ...FRAME, ...HELP };
+export const MESSAGES: Messages = { ...SHELL, ...ZONE, ...CLUSTER, ...PORTAL, ...ENTITY, ...CONTINUITY, ...MONITORING, ...MANAGE, ...BUSINESS_MAP, ...BUSINESS_MAP_DASHBOARDS, ...DEVELOPMENT, ...PAAS, ...INTERCONNECTION, ...ACCESS_ADMIN, ...PROGRAMMES, ...ORGANISATION, ...PRICES, ...PROTECTION, ...SECRETS, ...IDE, ...NAVIGATOR, ...PULLS, ...NETWORKS, ...CHANGES, ...SERVERS, ...FRAME, ...HELP };
 
 const KEY = 'rq-console-lang';
 
