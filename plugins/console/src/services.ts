@@ -59,7 +59,7 @@ const DEFS: Def[] = [
   { id: 'catalogue', console: 'portal', category: 'cat.applications', icon: '', items: [['', 'nav.catalogue'], { page: 'apis' }, { page: 'docs' }, { page: 'dependencies' }], also: ['entity'] },
   {
     id: 'development', console: 'portal', category: 'cat.applications', icon: 'developer-assistant',
-    items: [{ page: 'create' }, ['frameworks', 'nav.frameworks'], ['heatmap', 'nav.heatmap'], ['development/python-framework-app', 'nav.newPython'], ['development/spring-framework-app', 'nav.newSpring'], ['new-framework', 'nav.newFramework'], ['paas', 'nav.paas'], ['paas/new', 'nav.paasNew']],
+    items: [{ page: 'create' }, ['frameworks', 'nav.frameworks'], ['heatmap', 'nav.heatmap'], ['development/python-framework-app', 'nav.newPython'], ['development/spring-framework-app', 'nav.newSpring'], ['new-framework', 'nav.newFramework'], ['ide', 'nav.ide'], ['paas', 'nav.paas'], ['paas/new', 'nav.paasNew']],
   },
   { id: 'assistants', console: 'portal', category: 'cat.applications', icon: 'assistants', items: [{ layer: 'assistants' }] },
   {
@@ -100,7 +100,7 @@ export const ALIASES: Record<string, string[]> = {
   volumes: ['longhorn', 'pvc', 'disk', 'disco'],
   cis: ['kube-bench', 'hardening', 'bastionado'],
   images: ['harbor', 'registry', 'registro'],
-  development: ['template', 'plantilla', 'scaffolder'],
+  development: ['template', 'plantilla', 'scaffolder', 'ide', 'eclipse che', 'vscode', 'editor'],
   assistants: ['claude', 'ai', 'ia', 'chat'],
   business: ['bpmn', 'recovery', 'recuperación', 'backup', 'copia'],
   finops: ['opencost', 'budget', 'gasto'],

@@ -1,7 +1,41 @@
 import type { Messages } from '../i18n';
 
-/** Texts of the tab IDE of an application: opening its code in the IDE service (Eclipse Che). */
+/** Texts of the page IDE and of the tab IDE of an application: working in the IDE service (Eclipse Che). */
 export const IDE: Messages = {
+  'nav.ide': { en: 'IDE', es: 'IDE' },
+  'nav.ide.hint': { en: 'Write code in the browser: a blank space or an application', es: 'Programa en el navegador: un espacio en blanco o una aplicación' },
+  'ide.page.sub': {
+    en: 'Write code in the browser, without installing anything. Start with an empty space or open the code of an application.',
+    es: 'Programa en el navegador, sin instalar nada. Empieza con un espacio vacío o abre el código de una aplicación.',
+  },
+  'ide.mine': { en: 'My spaces', es: 'Ver mis espacios' },
+  'ide.blank': { en: 'Start in blank', es: 'Empezar en blanco' },
+  'ide.blank.sub': { en: 'An empty folder with the tools of a language. It needs no project or repository.', es: 'Una carpeta vacía con las herramientas de un lenguaje. No necesita proyecto ni repositorio.' },
+  'ide.blank.open': { en: 'Open in blank', es: 'Abrir en blanco' },
+  'ide.blank.python': { en: 'Python', es: 'Python' },
+  'ide.blank.python.has': { en: 'Python, Node and the tools of the framework.', es: 'Python, Node y las herramientas del framework.' },
+  'ide.blank.java': { en: 'Java and Spring', es: 'Java y Spring' },
+  'ide.blank.java.has': { en: 'Java, Maven and Node.', es: 'Java, Maven y Node.' },
+  'ide.blank.node': { en: 'Node', es: 'Node' },
+  'ide.blank.node.has': { en: 'Node, for web pages and services.', es: 'Node, para páginas web y servicios.' },
+  'ide.blank.basic': { en: 'Basic', es: 'Básico' },
+  'ide.blank.basic.has': { en: 'The editor, git and psql, for other languages.', es: 'El editor, git y psql, para otros lenguajes.' },
+  'ide.apps': { en: 'Open an application', es: 'Abrir una aplicación' },
+  'ide.apps.sub': { en: 'The business applications whose code is in GitHub.', es: 'Las aplicaciones de negocio que tienen su código en GitHub.' },
+  'ide.apps.none': { en: 'There are no applications with a repository yet', es: 'Todavía no hay aplicaciones con repositorio' },
+  'ide.apps.notFound': { en: 'No application with that name', es: 'Ninguna aplicación con ese nombre' },
+  'ide.apps.all': { en: 'Show all ({n})', es: 'Ver todas ({n})' },
+  'ide.search': { en: 'Search', es: 'Buscar' },
+  'ide.search.hint': { en: 'Name or repository', es: 'Nombre o repositorio' },
+  'ide.branchOf': { en: 'Branch of {name}', es: 'Rama de {name}' },
+  'ide.branch.default': { en: 'Default branch', es: 'Rama por defecto' },
+  'ide.tools.own': { en: 'Its own tools', es: 'Sus herramientas' },
+  'ide.tools.basic': { en: 'Basic tools', es: 'Herramientas básicas' },
+  'ide.before': { en: 'Before you start', es: 'Antes de empezar' },
+  'ide.limits': {
+    en: 'Each person has up to five spaces, one running at a time. A space stops after 30 minutes without use.',
+    es: 'Cada persona tiene hasta cinco espacios, y uno en marcha a la vez. Un espacio se para tras 30 minutos sin uso.',
+  },
   'ide.title': { en: 'Open the code', es: 'Abrir el código' },
   'ide.sub': {
     en: 'An IDE in the browser with the code of this application and its tools: change it, try it and push it.',
