@@ -42,9 +42,11 @@ const pageOf = (url: URL) => {
   const [page, size] = [Number(url.searchParams.get('page') ?? 1), Number(url.searchParams.get('per_page'))];
   return [(page - 1) * size, page * size];
 };
+/** What GitHub says of a commit besides its files: its pull request, and a file that has a new name (new: old). */
+type About = { title?: string; at?: string; pull?: { number: number; title: string; body?: string; merged_at: string | null }; renamed?: Record<string, string> };
 /** GitHub with a history: the last commit of `main` is what git has now. */
 class Hub {
-  main: Array<{ sha: string; files: Files }> = [];
+  main: Array<{ sha: string; files: Files } & About> = [];
   open: string[] = [];
   written: Array<{ path: string; text: string; branch: string; sha?: string }> = [];
   pulls: Array<{ title: string; head: string; body: string }> = [];
@@ -60,13 +62,13 @@ class Hub {
   /** what happens between the check and the write */
   meanwhile?: () => void;
 
-  commit(change: Record<string, string | Buffer | null>) {
+  commit(change: Record<string, string | Buffer | null>, about: About = {}) {
     const files = { ...(this.main.at(-1)?.files ?? {}) };
     for (const [path, raw] of Object.entries(change)) {
       if (raw === null) delete files[path];
       else files[path] = raw;
     }
-    this.main.push({ sha: commitOf(this.main.length + 1), files });
+    this.main.push({ sha: commitOf(this.main.length + 1), files, ...about });
     return commitOf(this.main.length);
   }
 
@@ -101,9 +103,23 @@ class Hub {
     }
     if (path === 'commits') {
       const file = url.searchParams.get('path')!;
-      const touched = this.main.filter((c, i) => String(c.files[file]) !== String(this.main[i - 1]?.files[file]));
-      const page = Number(url.searchParams.get('page'));
-      return answer(touched.reverse().slice((page - 1) * 100, page * 100).map(c => ({ sha: c.sha })));
+      const under = (files: Files = {}) => JSON.stringify(Object.entries(files).filter(([f]) => f === file || f.startsWith(`${file}/`)).map(([f, raw]) => [f, shaOf(raw)]).sort());
+      const touched = this.main.filter((c, i) => under(c.files) !== under(this.main[i - 1]?.files));
+      return answer(touched.reverse().slice(...pageOf(url)).map(c => ({ sha: c.sha, commit: { message: `${c.title ?? 'a commit'}\n\nmore`, committer: { date: c.at ?? '2026-12-01T10:00:00Z' } } })));
+    }
+    const one = /^commits\/([0-9a-f]{40})(\/pulls)?$/.exec(path);
+    if (one) {
+      const i = this.main.findIndex(c => c.sha === one[1]);
+      const { files, pull, renamed = {} } = this.main[i];
+      if (one[2]) return answer(pull ? [{ ...pull, html_url: `https://github.com/o/infra/pull/${pull.number}`, merge_commit_sha: 'e'.repeat(40) }] : []);
+      const was = this.main[i - 1]?.files ?? {};
+      const old = Object.values(renamed);
+      const names = [...new Set([...Object.keys(was), ...Object.keys(files)])].filter(f => String(was[f]) !== String(files[f]) && !old.includes(f)).sort();
+      return answer({ sha: one[1], files: names.map(f => {
+        if (renamed[f]) return { filename: f, status: 'renamed', previous_filename: renamed[f], sha: shaOf(files[f]) };
+        // as GitHub: a file that is not there any more has the sha it had
+        return f in files ? { filename: f, status: f in was ? 'modified' : 'added', sha: shaOf(files[f]) } : { filename: f, status: 'removed', sha: shaOf(was[f]) };
+      }).slice(...pageOf(url)) });
     }
     if (path === 'git/ref/heads/main') {
       this.meanwhile?.();
@@ -172,7 +188,7 @@ async function start({ admin = true, readOnly = false } = {}) {
     return raw === undefined ? '' : shaOf(raw);
   };
   const send = (path: string) => (part: string, more: object) => request(server).post(`${api}${path}`).send({ zone: 'nato', program: 'landing', part, base: rev(part), ...more });
-  return { server, get: () => request(server).get(api), change: (part: string, edits: unknown, more = {}) => send('')(part, { edits, ...more }), restore: (part: string, commit: unknown, more = {}) => send('/restore')(part, { commit, ...more }) };
+  return { server, history: (path = '', where = 'nato/landing') => request(server).get(`${api}/${where}/history${path}`), get: () => request(server).get(api), change: (part: string, edits: unknown, more = {}) => send('')(part, { edits, ...more }), restore: (part: string, commit: unknown, more = {}) => send('/restore')(part, { commit, ...more }) };
 }
 const quota = (quota_mb: unknown) => [{ kind: 'channel.change', name: 'invoices', quota_mb }];
 /** The clock of the backend goes on. */
@@ -841,6 +857,229 @@ describe('POST /api/cluster/infra/mailboxes/restore', () => {
     const res = await restore('zone', commitOf(1));
     expect(res.body).toMatchObject({ code: 'problems', problems: { zone: [{ key: 'edit.programmeMissing', vars: { name: 'nuevo' } }] } });
     nothingWritten();
+  });
+});
+
+describe('GET /api/cluster/infra/mailboxes/:zone/:program/history', () => {
+  const quotaOf = (quota_mb: number) => {
+    const f = sirtap();
+    f.channels.invoices.quota_mb = quota_mb;
+    return text(f);
+  };
+  const pullOf = (number: number, merged_at: string | null = '2026-12-20T09:00:00Z', body = 'Asked from the Refresquito console by `user:default/ana`.') => ({ number, title: `Pull ${number}`, body, merged_at });
+  const perCommit = () => hub.asked.filter(a => /^GET commits\//.test(a));
+
+  it('gives the commits, newest first, with their pull request, their files and which are the ones of now', async () => {
+    hub.commit({ [`${BOX}/sirtap.json`]: quotaOf(9000) }, { title: 'a commit of the branch', at: '2026-12-19T09:00:00Z', pull: pullOf(5) });
+    hub.commit({ 'configuration/network.toml': 'x' });
+    hub.commit({ [`${BOX}/sirtap.json`]: text(sirtap()), [`${BOX}/zone.json`]: text(zoneFile({ sirtap: 41000, cistest: 20000 })) }, { title: 'by hand', at: '2026-12-21T09:00:00Z' });
+    const { history } = await start({ admin: false });
+    const res = await history();
+    expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(res.body).toEqual({ known: true, versions: [
+      { sha: commitOf(4), at: '2026-12-21T09:00:00Z', title: 'by hand', parts: ['sirtap', 'zone'], now: ['sirtap', 'zone'] },
+      // the commit that touched the file, not the merge: it is the one that a restore takes
+      { sha: commitOf(2), at: '2026-12-20T09:00:00Z', title: 'Pull 5', by: 'ana', pull: { number: 5, url: 'https://github.com/o/infra/pull/5' }, parts: ['sirtap'], now: [] },
+      { sha: commitOf(1), at: '2026-12-01T10:00:00Z', title: 'a commit', parts: ['sirtap', 'zone'], now: ['sirtap'] },
+    ] });
+    expect(JSON.stringify(res.body)).not.toMatch(/ssh-ed25519|somebody@laptop|PGP/);
+  });
+
+  it('orders them by when they were merged', async () => {
+    hub.commit({ [`${BOX}/sirtap.json`]: quotaOf(1) }, { pull: pullOf(5, '2026-12-22T09:00:00Z') });
+    hub.commit({ [`${BOX}/zone.json`]: text(zoneFile({ sirtap: 41000, cistest: 20000 })) }, { pull: pullOf(6, '2026-12-20T09:00:00Z') });
+    const { body } = await (await start()).history();
+    expect(body.versions.map((v: { title: string }) => v.title)).toEqual(['Pull 5', 'Pull 6', 'a commit']);
+  });
+
+  it('takes a pull request that was not merged for none, and a text that names nobody', async () => {
+    hub.commit({ [`${BOX}/sirtap.json`]: quotaOf(1) }, { pull: pullOf(5, null) });
+    hub.commit({ [`${BOX}/sirtap.json`]: quotaOf(2) }, { pull: pullOf(6, undefined, 'by hand') });
+    const { body } = await (await start()).history();
+    expect(body.versions.map((v: { pull?: { number: number } }) => v.pull?.number)).toEqual([6, undefined, undefined]);
+    expect(body.versions.some((v: object) => 'by' in v)).toBe(false);
+  });
+
+  it('knows a file that was deleted, and one with another name', async () => {
+    hub.commit({ [`${BOX}/old.json`]: text({ part: 'old', ...id }) });
+    hub.commit({ [`${BOX}/old.json`]: null, [`${BOX}/cistest.json`]: text({ part: 'old', ...id }) }, { at: '2026-12-02T10:00:00Z', renamed: { [`${BOX}/cistest.json`]: `${BOX}/old.json` } });
+    hub.commit({ [`${BOX}/sirtap.json`]: null }, { at: '2026-12-03T10:00:00Z' });
+    const { body } = await (await start()).history();
+    expect(body.versions.slice(0, 2)).toMatchObject([{ parts: ['sirtap'], now: [] }, { parts: ['cistest', 'old'], now: ['cistest'] }]);
+    // the same content came back later: the commit that deleted it is not the one of now
+    hub.commit({ [`${BOX}/sirtap.json`]: text(sirtap()) }, { at: '2026-12-04T10:00:00Z' });
+    wait(61_000);
+    expect((await (await start()).history()).body.versions.slice(0, 2)).toMatchObject([{ now: ['sirtap'] }, { parts: ['sirtap'], now: [] }]);
+  });
+
+  it('leaves out what is not a file of a part, and another mailbox', async () => {
+    hub.commit({ [`${BOX}/README.md`]: 'x' });
+    hub.commit({ [`${BOX}/more/sirtap.json`]: 'x' });
+    hub.commit({ 'configuration/mailboxes/acme-landing/zone.json': 'x', [`${BOX}/sirtap.json`]: quotaOf(1) }, { at: '2026-12-05T10:00:00Z' });
+    const { body } = await (await start()).history();
+    expect(body.versions.map((v: { sha: string; parts: string[] }) => [v.sha, v.parts])).toEqual([[commitOf(4), ['sirtap']], [commitOf(1), ['sirtap', 'zone']]]);
+  });
+
+  it('finds the file in a commit of many', async () => {
+    hub.commit({ ...Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`a/${i}`, 'x'])), [`${BOX}/sirtap.json`]: quotaOf(1) }, { at: '2026-12-05T10:00:00Z' });
+    expect((await (await start()).history()).body.versions[0]).toMatchObject({ sha: commitOf(2), parts: ['sirtap'] });
+  });
+
+  it.each([[29, 30, undefined], [30, 30, true]])('with %d more commits it gives %d; cut: %s', async (more, given, cut) => {
+    for (let i = 1; i <= more; i++) hub.commit({ [`${BOX}/sirtap.json`]: quotaOf(i) });
+    const { body } = await (await start()).history();
+    expect([body.versions.length, body.cut]).toEqual([given, cut]);
+  });
+
+  it.each(['commits?', `commits/${commitOf(1)}/pulls`, `commits/${commitOf(1)}`, `contents/${BOX}`, 'contents/configuration/mailboxes'])('says that it is not known when GitHub fails in %s, and asks again', async what => {
+    const { history } = await start();
+    hub.fails = what === 'commits?' ? 'commits' : what;
+    const res = await history();
+    expect([res.status, res.body]).toEqual([200, { known: false }]);
+    hub.fails = '';
+    expect((await history()).body.known).toBe(true);
+  });
+
+  it('is shared for a minute, and what a merged commit was is not asked again', async () => {
+    hub.commit({ [`${BOX}/sirtap.json`]: quotaOf(1) }, { pull: pullOf(5) });
+    const { history } = await start();
+    await Promise.all([history(), history()]);
+    const [all, each] = [hub.asked.length, perCommit().length];
+    expect(each).toBe(4);
+    await history();
+    expect(hub.asked).toHaveLength(all);
+    wait(61_000);
+    expect((await history()).body.versions).toHaveLength(2);
+    expect(hub.asked.length).toBeGreaterThan(all);
+    expect(perCommit()).toHaveLength(each);
+  });
+
+  it('asks again for the pull request of a commit of a moment ago', async () => {
+    hub.commit({ [`${BOX}/sirtap.json`]: quotaOf(1) }, { at: new Date().toISOString() });
+    const { history } = await start();
+    expect((await history()).body.versions[0]).not.toHaveProperty('pull');
+    hub.main[1].pull = pullOf(5, new Date().toISOString());
+    wait(61_000);
+    expect((await history()).body.versions[0].pull.number).toBe(5);
+  });
+
+  it('is asked again after a change', async () => {
+    const { history, change } = await start();
+    await history();
+    expect((await change('sirtap', quota(9000))).status).toBe(200);
+    hub.commit({ [`${BOX}/sirtap.json`]: quotaOf(9000) });
+    expect((await history()).body.versions).toHaveLength(2);
+  });
+
+  it('is of a mailbox that is there, and for who is signed in', async () => {
+    const { server, history } = await start();
+    expect((await history('', 'occar/landing')).status).toBe(404);
+    expect((await history('', 'nato/sirtap')).status).toBe(400);
+    expect(hub.asked.some(a => a.startsWith('GET commits'))).toBe(false);
+    expect((await request(server).get('/api/cluster/infra/mailboxes/nato/landing/history').set('Authorization', mockCredentials.none.header())).status).toBe(401);
+  });
+
+  describe('/:sha: what a restore would do', () => {
+    const before = () => {
+      const f = sirtap();
+      delete f.users.jperez;
+      f.channels.invoices.members = { orders: 'r' };
+      return hub.commit({ [`${BOX}/sirtap.json`]: text(f) });
+    };
+    const of = (sha: string, part = 'sirtap') => `/${sha}?part=${part}`;
+
+    it('gives the title and the lines of the pull request that the restore then opens', async () => {
+      before();
+      const { history, restore } = await start();
+      const { status, headers, body } = await history(of(commitOf(1)));
+      expect([status, headers['cache-control']]).toEqual([200, 'no-store']);
+      expect(body).toEqual({
+        title: '[new user] [can send] nato/landing sirtap: Restore the file of 0000000', marks: ['new user', 'can send'],
+        changes: [`- New user \`jperez\`: ${printOf('a')}`, '- `jperez` sends in `invoices`'], base: shaOf(hub.main[1].files[`${BOX}/sirtap.json`]),
+      });
+      nothingWritten();
+      expect(hub.asked.filter(a => !a.startsWith('GET '))).toEqual([]);
+      expect((await restore('sirtap', commitOf(1), { base: body.base })).body.message).toBe(body.title);
+      expect(hub.pulls[0].body).toContain(`\n${body.changes.join('\n')}\n`);
+    });
+
+    it('says that the file of now cannot be read, as the pull request', async () => {
+      hub.commit({ [`${BOX}/sirtap.json`]: '{' });
+      const { history, restore } = await start();
+      const { changes } = (await history(of(commitOf(1)))).body;
+      expect(changes[0]).toBe('The file of now cannot be read, so all of the new one is listed.');
+      await restore('sirtap', commitOf(1));
+      for (const line of changes) expect(hub.pulls[0].body).toContain(`${line}\n`);
+    });
+
+    it('takes one of two files of a commit, and one that is not there now', async () => {
+      hub.commit({ [`${BOX}/sirtap.json`]: null, [`${BOX}/zone.json`]: text(zoneFile({ sirtap: 41000, cistest: 20000 })) });
+      const { history } = await start();
+      expect((await history(of(commitOf(1), 'zone'))).body).toMatchObject({ changes: ['- Space of `sirtap`: 41000 MB → 40000 MB'], marks: [] });
+      expect((await history(of(commitOf(1)))).body).toMatchObject({ base: '', marks: ['new user', 'can send', 'archive key'] });
+    });
+
+    it('refuses as the restore does', async () => {
+      const other = hub.commit({ 'configuration/network.toml': 'x' });
+      const gone = hub.commit({ [`${BOX}/sirtap.json`]: null });
+      hub.commit({ [`${BOX}/sirtap.json`]: text(sirtap()) });
+      const { history } = await start();
+      for (const [path, status, code] of [
+        [of(other), 400, 'noCommit'], [of('f'.repeat(40)), 400, 'noCommit'], [of(gone), 400, 'noCommit'], [of(commitOf(1)), 400, 'same'],
+        [of(commitOf(1), 'nuevo'), 400, 'noSpace'], [of('main'), 400, 'request'], [of(commitOf(1).slice(1)), 400, 'request'],
+        [`/${commitOf(1)}`, 400, 'request'], [of(commitOf(1), '..%2Fx'), 400, 'request'], [`${of(commitOf(1))}&part=zone`, 400, 'request'],
+      ] as const) {
+        const res = await history(path);
+        expect([path, res.status, res.body.code]).toEqual([path, status, code]);
+        expect(typeof res.body.error).toBe('string');
+      }
+      expect((await history(of(commitOf(1)), 'nato/sirtap')).body.code).toBe('request');
+      hub.commit({ [`${BOX}/zone.json`]: text(zoneFile({ sirtap: 6000, cistest: 20000 })), [`${BOX}/sirtap.json`]: quotaOf(1) });
+      expect((await history(of(commitOf(1)))).body).toMatchObject({ code: 'problems', problems: { sirtap: [{ key: 'limits.over' }] } });
+      nothingWritten();
+    });
+
+    it('says that a change is waiting', async () => {
+      before();
+      hub.open = ['console/mailbox-nato-landing-sirtap-abc123'];
+      const res = await (await start()).history(of(commitOf(1)));
+      expect([res.status, res.body.code]).toEqual([409, 'pending']);
+    });
+
+    it('stops no restore, and empties nothing that is kept', async () => {
+      before();
+      const { get, history, restore } = await start();
+      await Promise.all([get(), history()]);
+      const lists = () => hub.asked.filter(a => /^GET (pulls|contents\/configuration\/mailboxes\?|commits\?.*per_page=31)/.test(a)).length;
+      const n = lists();
+      await history(of(commitOf(1)));
+      await Promise.all([get(), history()]);
+      expect(lists()).toBe(n);
+      hub.slow = 200;
+      const [seen, done] = await Promise.all([history(of(commitOf(1))), restore('sirtap', commitOf(1))]);
+      expect([200, 409]).toContain(seen.status);
+      expect(done.status).toBe(200);
+    });
+
+    it('is only for administrators, and where the repository can be changed', async () => {
+      before();
+      const reader = await start({ admin: false });
+      expect((await reader.history(of(commitOf(1)))).status).toBe(403);
+      expect(hub.asked).toEqual([]);
+      expect((await request(reader.server).get(`/api/cluster/infra/mailboxes/nato/landing/history/${commitOf(1)}?part=sirtap`).set('Authorization', mockCredentials.none.header())).status).toBe(401);
+      const { history, restore } = await start({ readOnly: true });
+      const [seen, done] = [await history(of(commitOf(1))), await restore('sirtap', commitOf(1))];
+      expect([seen.status, seen.body]).toEqual([done.status, done.body]);
+      expect(seen.status).toBeGreaterThanOrEqual(400);
+    });
+
+    it('is an error, and no refusal, when GitHub fails', async () => {
+      before();
+      hub.fails = 'commits';
+      const res = await (await start()).history(of(commitOf(1)));
+      expect([res.status, res.body.code]).toEqual([502, undefined]);
+    });
   });
 });
 

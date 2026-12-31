@@ -14,7 +14,7 @@ import { actionRequest, addSegregation, type ClusterFile, clusterFileName, delet
 import { askPortal, portalListsIn, readPortals } from './clusterPortal';
 import { changeJump, jumpFields, jumpMessage, jumpPullText, jumpSetSlug, withFingerprints } from './jumpLists';
 import { type Activity, sharedActivity, withoutNames } from './mailboxActivity';
-import { askedMailbox, MailboxAdmin } from './mailboxAdmin';
+import { askedMailbox, MailboxAdmin, type MailboxHistory } from './mailboxAdmin';
 import { mailboxRecords, type Records } from './mailboxArchive';
 import { WazuhError, wazuhReader } from './wazuhReader';
 import { deleteServer, jumpListsOf, refuseServer, serverDeleteMessage, type ServerFile, serverDeletePullText, serverFileName, serverMessage, serverPullText, serverSlug } from './clusterServers';
@@ -143,6 +143,8 @@ async function readNetwork(kc: KubeConfig, query?: Query): Promise<ClusterNetwor
  *   GET  /api/cluster/infra/mailboxes          { mailboxes, known, writable, allowed, pulls, pullsKnown }: the files of each SFTP mailbox in git, at most a minute old (mailboxAdmin.ts)
  *   POST /api/cluster/infra/mailboxes          { zone, program, part, base, edits }   PR changing one file of a mailbox
  *   POST /api/cluster/infra/mailboxes/restore  { zone, program, part, base, commit }  PR with that file as a commit of main left it
+ *   GET  /api/cluster/infra/mailboxes/:zone/:program/history   the commits of main that touched its files, at most a minute old
+ *   GET  /api/cluster/infra/mailboxes/:zone/:program/history/:sha?part=   what a restore of that part would do; only backstage-admin
  *   GET  /api/cluster/infra/mailboxes/:zone/:program/activity?programme=&days=1|7   what Wazuh saw in it (mailboxActivity.ts):
  *        figures and events; the names, files and addresses only for backstage-admin
  *   GET  /api/cluster/infra/mailboxes/:zone/:program/records?programme=   the last files of the archive of a programme, from the
@@ -860,6 +862,8 @@ export default createBackendPlugin({
           what: string,
           run: (ask: NonNullable<ReturnType<typeof askedMailbox>>, box: NonNullable<Awaited<ReturnType<typeof mailboxes.box>>>, admin: boolean) => Promise<object>,
           adminOnly = false,
+          /** the answer when git cannot be read, instead of an error */
+          notRead?: object,
         ) =>
           router.get(`/infra/mailboxes/:zone/:program/${what}`, async (req, res) => {
             const no = (status: number, error: string) => {
@@ -890,9 +894,35 @@ export default createBackendPlugin({
               else res.json(await run(ask, box, admin));
             } catch (e) {
               logger.warn(`cluster: mailboxes: ${(e as Error).message}`);
-              no(502, 'The files of the mailboxes cannot be read now: try again later.');
+              if (notRead) res.json(notRead);
+              else no(502, 'The files of the mailboxes cannot be read now: try again later.');
             }
           });
+        ofMailbox('history', ({ zone, program }): Promise<MailboxHistory> => mailboxes.history(zone, program), false, { known: false });
+        router.get('/infra/mailboxes/:zone/:program/history/:sha', async (req, res) => {
+          res.set('Cache-Control', 'no-store');
+          let admin: boolean;
+          try {
+            ({ admin } = await actor(req));
+          } catch {
+            res.status(401).json({ error: 'Sign in to read the mailboxes' });
+            return;
+          }
+          if (!admin) {
+            res.status(403).json({ error: `Only ${groups.join(', ')} can change SFTP mailboxes.` });
+            return;
+          }
+          try {
+            const { zone, program, sha } = req.params;
+            const out = await mailboxes.preview({ zone, program, part: req.query.part, commit: sha });
+            if ('error' in out) {
+              const { status = 400, ...why } = out;
+              res.status(status).json(why);
+            } else res.json(out);
+          } catch (e) {
+            res.status(e instanceof ReadOnlyError ? e.status : 502).json({ error: (e as Error).message });
+          }
+        });
         const activity = sharedActivity();
         ofMailbox('activity', async ({ zone, programme, days }, { vm, programmes }, admin): Promise<Activity> => {
           const search = wazuhReader(config, zone, logger);

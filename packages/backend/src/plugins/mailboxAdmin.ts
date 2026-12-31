@@ -12,6 +12,7 @@ import {
 import { hasPull } from './clusterServers';
 import { ChangedError, type ConsolePull, type GitHubFiles, PR_PREFIX, type VmRequest } from './clusterVms';
 import type { ZoneView } from './clusterZone';
+import { askedBy } from './consolePulls';
 import { keyFingerprint } from './jumpLists';
 
 /** Why a change is refused: `code` is for the page, `error` for a person. */
@@ -36,12 +37,25 @@ export type Fingerprints = { users: Record<string, string[]>; collector?: string
 export type MailboxPart = { file?: MailboxFile; rev: string; unread?: true; problems?: Problem[]; fingerprints?: Fingerprints };
 export type MailboxFolder = { dir: string; zone: string; program: string; name?: string; parts: Record<string, MailboxPart> };
 
+/**
+ * A commit of main that touched files of a mailbox: `sha` is the one a restore takes, and `now` the parts whose content is the
+ * one of git now. `by` is who asked for it in the console.
+ */
+export type MailboxVersion = { sha: string; at: string; title: string; by?: string; pull?: { number: number; url: string }; parts: string[]; now: string[] };
+export type MailboxHistory = { known: false } | { known: true; versions: MailboxVersion[]; cut?: true };
+/** What a restore would do: its title, the marks of it, and the lines of its text. base: the rev of the file of now. */
+export type RestorePreview = { title: string; marks: string[]; changes: string[]; base: string };
+/** What a commit was: the sha of the content it left in each part; none in one that it took out. */
+type Past = Omit<MailboxVersion, 'parts' | 'now'> & { left: Array<[part: string, sha: string | undefined]> };
+
 /** parsed: also of a file that is refused, for the rules that look at all of them; file: only of one that is good by itself. */
 type Part = { path: string; raw: Buffer; sha: string; parsed?: MailboxFile; file?: MailboxFile; own: Problem[] };
 type Folder = Map<string, Part>;
 /** The files of a mailbox, and the list of all that its folder has. */
 type Look = { folder: Folder; list: Array<{ path: string; sha: string }> };
 type Id = { zone: string; program: string; part: string };
+/** The new content of a file, and what its pull request says. */
+type Made = { text: string; raw?: Buffer; cut?: boolean; title: (after: MailboxFile) => string; fields?: Record<string, unknown> };
 
 const ZONE = 'zone';
 /** The names of the host: a folder is <zone>-landing, and a file <part>.json (mailboxes.py and gateways.py). */
@@ -56,6 +70,13 @@ const MAX_TOGETHER = 1024 * 1024 - 64 * 1024;
 const MAX_LINES = 50_000;
 /** How long the lists of git and of the pull requests are kept for those who read. */
 const KEEP_MS = 60_000;
+const MAX_VERSIONS = 30;
+/** The commits asked for at the same time: each one is two questions to GitHub. */
+const TOGETHER = 10;
+/** The commits whose past is kept, of all the mailboxes. */
+const MAX_PAST = 1000;
+/** After this, a commit without a pull request has none: GitHub may take a moment to say it. */
+const SETTLED_MS = 3_600_000;
 
 class Refused extends Error {
   constructor(readonly refusal: MailboxRefusal) {
@@ -238,12 +259,21 @@ function changesOf(before: MailboxFile | undefined, after: MailboxFile): string[
 }
 
 /** The lines that fit in the text of a pull request, and how many more there are. */
-function fitting(lines: string[]): string {
+function fitting(lines: string[]): string[] {
   let size = 0;
   const fit = lines.findIndex(l => (size += l.length + 1) > MAX_LINES);
-  if (fit < 0) return lines.join('\n');
-  return `${lines.slice(0, fit).join('\n')}\n\nThis list is cut: ${lines.length - fit} more changes are in the file of this pull request.`;
+  if (fit < 0) return lines;
+  return [...lines.slice(0, fit), '', `This list is cut: ${lines.length - fit} more changes are in the file of this pull request.`];
 }
+
+/** What the pull request says that changes, line by line; a preview says the same. */
+function told(now: Part | undefined, after: MailboxFile): string[] {
+  const why = now && !now.file ? ['The file of now cannot be read, so all of the new one is listed.', ''] : [];
+  return [...why, ...fitting(changesOf(now?.file, after))];
+}
+
+/** The marks that titleStart puts before a title. */
+const marksOf = (title: string) => [...(/^(?:\[[a-z ]+\] )*/.exec(title)?.[0] ?? '').matchAll(/\[([a-z ]+)\]/g)].map(m => m[1]);
 
 /** The title of a file that comes back, with the marks of titleOf: who was not a user, and who could not send. */
 function restoreTitle(commit: string, before: MailboxFile | undefined, after: MailboxFile): string {
@@ -279,6 +309,10 @@ export function askedMailbox(params: Record<string, unknown>, query: Record<stri
   return { zone, program, ...(programme === undefined ? {} : { programme }), days: days === '7' ? 7 : 1 };
 }
 
+/** The branch of the change of a file, without its start and its end. */
+const slugOf = (id: Id) => `mailbox-${id.zone}-${id.program}-${id.part}`;
+const waiting = (id: Id) => `There is already a change of ${id.part} in the mailbox of ${id.zone}/${id.program} waiting: finish or cancel it first.`;
+
 // ---- reading and changing
 
 export class MailboxAdmin {
@@ -288,6 +322,8 @@ export class MailboxAdmin {
   private busy = new Set<string>();
   /** What the readers share: the files and the open pull requests, each one with when it was asked. A failure is not kept. */
   private shared = new Map<string, { at: number; value: Promise<unknown> }>();
+  /** What each commit was, by folder and sha: it does not change. */
+  private past = new Map<string, Past>();
 
   constructor(
     private readonly repo: GitHubFiles,
@@ -367,6 +403,50 @@ export class MailboxAdmin {
     return folders;
   }
 
+  /** The last commits of main that touched the files of a mailbox, newest first, at most a minute old. Throws when GitHub fails. */
+  history(zone: string, program: string): Promise<MailboxHistory> {
+    const dir = `${this.dir}/${zone}-${program}`;
+    return this.once(`history ${dir}`, async () => {
+      const [commits, files] = await Promise.all([this.repo.commits(dir, MAX_VERSIONS + 1), this.repo.list(dir)]);
+      const now = new Map(files.map(f => [f.path, f.sha]));
+      const some = commits.slice(0, MAX_VERSIONS);
+      const all: Past[] = [];
+      for (let i = 0; i < some.length; i += TOGETHER) all.push(...(await Promise.all(some.slice(i, i + TOGETHER).map(c => this.pastOf(dir, c)))));
+      const versions = all.filter(p => p.left.length).map(({ left, ...p }): MailboxVersion => ({
+        ...p, parts: left.map(([part]) => part), now: left.filter(([part, sha]) => sha && now.get(`${dir}/${part}.json`) === sha).map(([part]) => part),
+      }));
+      const when = (v: MailboxVersion) => Date.parse(v.at) || 0;
+      versions.sort((a, b) => when(b) - when(a));
+      return { known: true, versions, ...(commits.length > MAX_VERSIONS ? { cut: true as const } : {}) };
+    });
+  }
+
+  /** The sha stays the one of the commit, not of the merge: only the commit touched the file, and a restore looks at that. */
+  private async pastOf(dir: string, c: { sha: string; title: string; at: string }): Promise<Past> {
+    const id = `${dir} ${c.sha}`;
+    const hit = this.past.get(id);
+    if (hit) return hit;
+    const [pull, files] = await Promise.all([this.repo.pullOfCommit(c.sha), this.repo.filesOfCommit(c.sha)]);
+    const left = new Map<string, string | undefined>();
+    const add = (path: string, sha?: string) => {
+      const file = path.startsWith(`${dir}/`) ? FILE.exec(path.slice(dir.length + 1)) : null;
+      if (file) left.set(file[1], sha ?? left.get(file[1]));
+    };
+    for (const f of files) {
+      if (f.from) add(f.from);
+      add(f.path, f.removed ? undefined : f.sha);
+    }
+    const by = askedBy(pull?.body);
+    const past: Past = {
+      sha: c.sha, at: pull?.merged ?? c.at, title: pull?.title ?? c.title,
+      ...(by ? { by } : {}), ...(pull ? { pull: { number: pull.number, url: pull.url } } : {}),
+      left: [...left].sort(([a], [b]) => (a < b ? -1 : 1)),
+    };
+    if (pull || Date.now() - Date.parse(c.at) > SETTLED_MS) this.past.set(id, past);
+    if (this.past.size > MAX_PAST) this.past.delete(this.past.keys().next().value!);
+    return past;
+  }
+
   change(raw: Record<string, unknown>, user: string) {
     return this.ask(raw, () => editsOf(raw.edits), async (id, edits, folder) => {
       const now = folder.get(id.part);
@@ -379,16 +459,54 @@ export class MailboxAdmin {
   }
 
   restore(raw: Record<string, unknown>, user: string) {
-    const commitOf = () => {
-      const { commit } = raw;
-      return typeof commit === 'string' && /^[0-9a-f]{40}$/.test(commit) ? commit : refuse('request', 'The commit is a full sha.');
-    };
-    return this.ask(raw, commitOf, async (id, commit, folder) => {
-      const path = this.path(id);
-      const then = (await this.repo.touched(path, commit)) ? await this.repo.read(path, commit) : undefined;
-      if (!then) return refuse('noCommit', `That commit is not one of the main branch that left a file of ${id.part}.`);
-      return { text: then.raw.toString('utf8'), raw: then.raw, cut: then.cut, title: after => restoreTitle(commit, folder.get(id.part)?.file, after), fields: { commit } };
-    }, user);
+    return this.ask(raw, () => this.commitOf(raw), this.fileOf, user);
+  }
+
+  /**
+   * What `restore` would do with { zone, program, part, commit }, or why it would be refused. It opens nothing, takes no turn and
+   * empties nothing that is kept: the open pull requests may be a minute old, and the restore looks at all of it again.
+   */
+  async preview(raw: Record<string, unknown>): Promise<RestorePreview | MailboxRefusal> {
+    try {
+      this.repo.assertWritable();
+      const { zone, program, part } = requestOf({ ...raw, base: '' });
+      const id = { zone, program, part };
+      const commit = this.commitOf(raw);
+      this.isFree(id, await this.once('pulls', () => this.repo.openPulls(PAGES)));
+      const { folder } = await this.look(zone, program);
+      const { title, after } = await this.made(id, commit, folder, this.fileOf);
+      const now = folder.get(part);
+      return { title, marks: marksOf(title), changes: told(now, after).filter(Boolean), base: now?.sha ?? '' };
+    } catch (e) {
+      if (e instanceof Refused) return e.refusal;
+      throw e;
+    }
+  }
+
+  private commitOf({ commit }: Record<string, unknown>): string {
+    return typeof commit === 'string' && /^[0-9a-f]{40}$/.test(commit) ? commit : refuse('request', 'The commit is a full sha.');
+  }
+
+  /** The file as a commit left it. */
+  private fileOf = async (id: Id, commit: string, folder: Folder): Promise<Made> => {
+    const path = this.path(id);
+    const then = (await this.repo.touched(path, commit)) ? await this.repo.read(path, commit) : undefined;
+    if (!then) return refuse('noCommit', `That commit is not one of the main branch that left a file of ${id.part}.`);
+    return { text: then.raw.toString('utf8'), raw: then.raw, cut: then.cut, title: after => restoreTitle(commit, folder.get(id.part)?.file, after), fields: { commit } };
+  };
+
+  /** One change of a file at a time: none being asked for now, and no pull request open. */
+  private isFree(id: Id, pulls: ConsolePull[] = []) {
+    const slug = slugOf(id);
+    if (this.busy.has(slug) || hasPull(pulls, slug)) refuse('pending', waiting(id), { status: 409 });
+  }
+
+  /** The new file, that the rules accept with the ones of now, and the title of its pull request. */
+  private async made<T>(id: Id, asked: T, folder: Folder, make: (id: Id, asked: T, folder: Folder) => Promise<Made>) {
+    if (id.part !== ZONE) this.needSpace(id, folder);
+    const made = await make(id, asked, folder);
+    const after = await this.checked(id, folder, made.raw ?? Buffer.from(made.text, 'utf8'), made.cut);
+    return { made, after, title: made.title(after) };
   }
 
   private path = (id: Id) => `${this.dir}/${id.zone}-${id.program}/${id.part}.json`;
@@ -400,7 +518,7 @@ export class MailboxAdmin {
   private async ask<T>(
     raw: Record<string, unknown>,
     read: () => T,
-    make: (id: Id, asked: T, folder: Folder) => Promise<{ text: string; raw?: Buffer; cut?: boolean; title: (after: MailboxFile) => string; fields?: Record<string, unknown> }>,
+    make: (id: Id, asked: T, folder: Folder) => Promise<Made>,
     user: string,
   ): Promise<{ message: string; pull: { number: number; url: string } } | MailboxRefusal> {
     let lock: string | undefined;
@@ -408,29 +526,24 @@ export class MailboxAdmin {
       this.repo.assertWritable();
       const { base, ...id } = requestOf(raw);
       const asked = read();
-      const slug = `mailbox-${id.zone}-${id.program}-${id.part}`;
-      const waiting = `There is already a change of ${id.part} in the mailbox of ${id.zone}/${id.program} waiting: finish or cancel it first.`;
-      if (this.busy.has(slug)) return refuse('pending', waiting, { status: 409 });
+      const slug = slugOf(id);
+      this.isFree(id);
       this.busy.add(slug);
       lock = slug;
       const pulls = await this.repo.openPulls(PAGES);
-      if (hasPull(pulls, slug)) return refuse('pending', waiting, { status: 409 });
+      if (hasPull(pulls, slug)) return refuse('pending', waiting(id), { status: 409 });
       const { folder, list } = await this.look(id.zone, id.program);
       const now = folder.get(id.part);
       if ((now?.sha ?? '') !== base) return refuse('changed', `Somebody changed the file of ${id.part} meanwhile: reload the page.`, { status: 409 });
 
-      if (id.part !== ZONE) this.needSpace(id, folder);
-      const made = await make(id, asked, folder);
-      const after = await this.checked(id, folder, made.raw ?? Buffer.from(made.text, 'utf8'), made.cut);
-      const title = made.title(after);
-      const why = now && !now.file ? 'The file of now cannot be read, so all of the new one is listed.\n\n' : '';
+      const { made, after, title } = await this.made(id, asked, folder, make);
       const fields = { zone: id.zone, program: id.program, part: id.part, ...made.fields };
       const path = this.path(id);
       const shas = new Map([...folder.values()].map(p => [p.path, p.sha]));
       const files = list.map(f => ({ path: f.path, sha: shas.get(f.path) ?? f.sha }));
       const pull = await this.repo.pullRequest(
         slug, title,
-        `${this.body(fields, user)}\n${why}${fitting(changesOf(now?.file, after))}\n${otherPulls(pulls, id)}\nOnce merged, the host checks it and publishes it, and the mailbox takes it from there. It is applied when the mailbox says so, in its page.\n`,
+        `${this.body(fields, user)}\n${told(now, after).join('\n')}\n${otherPulls(pulls, id)}\nOnce merged, the host checks it and publishes it, and the mailbox takes it from there. It is applied when the mailbox says so, in its page.\n`,
         [{ path, text: made.text }],
         { dir: `${this.dir}/${id.zone}-${id.program}`, files },
       );

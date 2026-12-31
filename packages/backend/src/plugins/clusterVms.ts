@@ -259,12 +259,26 @@ export class GitHubFiles {
     return list.map(c => ({ sha: c.sha, title: c.commit.message.split('\n')[0], at: c.commit.committer?.date ?? '' }));
   }
 
+  /** The files a commit changed; sha: the one of the content it left, also of a removed file (then the one it had). */
+  async filesOfCommit(sha: string): Promise<Array<{ path: string; sha: string; removed: boolean; /** its name before, when it changed */ from?: string }>> {
+    const files: Array<{ filename: string; sha: string; status: string; previous_filename?: string }> = [];
+    // GitHub gives 3000 at most
+    for (let page = 1; page <= 30; page++) {
+      const res = await this.fetchFn(this.api(`commits/${encodeURIComponent(sha)}?per_page=100&page=${page}`), { headers: this.headers() });
+      await this.check(res, `commit ${sha}`);
+      const some = ((await res.json()) as { files?: typeof files }).files ?? [];
+      files.push(...some);
+      if (some.length < 100) break;
+    }
+    return files.map(f => ({ path: f.filename, sha: f.sha, removed: f.status === 'removed', ...(f.status === 'renamed' && f.previous_filename ? { from: f.previous_filename } : {}) }));
+  }
+
   /** The merged pull request a commit came with, if any; commit: the one it left in the branch. */
-  async pullOfCommit(sha: string): Promise<{ number: number; title: string; url: string; merged: string; commit?: string } | undefined> {
+  async pullOfCommit(sha: string): Promise<{ number: number; title: string; url: string; merged: string; body?: string; commit?: string } | undefined> {
     const res = await this.fetchFn(this.api(`commits/${encodeURIComponent(sha)}/pulls`), { headers: this.headers() });
     await this.check(res, `commit ${sha}`);
-    const p = ((await res.json()) as Array<{ number: number; title: string; html_url: string; merged_at?: string | null; merge_commit_sha?: string | null }>).find(x => x.merged_at);
-    return p ? { number: p.number, title: p.title, url: p.html_url, merged: p.merged_at!, ...(p.merge_commit_sha ? { commit: p.merge_commit_sha } : {}) } : undefined;
+    const p = ((await res.json()) as Array<{ number: number; title: string; html_url: string; body?: string | null; merged_at?: string | null; merge_commit_sha?: string | null }>).find(x => x.merged_at);
+    return p ? { number: p.number, title: p.title, url: p.html_url, merged: p.merged_at!, ...(p.body ? { body: p.body } : {}), ...(p.merge_commit_sha ? { commit: p.merge_commit_sha } : {}) } : undefined;
   }
 
   /** The sha of a file, or undefined when it does not exist. */
