@@ -38,7 +38,7 @@ const fetchFake = async (url: RequestInfo | URL, init?: RequestInit) => {
   const method = init?.method ?? 'GET';
   calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
   if (method === 'POST') return post === 'timeout' ? new Response('<html>504 Gateway Time-out</html>', { status: 504 }) : respond(answerOf(post));
-  if (path === '/infra/mailboxes' && alone) {
+  if (path === '/infra/mailboxes' && alone && list !== 'broken-down') {
     const x = JSON.parse(JSON.stringify(answerOf(list)));
     const { parts } = x.body.mailboxes[0];
     delete parts.cistest;
