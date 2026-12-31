@@ -5,11 +5,12 @@ import { type ReactNode } from 'react';
 import { type Lang, useI18n } from '../../i18n';
 import type { Problem } from '@internal/backstage-plugin-mailbox-common';
 import type { ArchiveReport, Issue, MailboxState, ProgrammeState } from '../../mailbox';
+import type { ServerArchive } from '../../mailboxEvidence';
 import { MONO, useRq } from '../../theme/consoleTheme';
 import type { ConsolePull } from '../../zone';
 import { choose, Pill, Section, EmptyState, type Tone } from '../ui';
 
-export type Tab = 'overview' | 'channels' | 'users' | 'archive';
+export type Tab = 'overview' | 'channels' | 'users' | 'activity' | 'archive';
 /** Where a page leaves room for a change: the head of a page, the space, a channel, a member of a channel, a user. */
 export type Place =
   | { at: 'page'; tab: Tab; programme?: string }
@@ -20,7 +21,7 @@ export type Place =
 /** What a person who may ask for changes gets in each place; without it the pages only read. */
 export type Actions = (place: Place) => ReactNode;
 /** What every page of a programme gets. */
-export type ProgrammeProps = { state: MailboxState; p: ProgrammeState; zone: string; program: string; now: Date; actions?: Actions };
+export type ProgrammeProps = { state: MailboxState; p: ProgrammeState; zone: string; program: string; now: Date; actions?: Actions; /** what the backup server says of its archive */ server?: ServerArchive; /** whether this person may see names; undefined: not known */ allowed?: boolean };
 
 /** A date and time in the language of the console. */
 export const dateText = (at: number, lang: Lang) => new Date(at).toLocaleString(lang, { dateStyle: 'medium', timeStyle: 'short' });

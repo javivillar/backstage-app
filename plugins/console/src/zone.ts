@@ -1,3 +1,4 @@
+import type { ServerArchive } from './mailboxEvidence';
 import type { MailboxView } from './mailbox';
 import { useClusterGet } from './namespace';
 
@@ -46,6 +47,8 @@ export type ClusterServer = {
   adminCidrs?: string[]; operators?: string[]; keyFingerprint?: string;
   /** the operators with the fingerprint of the key the VM carries; missing from an older host */
   operatorKeys?: Array<{ name: string; fingerprint: string }>;
+  /** backup: what it says of the archive of the SFTP mailbox of its programme; missing from an older image */
+  archive?: ServerArchive;
 };
 /** The portal of a cluster, installed by the host from its list of services in git (backend clusterZone.ts). */
 export type PortalState = 'none' | 'waiting' | 'installing' | 'installed' | 'failed';

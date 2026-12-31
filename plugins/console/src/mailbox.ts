@@ -148,24 +148,28 @@ type Unused = { tone: Issue['tone']; key: string };
 /**
  * A git of null is a file that the host could not use, a removal that it does not follow, a run without time for any file,
  * or a programme without a file. Its texts tell them apart: those of a file start with `file`, <folder>/<part>.json, and those
- * of a programme or of the mailbox with <folder> alone.
+ * of a programme or of the mailbox with <folder> alone. unsure: git has the file, and the text that says why it is not used may
+ * be among the ones that were cut.
  */
-function unusedBy(hosted: Obj, file: string): Unused | undefined {
+function unusedBy(hosted: Obj, file: string, unsure: boolean): Unused | undefined {
   if (hosted.git && hosted.git === hosted.published) return undefined;
   if (hosted.git) return { tone: 'neg', key: hosted.published ? 'mbx.i.hostRefused' : 'mbx.i.hostLeftOut' };
   if (hosted.git !== null) return undefined;
   const ofFile = texts(hosted.problems).some(x => x.startsWith(`${file}: `));
   if (hosted.published) return ofFile ? { tone: 'neg', key: 'mbx.i.hostUnusable' } : { tone: 'warn', key: 'mbx.i.hostUnseen' };
-  return ofFile ? { tone: 'neg', key: 'mbx.i.hostNone' } : undefined;
+  if (ofFile) return { tone: 'neg', key: 'mbx.i.hostNone' };
+  return unsure ? { tone: 'warn', key: 'mbx.i.hostUnsure' } : undefined;
 }
 const fileOf = (view: MailboxView | undefined, part: string) => `${view?.zone}-${view?.program}/${part}.json`;
+
+const unsure = (files: MailboxFiles | undefined, view: MailboxView | undefined, part: string) => !!view?.cut && !!own(files?.parts, part);
 
 const told = (tone: Issue['tone'], key: string, x: unknown): Issue[] => (texts(x).length ? [{ tone, key, texts: texts(x) }] : []);
 
 /** What the host and the mailbox say of the file of one part. */
-function fileIssues(view: MailboxView | undefined, part: string, reported: PartReport | undefined): Issue[] {
+function fileIssues(files: MailboxFiles | undefined, view: MailboxView | undefined, part: string, reported: PartReport | undefined): Issue[] {
   const hosted = obj(own(view?.parts, part));
-  const unused = unusedBy(hosted, fileOf(view, part));
+  const unused = unusedBy(hosted, fileOf(view, part), unsure(files, view, part));
   return [
     ...(unused ? [{ ...unused, texts: texts(hosted.problems) }] : told('warn', 'mbx.i.hostSays', hosted.problems)),
     ...(reported?.result === 'refused' ? [{ tone: 'neg' as const, key: 'mbx.i.vmRefused', texts: texts(reported.problems) }] : told('warn', 'mbx.i.vmSays', reported?.problems)),
@@ -212,7 +216,7 @@ function programmeState(name: string, files: MailboxFiles | undefined, view: Mai
   const connected = hostOld || p.sources_known === false || typeof p.connected !== 'boolean' ? undefined : p.connected;
   const backup = hostOld || p.backup_known === false || typeof p.backup !== 'boolean' ? undefined : p.backup;
 
-  const issues = hostOld ? [] : fileIssues(view, name, now_);
+  const issues = hostOld ? [] : fileIssues(files, view, name, now_);
   issues.push(...gitIssues(own(files?.parts, name), false, issues.some(i => i.key === 'mbx.i.hostRefused' || i.key === 'mbx.i.hostLeftOut')));
   const noFile = git === 'missing' && limit !== undefined;
   const noSpace = git === 'ok' && zoneFile !== 'unread' && limit === undefined;
@@ -246,13 +250,13 @@ function newsOf(view: MailboxView | undefined, now: Date): News {
 }
 
 /** Applied only when the mailbox says that it works with the digest that the host published. */
-function configOf(view: MailboxView | undefined, fresh: boolean, names: string[]): ConfigState {
+function configOf(files: MailboxFiles | undefined, view: MailboxView | undefined, fresh: boolean, names: string[]): ConfigState {
   const report = view?.report;
   if (!fresh || !report) return { state: 'unknown', parts: [] };
   if (report.result === 'failed') return { state: 'failed', parts: [] };
   if (!view.published || !report.applied) return { state: 'unknown', parts: [] };
   if (report.applied !== view.published) return { state: 'waiting', parts: [] };
-  const which = (tone: Issue['tone']) => names.filter(n => unusedBy(obj(own(view.parts, n)), fileOf(view, n))?.tone === tone || (tone === 'neg' && own(report.parts, n)?.result === 'refused')).sort();
+  const which = (tone: Issue['tone']) => names.filter(n => unusedBy(obj(own(view.parts, n)), fileOf(view, n), unsure(files, view, n))?.tone === tone || (tone === 'neg' && own(report.parts, n)?.result === 'refused')).sort();
   const [parts, unseen] = [which('neg'), which('warn')];
   if (parts.length || report.result === 'refused') return { state: 'held', parts };
   return { state: unseen.length ? 'unseen' : 'applied', parts: unseen };
@@ -280,13 +284,13 @@ export function mailboxState(files: MailboxFiles | undefined, view: MailboxView 
   const zoneFile = gitState(files?.parts, 'zone');
   // a stray has no file that anybody could use: what is said of it is only told
   const issues = hostOld !== undefined ? [] : [
-    ...fileIssues(view, 'zone', fresh ? own(report?.parts, 'zone') : undefined),
+    ...fileIssues(files, view, 'zone', fresh ? own(report?.parts, 'zone') : undefined),
     ...strays.flatMap(n => told('warn', 'mbx.i.hostSays', own(own(view?.parts, n), 'problems'))),
   ];
   issues.push(...gitIssues(own(files?.parts, 'zone'), true, issues.some(i => i.key === 'mbx.i.hostRefused' || i.key === 'mbx.i.hostLeftOut')));
   if (fresh && report?.result === 'failed') issues.push({ tone: 'neg', key: 'mbx.i.failed' });
   if (fresh && report?.result === 'refused' && !Object.values(obj(report.parts)).some(p => p?.result === 'refused')) issues.push({ tone: 'neg', key: 'mbx.i.refused' });
-  const config = configOf(view, fresh, ['zone', ...names]);
+  const config = configOf(files, view, fresh, ['zone', ...names]);
   const waiting = programmes.filter(p => p.archive || p.kept).map(p => num(p.archive?.queue_files));
   const queued = fresh && waiting.length && waiting.every(n => n !== undefined) ? waiting.reduce<number>((a, n) => a + n!, 0) : undefined;
   const levels = programmes.map(p => p.level);

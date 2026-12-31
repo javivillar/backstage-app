@@ -242,7 +242,7 @@ describe('ConsoleRouter', () => {
     expect(make.getAllByRole('link').map(l => l.getAttribute('href'))).toEqual(['segregations', 'servers', 'clusters', 'components'].map(x => `/console/infrastructure/marketplace?tab=${x}`));
   });
 
-  it.each(['', '/channels'])('opens the pages of a mailbox (%s)', async tab => {
+  it.each(['', '/channels', '/activity', '/archive/1-4171'])('opens the pages of a mailbox (%s)', async tab => {
     await open(`/console/infrastructure/mailboxes/nato/landing${tab}`);
     expect(await screen.findByText('It is not known which programmes use this mailbox')).toBeInTheDocument();
   });

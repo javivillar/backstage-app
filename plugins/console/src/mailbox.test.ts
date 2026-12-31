@@ -297,6 +297,16 @@ describe('a file that the host does not use', () => {
     expect(s.issues).toEqual([{ tone: 'warn', key: 'mbx.i.hostSays', texts: ['the name is not <programme>.json or zone.json'] }]);
     expect([s.config, s.level]).toEqual([{ state: 'applied', parts: [] }, 'warn']);
   });
+  it('is not applied when what the host says of a file in git was cut', () => {
+    const v = mailboxView();
+    v.cut = true;
+    v.parts!.cistest = { git: null, published: null, problems: [] };
+    const s = state(mailboxFiles(), v);
+    expect([of(s, 'cistest').issues, s.config]).toEqual([[{ tone: 'warn', key: 'mbx.i.hostUnsure', texts: [] }], { state: 'unseen', parts: ['cistest'] }]);
+    const none = mailboxFiles();
+    delete none.parts.cistest;
+    expect(state(none, v).config.state).toBe('applied');
+  });
   it('keeps a programme that only the host still has', () => {
     const f = mailboxFiles();
     const v = mailboxView();
