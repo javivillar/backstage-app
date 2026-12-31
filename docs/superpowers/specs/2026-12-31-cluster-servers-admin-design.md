@@ -35,7 +35,8 @@ cluster level.
 ## Anti-goals (failure even if it works)
 
 - A secret in git, in a pull request, in a published file, in a report or on the screen.
-- The cluster holding administrator credentials of its own core or backup server.
+- New administrator credentials of the core or backup server inside the cluster. (It already holds two for Keycloak: the
+  bootstrap client, key `core-iam` of the store, and the `manage-users` account of Backstage. Phase 3 reviews the second.)
 - A change of one cluster that reaches a server of another.
 - A console that says "applied" when only git changed.
 
@@ -44,6 +45,11 @@ cluster level.
 - **Jump: the path is already complete.** `configuration/servers/<zone>-<programme>-jump.json` holds `operators` and
   `admin_cidrs`; the host reconcile (5 min) runs `server-update --lists`, the VM reads its lists through OneGate (1 min)
   and applies them without a restart. Bad lists take nothing away. The console only writes them when it creates the server.
+  No such file exists in `main` today, so any jump server now running was made by hand and has none. The host publishes the
+  names of the operators, not their keys, and what it *sent* to the VM, not what the VM applied.
+- **Who can write**: a cluster installed from the list has a read-only GitHub token and its console refuses changes
+  (`console.platformRepoReadOnly`). `main` of opennebula has **no branch protection** (GitHub asks for a paid plan on a
+  private repository), so a token that can open a pull request can also push to `main`.
 - **Host**: `topology.json` carries state, checks, addresses and image of each server, and for the jump its live lists.
 - **Gateways**: `gateways.py` publishes and `gateway_server.py` serves files over https (8444) and stores one report per
   VM, only for `landing` and `integration` networks, known by the address of the client.
@@ -60,8 +66,8 @@ cluster level.
 | | How | Trade-off |
 |---|---|---|
 | **A. The server collects** (**chosen**) | The host publishes, the server pulls, checks, applies and reports | Works with the cluster stopped; needs code in two images and the publisher |
-| B. The cluster applies | Jobs in the cluster call the APIs | Least work, but whoever takes the cluster takes its core and its backups |
-| C. The host pushes by SSH | One place | The host cannot reach the admin network |
+| B. The cluster applies | Jobs in the cluster call the APIs | Least work, but whoever takes the cluster takes its backups and its secrets, and more of its Keycloak than today |
+| C. The host pushes by SSH | One place; the host already does some steps by hand like this | Every change needs the host as root on the server, and nothing on the server checks it against its live state |
 
 **The jump keeps the path it has** (my call): it already collects its lists by itself, through OneGate. A second way to
 do the same would only add risk to the emergency entrance.
@@ -71,7 +77,7 @@ do the same would only add risk to the emergency entrance.
 ### 1. Files (repository opennebula)
 
 ```
-configuration/servers/nato-sirtap-jump.json               operators, admin_cidrs (exists)
+configuration/servers/nato-sirtap-jump.json               operators, admin_cidrs (the format exists)
 configuration/server-config/nato-sirtap/backup.json       buckets, copies kept
 configuration/server-config/nato-sirtap/keycloak.json     groups with their people, clients, sign-in policy
 configuration/server-config/nato-sirtap/ca.json           lifetimes, names
@@ -98,7 +104,7 @@ console ─ PR ─► git ─ merge ─► host checks and publishes ◄─ pull
 
 | | By pull request | Shown only | Never |
 |---|---|---|---|
-| Jump | operators, networks | live lists, fingerprint, last read | its private key |
+| Jump | operators, networks | live lists, fingerprint of its key | its private key |
 | Backup | new bucket (lock, vault), daily and weekly copies, bucket removed from the list | last run, alerts, space | S3 keys, `vault accept`, deleting data |
 | Keycloak | people in groups, groups, clients, sign-in policy | locked accounts, failed sign-ins (numbers) | passwords, client secrets, realm `master` |
 | Certificates | normal and longest lifetime (≤ 90 days), extra names of this cluster | what is issued and when it expires | CA keys |
@@ -139,15 +145,22 @@ Cluster › **Servers** (new page; no existing screen changes): Overview, Jump s
 Certificates, OpenBao, Changes. Forms show the exact difference and the checks beside them. `PendingChanges` shows each
 request with one more state: *merged, server not updated yet*, until the reported digest is the one of git.
 
-- "Applied" always comes from the server (or the live lists, for the jump), with its time. No report for 15 minutes: "no news
+- **Jump, phase 1: the word is "delivered", not "applied".** The host knows what it sent, not what the VM did. The host adds
+  to its view the fingerprint of each operator key, so a changed key is visible too. "Applied" comes with a report in
+  the next jump image.
+- "Applied" always comes from the server, with its time. No report for 15 minutes: "no news
   since …", never "working".
 - What is done by hand (unseal, `vault accept`) shows the commands to run from the jump server.
 - Texts EN and ES. A component whose phase has not arrived shows its state and no buttons.
 
 **Who.** The administrators of the cluster ask; everybody else of the console reads. **The platform team approves** (my call): the
-core holds the identity of the whole cluster, and the requester must not approve their own change. The backend of a
-cluster only offers the files of its own zone-programme; as the token could write others, the merge is the real barrier:
-`main` must not accept direct pushes from that token.
+core holds the identity of the whole cluster, and the requester should not approve their own change.
+
+**Where a change is asked for: OPEN, for the owner.** Proposal: the page exists in the console of every cluster, and there it
+shows the state; the forms work in the **platform portal, with that cluster chosen**, which is the only one with a write
+token. The button of the other consoles leads there. Reason: with no branch protection, a write token in each cluster would
+let any of them change `main`, and so every cluster, within 5 minutes. The price: with the platform portal stopped, changes are
+asked for in GitHub by hand.
 
 **If the core is down** nobody can sign in to the console. The jump server does not depend on Keycloak and stays the way in.
 
@@ -165,6 +178,7 @@ tell yet. It is a normal situation, not an error, and each server is on its own:
 | Created, not started up | checks and steps of the host | the steps left (CA, first administrator, OpenBao init and unseal) |
 | Running, image without reports | no report and an image older than its phase | state only: "this version cannot be administered from here" |
 | Running, never reported | no report | "no data yet"; after 15 minutes, a warning |
+| Made by hand, no file | VM without a file in `main` | state, read-only, and **Take over**: a pull request with its file; the names and networks come filled in, the keys are pasted and compared with the fingerprints of the host |
 | Empty | report with empty lists | "no buckets yet" and the button to add the first |
 | The state of the host cannot be read | no `topology.json` or an old one | "state unknown", never "not created" |
 
@@ -181,10 +195,16 @@ tell yet. It is a normal situation, not an error, and each server is on its own:
 Each has its own plan and works by itself.
 
 1. **State and jump.** The page, the state from `topology.json`, and the jump forms on the existing file. Console work; on
-   the host at most a missing field of the view. No new image, so it can be used as soon as a cluster has a jump server.
+   the host only the fingerprints of the operator keys. No new image, so it can be used as soon as a cluster has a jump server.
 2. **Backup.** Publisher for programmes, pull and report in the backup image, buckets and copies.
-3. **Keycloak.** Core image, first file from the live state, Access administration moved to pull requests.
+3. **Keycloak.** Needs a **short design of its own first**, with the owner, together with the review of access control: Access
+   administration has product administrators, requests and double approval for sensitive groups; the groups people need are
+   defined by the platform realm; people of an identity hub get theirs at each sign-in. Sections 3 and 4 say the direction, not
+   the last word. Until then it goes on as today.
 4. **Certificates and OpenBao.** Same path in the core image.
+
+Phases 3 and 4 need a standing credential of the core server on itself (Keycloak, OpenBao), while today the first administrator
+and the root token are removed on purpose. Who makes it and how little it can do is a spike before each phase.
 
 Session lists, space and certificate lists need reports from the images: they appear with the phase of each server (the
 jump sessions with the next jump image), not in phase 1.
