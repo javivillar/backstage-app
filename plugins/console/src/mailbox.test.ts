@@ -227,6 +227,12 @@ describe('a problem of one programme is of that one', () => {
   });
 });
 
+// as the host writes them: <folder>/<part>.json: of a file, <folder>: of a programme or of the mailbox
+const LINK = 'nato-landing/cistest.json: it is a symbolic link';
+const REMOVAL = 'nato-landing/cistest.json: a removal is not followed: git cannot be asked';
+const NO_CORE = 'nato-landing: cistest has no core server: nobody can log in';
+const NO_TIME = 'nato-landing: its files stay as they are: no time left in this run';
+
 describe('a file that the host does not use', () => {
   const part = (p: unknown, name = 'cistest') => {
     const v = mailboxView();
@@ -236,9 +242,9 @@ describe('a file that the host does not use', () => {
   it.each([
     ['refused without a text', { git: '9', published: '3', problems: [] }, 'mbx.i.hostRefused', []],
     ['left out without a text', { git: '9', published: null, problems: [] }, 'mbx.i.hostLeftOut', []],
-    ['not usable, with one before', { git: null, published: '3', problems: ['a symbolic link'] }, 'mbx.i.hostUnusable', ['a symbolic link']],
-    ['not usable, with one before and no text', { git: null, published: '3', problems: [] }, 'mbx.i.hostUnusable', []],
-    ['not usable, with none before', { git: null, published: null, problems: ['a symbolic link'] }, 'mbx.i.hostNone', ['a symbolic link']],
+    ['not usable, with one before', { git: null, published: '3', problems: [LINK] }, 'mbx.i.hostUnusable', [LINK]],
+    ['a removal that is not followed', { git: null, published: '3', problems: [REMOVAL] }, 'mbx.i.hostUnusable', [REMOVAL]],
+    ['not usable, with none before', { git: null, published: null, problems: [LINK, NO_CORE] }, 'mbx.i.hostNone', [LINK, NO_CORE]],
   ])('%s: a problem, and never applied', (_, p, key, texts) => {
     const s = part(p);
     expect(of(s, 'cistest').issues).toEqual([{ tone: 'neg', key, texts }]);
@@ -246,16 +252,35 @@ describe('a file that the host does not use', () => {
     expect(s.config).toEqual({ state: 'held', parts: ['cistest'] });
   });
   it('is the same for the file of the zone', () => {
-    const s = part({ git: null, published: '1', problems: [] }, 'zone');
+    const s = part({ git: null, published: '1', problems: ['nato-landing/zone.json: it is a symbolic link'] }, 'zone');
     expect([keys(s), s.level, s.config]).toEqual([['mbx.i.hostUnusable'], 'bad', { state: 'held', parts: ['zone'] }]);
   });
-  it('is not a bad file when git has none and the host only says something of the programme', () => {
-    const f = mailboxFiles();
-    delete f.parts.cistest;
+  it('is not a bad file when the host only says something of the programme', () => {
+    const none = mailboxFiles();
+    delete none.parts.cistest;
     const v = mailboxView();
-    v.parts!.cistest = { git: null, published: null, problems: ['cistest has no core server'] };
-    const s = state(f, v);
-    expect([of(s, 'cistest').issues[0], s.config.state]).toEqual([{ tone: 'warn', key: 'mbx.i.hostSays', texts: ['cistest has no core server'] }, 'applied']);
+    v.parts!.cistest = { git: null, published: null, problems: [NO_CORE] };
+    // before its file is in git, after that and before the host sees it, and with git not answering
+    for (const f of [none, mailboxFiles(), undefined]) {
+      const s = state(f, v);
+      expect(of(s, 'cistest').issues[0]).toEqual({ tone: 'warn', key: 'mbx.i.hostSays', texts: [NO_CORE] });
+      expect([of(s, 'cistest').level, s.config]).toEqual(['warn', { state: 'applied', parts: [] }]);
+    }
+  });
+  it('is not a bad file when the host had no time to look at any', () => {
+    const v = mailboxView();
+    for (const p of ['zone', 'sirtap', 'cistest']) v.parts![p].git = null;
+    v.parts!['nato-landing'] = { git: null, published: null, problems: [NO_TIME] };
+    v.parts!.cistest.problems = [NO_CORE];
+    let s = state(mailboxFiles(), v);
+    expect(s.issues).toEqual([{ tone: 'warn', key: 'mbx.i.hostUnseen', texts: [] }, { tone: 'warn', key: 'mbx.i.hostSays', texts: [NO_TIME] }]);
+    expect(of(s, 'sirtap').issues).toEqual([{ tone: 'warn', key: 'mbx.i.hostUnseen', texts: [] }]);
+    expect(of(s, 'cistest').issues).toEqual([{ tone: 'warn', key: 'mbx.i.hostUnseen', texts: [NO_CORE] }]);
+    expect([s.level, s.config]).toEqual(['warn', { state: 'unseen', parts: ['cistest', 'sirtap', 'zone'] }]);
+    // one that is refused says more
+    v.report!.parts!.sirtap = { result: 'refused' };
+    s = state(mailboxFiles(), v);
+    expect(s.config).toEqual({ state: 'held', parts: ['sirtap'] });
   });
   it('does not say applied when the mailbox refused something and does not name it', () => {
     const v = mailboxView();
@@ -275,7 +300,7 @@ describe('a file that the host does not use', () => {
   it('keeps a programme that only the host still has', () => {
     const f = mailboxFiles();
     const v = mailboxView();
-    v.parts!.old = { git: null, published: '7', problems: ['a removal is not followed'] };
+    v.parts!.old = { git: null, published: '7', problems: ['nato-landing/old.json: in git but not on the disk'] };
     expect(keys(of(state(f, v), 'old'))).toEqual(['mbx.i.hostUnusable']);
   });
 });
@@ -317,6 +342,15 @@ describe('who can enter, and the space', () => {
     v.report!.parts!.cistest!.users!.trial.keycloak = 'unknown';
     p = of(state(mailboxFiles(), v), 'cistest');
     expect(keys(p)).toEqual([]);
+  });
+  it.each(['unreachable', 'refused'] as const)('does not repeat what a Keycloak said that is %s now', k => {
+    const v = mailboxView();
+    v.report!.parts!.sirtap!.keycloak = k;
+    const p = of(state(mailboxFiles(), v), 'sirtap');
+    expect(p.collector).toBeUndefined();
+    expect(p.users.map(u => [u.keycloak, u.before])).toEqual([[undefined, 'ok'], [undefined, 'ok'], [undefined, 'not_in_group']]);
+    v.report!.parts!.sirtap!.users!['archive-collector'].keycloak = 'missing';
+    expect(keys(of(state(mailboxFiles(), v), 'sirtap'))).toEqual([`mbx.i.kc.${k}`]);
   });
   it('does not repeat a backup server of a host that stopped publishing', () => {
     expect(of(state(mailboxFiles(), mailboxView(), ago(40)), 'sirtap').backup).toBeUndefined();

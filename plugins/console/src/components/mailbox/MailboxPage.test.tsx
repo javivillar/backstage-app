@@ -159,6 +159,13 @@ describe('Overview', () => {
     expect(screen.getByText('The mailbox could not apply it')).toBeInTheDocument();
     expect(text()).not.toMatch(/Applied/);
   });
+  it('does not say applied when the host had no time to look at the files', async () => {
+    for (const p of ['zone', 'sirtap', 'cistest']) view!.parts![p].git = null;
+    await show('nato/landing');
+    expect((await lane('sirtap')).getByText('Needs attention')).toBeInTheDocument();
+    expect(screen.getByText('The host has not looked at the last file of cistest, sirtap, and the zone')).toBeInTheDocument();
+    expect(text()).not.toMatch(/Applied|could not be used/);
+  });
   it('says that the mailbox refused something without a name', async () => {
     Object.assign(view!.report!, { result: 'refused', parts: {} });
     await show('nato/landing');
@@ -307,6 +314,21 @@ describe('Archive', () => {
     view!.report!.at = ago(60);
     await show('nato/landing/archive?programme=sirtap');
     for (const k of ['Last record', 'Waiting in the mailbox', 'Last collected', 'Oldest that waits']) expect((await screen.findByText(k)).parentElement).toHaveTextContent(/as of/);
+  });
+});
+
+describe('a Keycloak that does not answer', () => {
+  beforeEach(() => { view!.report!.parts!.sirtap.keycloak = 'unreachable'; });
+  it('lets nobody in, the collector neither', async () => {
+    await show('nato/landing/archive?programme=sirtap');
+    expect((await screen.findByText('Collector in Keycloak')).nextElementSibling).toHaveTextContent('Not known');
+    expect(text()).not.toMatch(/Lets it in/);
+  });
+  it('says of each user only what it said before', async () => {
+    await show('nato/landing/users?programme=sirtap');
+    expect((await screen.findByText('m.lang')).closest('tr')).toHaveTextContent('Before: Not in the group');
+    expect(screen.queryByText('Lets it in')).toBeNull();
+    expect(screen.queryByText(/Cannot sign in/)).toBeNull();
   });
 });
 
