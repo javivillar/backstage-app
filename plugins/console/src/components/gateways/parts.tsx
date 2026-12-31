@@ -174,7 +174,7 @@ export const SyncFlow = ({ g, s }: { g: Gateway; s: Sync }) => {
       <Flow
         label={t('gw.applies')}
         nodes={[
-          { title: t('gw.sync.git'), text: v ? <>{v.pull && <><Link to={v.pull.url}>#{v.pull.number}</Link> · </>}{at(v.at)}</> : t('gw.sync.noGit') },
+          { title: t('gw.sync.git'), text: v ? <>{v.pull && <><Link to={v.pull.url}>#{v.pull.number}</Link> · </>}{at(v.at)}</> : t(v === null ? 'gw.sync.gitUnread' : 'gw.sync.noGit') },
           { title: t('gw.sync.host'), text: t(`gw.sync.host.${s.published}`), tone: STEP[s.published] },
           { title: vm ? t('gw.sync.vm', { vm }) : t('gw.sync.vmNone'), text: s.applied === 'bad' ? bad : t(`gw.sync.vm.${s.applied}`, { time: at(s.report?.at) }), tone: STEP[s.applied] },
         ]}

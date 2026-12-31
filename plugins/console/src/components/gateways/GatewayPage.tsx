@@ -4,7 +4,7 @@ import Button from '@mui/material/Button';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import Typography from '@mui/material/Typography';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { type Detections, type Gateway, GATEWAYS, type GatewaysAnswer, gatewayState, partId, partsOf, syncOf } from '../../gateways';
 import { useI18n } from '../../i18n';
@@ -100,8 +100,14 @@ const GatewayBody = ({ g, answer, reload }: { g: Gateway; answer: GatewaysAnswer
   const s = syncOf(g, answer);
   const state = gatewayState(g, s);
   const at = `${gw.doing} ${gw.of} ${gw.id} ${gw.rule} ${gw.target}`;
+  const body = useRef<HTMLDivElement>(null);
+  const was = useRef(at);
   useEffect(() => {
+    if (was.current === at) return;
+    was.current = at;
     if (gw.doing) window.scrollTo?.(0, 0);
+    // the button that brought here is gone: the keyboard goes on from what is shown now
+    body.current?.focus({ preventScroll: true });
   }, [at, gw.doing]);
   const names = new Intl.ListFormat(lang).format(g.programmes.length ? g.programmes.map(p => partId(g, p.name)) : [partId(g, g.program)]);
   const doing = gw.can ? gw.doing : undefined;
@@ -116,48 +122,50 @@ const GatewayBody = ({ g, answer, reload }: { g: Gateway; answer: GatewaysAnswer
         sub={t(`gw.sub.${g.traffic}`, { names })}
         actions={<Choice label={t('nav.gateways')} value={g.traffic} onPick={v => navigate(`${GATEWAYS}/${g.zone}-${g.program}-${v}`)} options={[['u2m', <span key="u"><b>U2M</b> {t('gw.people')}</span>], ['m2m', <span key="m"><b>M2M</b> {t('gw.machines')}</span>]]} />}
       />
-      {sent && <SentNote sent={sent} />}
-      {Form && <Form key={at} gw={gw} />}
-      {doing === 'review' && (
-        <ReviewPage
-          gw={gw}
-          onSent={x => {
-            setSent(x);
-            gw.discard();
-            gw.go({});
-            reload();
-          }}
-        />
-      )}
-      {!doing && (
-        <>
-          <SyncFlow g={g} s={s} />
-          {!g.vms.length && <Banner>{t('gw.noServer')}</Banner>}
-          {s.refused.map(r => (
-            <Banner key={r.part} tone="neg" alert>
-              <b>{t('gw.refused', { part: partText(g, r.part, t) })}</b>
-              <Box component="ul" lang="en" sx={{ my: 0.5, pl: 2.5 }}>{r.problems.map(p => <li key={p}>{p}</li>)}</Box>
-              {t('gw.refusedWhy')}
-            </Banner>
-          ))}
-          {gw.broken.map(part => (
-            <Banner key={part} tone="neg" alert>
-              <b>{t('gw.broken', { part: partText(g, part, t) })}</b> {t('gw.brokenWhy')}
-            </Banner>
-          ))}
-          {!gw.can && <Banner>{t(answer.allowed ? 'gw.portalReadOnly' : 'gw.readOnly')}</Banner>}
-          <Draft gw={gw} />
-          <PendingChanges plugin="cluster" path="/pulls?repo=infra" match={`console/gateway-${g.id}-`} refresh={sent?.pull.number} applies={t('gw.applies')} always={gw.can} onCancelled={reload} />
-          {g.traffic === 'u2m' && <PendingChanges plugin="cluster" path="/pulls?repo=logins" refresh={sent?.pull.number} applies={t('gw.loginApplies')} />}
-          <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', my: 2 }}>
-            <Tabs value={gw.tab} onChange={(_, tab) => gw.go({ tab })} variant="scrollable" scrollButtons="auto" aria-label={t('gw.sections')} sx={{ minWidth: 0 }}>
-              {TABS.map(x => <Tab key={x} value={x} label={t(`gw.tab.${x}`)} />)}
-            </Tabs>
-            {gw.tab !== 'history' && <Choice label={t('gw.programme')} value={gw.part} onPick={part => gw.go({ part })} options={[['all', t('gw.all')], ...partsOf(g).map((p): [string, string] => [p, p === 'zone' ? t('gw.zone') : p])]} />}
-          </Box>
-          <Tabbed gw={gw} day={day} />
-        </>
-      )}
+      <Box ref={body} tabIndex={-1} sx={{ outline: 'none' }}>
+        {sent && <SentNote sent={sent} />}
+        {Form && <Form key={at} gw={gw} />}
+        {doing === 'review' && (
+          <ReviewPage
+            gw={gw}
+            onSent={x => {
+              setSent(x);
+              gw.discard();
+              gw.go({});
+              reload();
+            }}
+          />
+        )}
+        {!doing && (
+          <>
+            <SyncFlow g={g} s={s} />
+            {!g.vms.length && <Banner>{t('gw.noServer')}</Banner>}
+            {s.refused.map(r => (
+              <Banner key={r.part} tone="neg" alert>
+                <b>{t('gw.refused', { part: partText(g, r.part, t) })}</b>
+                <Box component="ul" lang="en" sx={{ my: 0.5, pl: 2.5 }}>{r.problems.map(p => <li key={p}>{p}</li>)}</Box>
+                {t('gw.refusedWhy')}
+              </Banner>
+            ))}
+            {gw.broken.map(part => (
+              <Banner key={part} tone="neg" alert>
+                <b>{t('gw.broken', { part: partText(g, part, t) })}</b> {t('gw.brokenWhy')}
+              </Banner>
+            ))}
+            {!gw.can && <Banner>{t(answer.allowed ? 'gw.portalReadOnly' : 'gw.readOnly')}</Banner>}
+            <Draft gw={gw} />
+            <PendingChanges plugin="cluster" path="/pulls?repo=infra" match={`console/gateway-${g.id}-`} refresh={sent?.pull.number} applies={t('gw.applies')} always={gw.can} onCancelled={reload} />
+            {g.traffic === 'u2m' && <PendingChanges plugin="cluster" path="/pulls?repo=logins" refresh={sent?.pull.number} applies={t('gw.loginApplies')} />}
+            <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', my: 2 }}>
+              <Tabs value={gw.tab} onChange={(_, tab) => gw.go({ tab })} variant="scrollable" scrollButtons="auto" aria-label={t('gw.sections')} sx={{ minWidth: 0 }}>
+                {TABS.map(x => <Tab key={x} value={x} label={t(`gw.tab.${x}`)} />)}
+              </Tabs>
+              {gw.tab !== 'history' && <Choice label={t('gw.programme')} value={gw.part} onPick={part => gw.go({ part })} options={[['all', t('gw.all')], ...partsOf(g).map((p): [string, string] => [p, p === 'zone' ? t('gw.zone') : p])]} />}
+            </Box>
+            <Tabbed gw={gw} day={day} />
+          </>
+        )}
+      </Box>
     </>
   );
 };

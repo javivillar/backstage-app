@@ -26,7 +26,8 @@ export function useGatewaysApi() {
 }
 
 export type Verdict = { state: 'none' | 'checking' | 'done' | 'failed'; answer?: CheckAnswer; error?: string };
-/** What the backend thinks of these files, asked a moment after the last change of them. */
+const AGAIN = 10_000;
+/** What the backend thinks of these files, asked a moment after the last change of them, and again while it does not answer. */
 export function useCheck(id: string, texts: Record<string, string>): Verdict {
   const ask = useGatewaysApi();
   const key = JSON.stringify(texts);
@@ -35,12 +36,18 @@ export function useCheck(id: string, texts: Record<string, string>): Verdict {
   useEffect(() => {
     if (none) return undefined;
     let gone = false;
-    const timer = setTimeout(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    const run = () => {
       ask<CheckAnswer>('/check', { id, files: JSON.parse(key) }).then(
         answer => !gone && setDone({ key, answer }),
-        e => !gone && setDone({ key, error: (e as Error).message }),
+        e => {
+          if (gone) return;
+          setDone({ key, error: (e as Error).message });
+          timer = setTimeout(run, AGAIN);
+        },
       );
-    }, 400);
+    };
+    timer = setTimeout(run, 400);
     return () => {
       gone = true;
       clearTimeout(timer);
@@ -64,16 +71,15 @@ const readDraft = (id: string): Edit[] => {
 /** The edits in preparation of one gateway: kept in this tab of the browser until they are asked for. */
 function useDraft(id: string) {
   const [edits, setEdits] = useState<Edit[]>(() => readDraft(id));
-  const write = (next: Edit[]) => {
-    setEdits(next);
+  useEffect(() => {
     try {
-      if (next.length) sessionStorage.setItem(DRAFT + id, JSON.stringify(next));
+      if (edits.length) sessionStorage.setItem(DRAFT + id, JSON.stringify(edits));
       else sessionStorage.removeItem(DRAFT + id);
     } catch {
       // no storage, or full: the edits last while the page is open
     }
-  };
-  return { edits, add: (e: Edit) => write([...edits, e]), undo: (i: number) => write(edits.filter((_, j) => j !== i)), discard: () => write([]) };
+  }, [edits, id]);
+  return { edits, add: (e: Edit) => setEdits(l => [...l, e]), undo: (i: number) => setEdits(l => l.filter((_, j) => j !== i)), discard: () => setEdits([]) };
 }
 
 export type Tab = 'routes' | 'access' | 'coraza' | 'file' | 'history';

@@ -33,17 +33,45 @@ const key = (e: WafException) => `${e.rule} ${e.target ?? ''}`;
 const policyOf = (files: GatewayFiles, part: string) => ({ mode: 'DetectionOnly' as WafMode, paranoia: 1, ...files.zone?.waf, ...files[part]?.waf });
 export const effectiveMode = (files: GatewayFiles, part: string, r: GatewayRoute): WafMode => r.refresquito?.waf?.mode ?? policyOf(files, part).mode;
 
-export type Weakening = { kind: 'mode' | 'paranoia' | 'clamav' | 'exception'; part: string; route?: string; rule?: number };
+/** auth: a route that asked who calls and no longer does; file: one that could not be read is replaced, so nobody can compare */
+export type Weakening = { kind: 'mode' | 'paranoia' | 'clamav' | 'exception' | 'auth' | 'file'; part: string; route?: string; rule?: number };
 
-/** What the proposal protects less than git does. A new route weakens nothing; its exceptions do. */
-export function weakened(before: GatewayFiles, after: GatewayFiles): Weakening[] {
-  const out: Weakening[] = [];
+const strings = (...v: unknown[]) => v.flat().filter((x): x is string => typeof x === 'string');
+const matchOf = (r: GatewayRoute) => ({ hosts: strings(r.host, r.hosts), paths: strings(r.uri, r.uris), priority: Number(r.priority) || 0 });
+const hostMeets = (a: string, b: string) => a === b || (a.startsWith('*.') && b.endsWith(a.slice(1))) || (b.startsWith('*.') && a.endsWith(b.slice(1)));
+/** every request of path b is of path a too; a path that ends in * is a prefix */
+const covers = (a: string, b: string) => (a.endsWith('*') ? b.replace(/\*$/, '').startsWith(a.slice(0, -1)) : a === b);
+/**
+ * Whether `now` takes requests that git gives to `was`: any they share when `was` is no longer there with the same
+ * hosts and paths; when it is, only the ones APISIX would prefer to give to `now` (more priority, or a path within its own).
+ */
+function takesFrom(now: GatewayRoute, was: GatewayRoute, stays: boolean): boolean {
+  const [a, b] = [matchOf(now), matchOf(was)];
+  if (a.hosts.length && b.hosts.length && !a.hosts.some(x => b.hosts.some(y => hostMeets(x, y)))) return false;
+  const within = a.paths.some(x => b.paths.some(y => covers(y, x)));
+  const around = a.paths.some(x => b.paths.some(y => covers(x, y)));
+  return stays ? (within && a.priority >= b.priority) || ((within || around) && a.priority > b.priority) : within || around;
+}
+const hasAuth = (r: GatewayRoute) => Object.entries(r.plugins ?? {}).some(([p, conf]) => /-auth$/.test(p) && (conf as { _meta?: { disable?: boolean } } | null)?._meta?.disable !== true);
+
+/**
+ * What the proposal protects less than git does. A route is compared with itself and, when it is new or answers to
+ * something else, with the ones of git whose requests it takes, whatever their name and file. A route for an address
+ * nobody had weakens nothing; its exceptions do. unreadable: the files of git that are not JSON.
+ */
+export function weakened(before: GatewayFiles, after: GatewayFiles, unreadable: string[] = []): Weakening[] {
+  const out: Weakening[] = unreadable.filter(p => after[p]).map(part => ({ kind: 'file', part }));
+  const was = Object.keys(before).flatMap(part => routesOf(before[part]).map(route => ({ part, route })));
+  const stays = (part: string, r: GatewayRoute) => routesOf(after[part]).some(x => x.id === r.id && isDeepStrictEqual(matchOf(x), matchOf(r)));
   for (const part of Object.keys(after)) {
     if (before[part] && policyOf(after, part).paranoia < policyOf(before, part).paranoia) out.push({ kind: 'paranoia', part });
     for (const r of routesOf(after[part])) {
       const old = routesOf(before[part]).find(x => x.id === r.id);
-      if (old && effectiveMode(before, part, old) === 'On' && effectiveMode(after, part, r) !== 'On') out.push({ kind: 'mode', part, route: r.id });
-      if (old?.refresquito?.clamav && !r.refresquito?.clamav) out.push({ kind: 'clamav', part, route: r.id });
+      const same = !!old && isDeepStrictEqual(matchOf(old), matchOf(r));
+      const from = was.filter(w => (w.part === part && w.route.id === r.id) || (!same && takesFrom(r, w.route, stays(w.part, w.route))));
+      if (effectiveMode(after, part, r) !== 'On' && from.some(w => effectiveMode(before, w.part, w.route) === 'On')) out.push({ kind: 'mode', part, route: r.id });
+      if (!r.refresquito?.clamav && from.some(w => w.route.refresquito?.clamav)) out.push({ kind: 'clamav', part, route: r.id });
+      if (!hasAuth(r) && from.some(w => hasAuth(w.route))) out.push({ kind: 'auth', part, route: r.id });
       const had = new Set(exceptionsOf(old).map(key));
       for (const e of exceptionsOf(r)) if (!had.has(key(e))) out.push({ kind: 'exception', part, route: r.id, rule: e.rule });
     }
@@ -51,13 +79,14 @@ export function weakened(before: GatewayFiles, after: GatewayFiles): Weakening[]
   return out;
 }
 
-/** The changes in words, for the title and the body of the pull request. */
-export function describe(zone: string, before: GatewayFiles, after: GatewayFiles): string[] {
+/** The changes in words, for the title and the body of the pull request. unreadable: the files of git that are not JSON. */
+export function describe(zone: string, before: GatewayFiles, after: GatewayFiles, unreadable: string[] = []): string[] {
   const out: string[] = [];
   for (const part of Object.keys(after)) {
     const [a, b] = [before[part], after[part]];
     if (isDeepStrictEqual(a, b)) continue;
     const at = part === 'zone' ? `the whole zone ${zone}` : `${zone}/${part}`;
+    if (unreadable.includes(part)) out.push(`replace the unreadable file of ${at}`);
     const start = out.length;
     const [ra, rb] = [routesOf(a), routesOf(b)];
     for (const r of rb) {
@@ -69,12 +98,17 @@ export function describe(zone: string, before: GatewayFiles, after: GatewayFiles
       }
     }
     for (const r of ra) if (!rb.some(x => x.id === r.id)) out.push(`remove the route ${r.id} of ${at}`);
+    const [ua, ub] = [list<{ id?: string }>(a?.upstreams), list<{ id?: string }>(b?.upstreams)];
+    for (const u of ub) {
+      const old = ua.find(x => x.id === u.id);
+      if (old && !isDeepStrictEqual(old, u)) out.push(`change the destination ${u.id} of ${at}`);
+    }
     const [sa, sb] = [list<GatewaySource>(a?.sources), list<GatewaySource>(b?.sources)];
     for (const s of sb) if (!sa.some(x => isDeepStrictEqual(x, s))) out.push(`let ${s.cidr} in to ${at}`);
     for (const s of sa) if (!sb.some(x => x.cidr === s.cidr)) out.push(`stop admitting ${s.cidr} to ${at}`);
     if (a && !isDeepStrictEqual(a.waf, b.waf)) out.push(`Coraza policy of ${at}`);
     const rest = ({ routes: _r, sources: _s, waf: _w, upstreams: _u, ...x }: GatewayFile) => x;
-    if (out.length === start || (a && !isDeepStrictEqual(rest(a), rest(b)))) out.push(`${a ? 'edit' : 'create'} the file of ${at}`);
+    if ((out.length === start && !unreadable.includes(part)) || (a && !isDeepStrictEqual(rest(a), rest(b)))) out.push(`${a ? 'edit' : 'create'} the file of ${at}`);
   }
   return out;
 }
@@ -93,6 +127,8 @@ const weakText = (zone: string, w: Weakening): string => {
   const at = w.part === 'zone' ? 'the whole zone' : `${zone}/${w.part}`;
   if (w.kind === 'paranoia') return `less paranoia in ${at}`;
   if (w.kind === 'mode') return `the route ${w.route} of ${at} stops blocking`;
+  if (w.kind === 'auth') return `the route ${w.route} of ${at} stops asking who calls`;
+  if (w.kind === 'file') return `the file of ${at} could not be read: what it protected is not known`;
   if (w.kind === 'clamav') return `the route ${w.route} of ${at} stops scanning files`;
   return `exception to rule ${w.rule} on the route ${w.route} of ${at}`;
 };

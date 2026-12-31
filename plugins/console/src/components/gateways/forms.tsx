@@ -7,7 +7,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { type ReactNode, useState } from 'react';
 import {
-  authOf, changedTexts, type Detections, type Edit, exceptionsOf, type GwRoute, type GwSource, type GwUpstream, hostsOf, listOf, modeOf, pathsOf, play, policyOf, prefixOf, type RouteRow, routesOf, suffixOf, textOf, validHost, validTarget, type WafMode,
+  authOf, changedTexts, type Detections, type Edit, exceptionsOf, type GwRoute, type GwSource, type GwUpstream, hostsOf, listOf, modeOf, pathsOf, placeOf, play, policyOf, prefixOf, type RouteRow, routesOf, suffixOf, textOf, validHost, validTarget, type WafMode,
 } from '../../gateways';
 import { useI18n } from '../../i18n';
 import { useClusterGet } from '../../namespace';
@@ -57,14 +57,21 @@ const Tick = ({ label, hint, value, onChange }: { label: string; hint: string; v
 /** The change a form would add: what it does to the files, and what the rules say of it. */
 function useCandidate(gw: Gw, edit: Edit | undefined, local: Check[]) {
   const { t } = useI18n();
-  const ok = !!edit && local.every(c => c[0] !== false);
+  // the form shows the files as they were when it was opened: over another version it would undo what changed
+  const [opened] = useState(() => gw.g.parts);
+  const moved = [...new Set([...Object.keys(opened), ...Object.keys(gw.g.parts)])].some(p => opened[p]?.rev !== gw.g.parts[p]?.rev);
+  const stops: Check[] = [
+    ...(moved ? [[false, t('gw.k.moved')] as Check] : []),
+    ...(edit && gw.broken.includes(edit.part) ? [[false, t('gw.k.broken')] as Check] : []),
+  ];
+  const ok = !!edit && !stops.length && local.every(c => c[0] !== false);
   const after = ok ? play(gw.g, gw.next, [edit]) : gw.next;
   const changed = changedTexts(gw.next, after);
   const verdict = useCheck(gw.g.id, ok ? changedTexts(gw.live, after) : {});
   // an edit that only takes back an earlier one leaves nothing to check
   const fine = verdict.state === 'none' || (verdict.state === 'done' && !Object.keys(verdict.answer?.problems ?? {}).length);
   return {
-    checks: [...local, ...verdictChecks(verdict, t)],
+    checks: [...stops, ...local, ...verdictChecks(verdict, t)],
     before: Object.fromEntries(Object.keys(changed).map(p => [p, gw.next[p] ? textOf(gw.next[p]) : ''])),
     after: changed,
     ready: ok && fine && Object.keys(changed).length > 0,
@@ -140,14 +147,28 @@ export const RouteFormPage = ({ gw }: P) => {
   const hosts = manyHosts ? oldHosts : [f.host.trim()];
   const uri = f.uri.trim();
   const others = routesOf(gw.next, Object.keys(gw.next)).filter(r => !(old && r.part === old.part && r.route.id === old.route.id));
-  const taken = others.some(r => hostsOf(r.route).some(h => hosts.includes(h)) && (r.part !== f.part || pathsOf(r.route).includes(uri)));
+  // two routes of a file may share an address and a path when the method or the priority tells them apart
+  const apart = (r: GwRoute) => {
+    const [a, b] = [old?.route.methods, r.methods];
+    return (Number(old?.route.priority) || 0) !== (Number(r.priority) || 0) || (Array.isArray(a) && Array.isArray(b) && !a.some(m => b.includes(m)));
+  };
+  const taken = others.some(r => hostsOf(r.route).some(h => hosts.includes(h)) && (r.part !== f.part || (pathsOf(r.route).includes(uri) && !apart(r.route))));
   const plugins = jsonObject(f.plugins);
   const target = g.programmes.find(p => p.name === f.part)?.target;
   const file = gw.next[f.part];
   const policy = policyOf(gw.next, f.part);
   const blocks = (f.mode === 'inherit' ? policy.mode : f.mode) === 'On';
 
+  /** the destination of a new route: one of the file that goes to the same place, or its own under a free name */
+  const destinationOf = (): GwUpstream => {
+    const place = zone ? { pass_host: 'pass', nodes: { [f.node.trim()]: 1 } } : { pass_host: 'rewrite', upstream_host: `${app}.platform.${g.zone}.${f.part}.${gw.answer.domain ?? ''}`, nodes: { [`${target}:443`]: 1 } };
+    const own: GwUpstream = { id: app, type: 'roundrobin', scheme: 'https', ...place };
+    const has = listOf(file?.upstreams);
+    for (let n = 2; has.some(u => u.id === own.id && placeOf(u) !== placeOf(own)); n++) own.id = `${app}-${n}`;
+    return own;
+  };
   const edit = (): Edit => {
+    const upstream = old ? undefined : destinationOf();
     const own = { ...old?.route.refresquito };
     const waf = { ...own.waf };
     if (f.mode === 'inherit') delete waf.mode;
@@ -160,7 +181,7 @@ export const RouteFormPage = ({ gw }: P) => {
     else delete own.no_auth_reason;
     const identity = f.auth in oldAuth ? oldAuth : { [f.auth]: {} };
     // what the form does not know of the route stays as it is
-    const route: GwRoute = { ...old?.route, id: f.id.trim(), name: f.name.trim(), hosts, uri, upstream_id: old ? old.route.upstream_id : app, plugins: { ...plugins, ...(m2m && f.auth !== 'none' ? identity : {}) } };
+    const route: GwRoute = { ...old?.route, id: f.id.trim(), name: f.name.trim(), hosts, uri, upstream_id: old ? old.route.upstream_id : upstream?.id, plugins: { ...plugins, ...(m2m && f.auth !== 'none' ? identity : {}) } };
     if (!route.name) delete route.name;
     if (!route.upstream_id) delete route.upstream_id;
     if (manyPaths) {
@@ -169,9 +190,6 @@ export const RouteFormPage = ({ gw }: P) => {
     } else delete route.uris;
     if (Object.keys(own).length) route.refresquito = own;
     else delete route.refresquito;
-    const upstream: GwUpstream | undefined = old
-      ? undefined
-      : { id: app, type: 'roundrobin', scheme: 'https', ...(zone ? { pass_host: 'pass', nodes: { [f.node.trim()]: 1 } } : { pass_host: 'rewrite', upstream_host: `${app}.platform.${g.zone}.${f.part}.${gw.answer.domain ?? ''}`, nodes: { [`${target}:443`]: 1 } }) };
     return { k: 'route', part: f.part, rev: gw.rev(f.part), old: old?.route.id, route, upstream, ...(f.login && !old && !m2m && !zone ? { login: app } : {}) };
   };
   const checks: Check[] = [
@@ -186,6 +204,7 @@ export const RouteFormPage = ({ gw }: P) => {
     ...(m2m && f.auth !== 'none' && !listOf(file?.consumers as object[] | undefined).length ? [[null, t('gw.k.noClient')] as Check] : []),
     ...(listOf(file?.sources).length ? [] : [[null, t('gw.k.noNetwork')] as Check]),
     ...(blocks ? [[null, t('gw.k.large', { kb: policy.body_kb })] as Check] : []),
+    ...(blocks && old && modeOf(gw.next, old.part, old.route) !== 'On' ? [[null, t('gw.k.unseen')] as Check] : []),
   ];
   const e = edit();
   const c = useCandidate(gw, e, checks);
@@ -250,16 +269,20 @@ export const PolicyFormPage = ({ gw }: P) => {
   const { t } = useI18n();
   const { g } = gw;
   const part = gw.of || 'zone';
-  const now = policyOf(gw.next, part);
+  const [now] = useState(() => policyOf(gw.next, part));
   const [f, setF] = useState({ mode: now.mode as string, paranoia: String(now.paranoia), body: String(now.body_kb), args: String(now.max_args) });
   const set = (more: Partial<typeof f>) => setF(x => ({ ...x, ...more }));
   const checks: Check[] = [
     [between(f.body, 1, 25600), t('gw.k.body')],
     [between(f.args, 1, 10000), t('gw.k.args')],
     ...(f.mode === 'On' ? [[null, t('gw.k.large', { kb: f.body })] as Check] : []),
+    ...(f.mode === 'On' && now.mode !== 'On' ? [[null, t('gw.k.unseen')] as Check] : []),
     ...(Number(f.body) > 4096 ? [[null, t('gw.k.memory')] as Check] : []),
   ];
-  const e: Edit = { k: 'waf', part, rev: gw.rev(part), waf: { mode: f.mode as WafMode, paranoia: Number(f.paranoia), body_kb: Number(f.body), max_args: Number(f.args) } };
+  // only what changes here is written: the rest goes on as the zone says
+  const said = { mode: f.mode as WafMode, paranoia: Number(f.paranoia), body_kb: Number(f.body), max_args: Number(f.args) };
+  const changes = Object.entries(said).filter(([k, v]) => v !== now[k as keyof typeof now]);
+  const e: Edit | undefined = changes.length ? { k: 'waf', part, rev: gw.rev(part), waf: { ...gw.next[part]?.waf, ...Object.fromEntries(changes) } } : undefined;
   const c = useCandidate(gw, e, checks);
   return (
     <FormFrame g={g} title={t('gw.c.policy', { part: partText(g, part, t) })} sub={t(part === 'zone' ? 'gw.fw.subZone' : 'gw.fw.sub')} {...c} onAdd={enter(gw, e)} onLeave={leave(gw)}>

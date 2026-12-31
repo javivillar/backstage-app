@@ -34,6 +34,32 @@ describe('what lowers the protection', () => {
       { kind: 'exception', part: 'cistest', route: 'petstore', rule: 942100 }, { kind: 'exception', part: 'sirtap', route: 'new', rule: 920420 },
     ]);
   });
+  it('sees a route that leaves its protection behind with another name, in another file or under another one', () => {
+    const before = live();
+    before.cistest.routes = [route('petstore', { plugins: { 'jwt-auth': {} }, refresquito: { clamav: true } })];
+    const hosts = ['petstore.nato.landing.x.io'];
+    const off = { refresquito: { waf: { mode: 'DetectionOnly' } } };
+    const all = (part: string, id: string) => ['mode', 'clamav', 'auth'].map(kind => ({ kind, part, route: id }));
+    const renamed = live();
+    renamed.cistest.routes = [route('shop', { hosts, ...off })];
+    expect(weakened(before, renamed)).toEqual(all('cistest', 'shop'));
+    expect(weakened(before, { ...before, cistest: file('cistest', { waf: before.cistest.waf }), sirtap: file('sirtap', { routes: [route('p', { hosts, ...off })] }) })).toEqual(all('sirtap', 'p'));
+    const beside = (more: object) => weakened(before, { ...before, cistest: { ...before.cistest, routes: [...before.cistest.routes!, route('b', { hosts, ...off, ...more })] } });
+    expect(beside({ priority: 5 })).toEqual(all('cistest', 'b'));
+    expect(beside({ uri: '/api/*' })).toEqual(all('cistest', 'b'));
+    expect(beside({ hosts: ['new.nato.landing.x.io'] })).toEqual([]);
+  });
+  it('does not mark a wider route beside the one that blocks', () => {
+    const before = live();
+    before.cistest.routes = [route('petstore', { uri: '/api/*' })];
+    const wide = route('wide', { hosts: ['petstore.nato.landing.x.io'], refresquito: { waf: { mode: 'DetectionOnly' } } });
+    expect(weakened(before, { ...before, cistest: { ...before.cistest, routes: [...before.cistest.routes, wide] } })).toEqual([]);
+  });
+  it('marks a file that nobody could read', () => {
+    const { zone } = live();
+    expect(weakened({ zone }, { zone, cistest: live().cistest }, ['cistest'])).toEqual([{ kind: 'file', part: 'cistest' }]);
+    expect(words('nato', { zone }, { zone, cistest: file('cistest') }, ['cistest'])).toEqual(['replace the unreadable file of nato/cistest']);
+  });
   it('does not fail with a file that is not as expected', () => {
     expect(weakened({ zone: { routes: 'x' } as never }, { zone: { routes: [null, 'a', { id: 'b', refresquito: { waf: { exceptions: 'z' } } }] } as never })).toEqual([]);
   });
@@ -56,6 +82,10 @@ describe('the pull request', () => {
     expect(words('nato', live(), after)).toEqual(['Coraza only detects on the route petstore of nato/cistest']);
     expect(words('nato', live(), { ...live(), cistest: { ...live().cistest, consumers: [{ username: 'x' }] } })).toEqual(['edit the file of nato/cistest']);
     expect(words('nato', live(), live())).toEqual([]);
+  });
+  it('says a destination that changes', () => {
+    const at = (node: string) => ({ ...live(), cistest: { ...live().cistest, upstreams: [{ id: 'petstore', nodes: { [node]: 1 } }] } });
+    expect(words('nato', at('10.0.0.1:443'), at('10.0.0.2:443'))).toEqual(['change the destination petstore of nato/cistest']);
   });
   it('keeps the reason of the user as plain text and names who asks', () => {
     const body = gatewayBody(g, ['x @team'], [], 'hello\n``` \n@everyone [a](b)', 'user:default/javi');

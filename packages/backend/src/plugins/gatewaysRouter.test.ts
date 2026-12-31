@@ -35,13 +35,20 @@ class Repo {
     return { text: this.files[path], sha: this.shaOf(this.files[path]) };
   };
   list = async (dir: string) => Object.keys(this.files).filter(p => p.startsWith(`${dir}/`) && !p.slice(dir.length + 1).includes('/')).map(path => ({ name: path.split('/').pop()!, path, sha: '' }));
-  at = () => this;
+  head = async () => 'h'.repeat(40);
+  read: string[] = [];
+  at = (sha: string) => {
+    this.read.push(sha);
+    return this;
+  };
+  from?: string;
   commits = async () => [{ sha: 'a'.repeat(40), title: 'commit 2', at: '2026-12-31T08:00:00Z' }, { sha: 'b'.repeat(40), title: 'commit 1', at: '2026-12-31T07:59:00Z' }];
-  pullOfCommit = async () => ({ number: 227, title: 'Switch on', url: 'u', merged: '2026-12-31T08:00:01Z' });
+  pullOfCommit = async () => ({ number: 227, title: 'Switch on', url: 'u', merged: '2026-12-31T08:00:01Z', commit: 'd'.repeat(40) } as { number: number; title: string; url: string; merged: string; commit?: string });
   assertWritable = () => {
     if (!this.writable) throw Object.assign(new Error('read only'), { status: 403 });
   };
-  pullRequestInOneCommit = async (branch: string, title: string, body: string, changes: Repo['pulls'][number]['changes']) => {
+  pullRequestInOneCommit = async (branch: string, title: string, body: string, changes: Repo['pulls'][number]['changes'], from?: string) => {
+    this.from = from;
     this.pulls.push({ branch, title, body, changes });
     return { number: 300, url: 'https://github.com/x/pull/300', branch };
   };
@@ -103,6 +110,8 @@ describe('/infra/gateways', () => {
     expect(infra.pulls[0]).toMatchObject({ title: 'gateways: nato/landing U2M: stop admitting 192.0.2.0/24 to nato/cistest', changes: [{ path: CISTEST, text: text({ ...FILE, sources: [] }) }] });
     expect(infra.pulls[0].branch).toMatch(/^console\/gateway-nato-landing-u2m-/);
     expect(infra.pulls[0].body).toContain('user:default/ana');
+    // read and written over the same commit
+    expect([infra.read[0], infra.from]).toEqual(['h'.repeat(40), 'h'.repeat(40)]);
   });
   it.each([
     ['someone who may not', () => { admin = false; }, {}, 403],
@@ -126,10 +135,29 @@ describe('/infra/gateways', () => {
     expect(res.body.logins).toEqual([{ app: 'support', pull: expect.objectContaining({ number: 300 }) }, { app: 'gone', why: expect.any(String) }]);
     expect(services.pulls[0].changes[0].text).toContain(`extraRedirectUris: ["https://${host}/*"]`);
   });
+  it('asks once for the login of an application with two addresses', async () => {
+    services.files['bootstrap/app-of-apps/apps/support.yaml'] = 'name: support\nplatform:\n  sso:\n    enabled: true\n';
+    const names = ['support', 'support2'].map(n => `${n}.nato.landing.iaas.refresquito.io`);
+    const file = { ...FILE, routes: [...FILE.routes, ...names.map((h, i) => ({ ...FILE.routes[0], id: `s${i}`, hosts: [h] }))] };
+    const res = await request(app()).post('/g').send(change(file, { logins: names.map(host => ({ app: 'support', host })) }));
+    expect(res.body.logins).toHaveLength(1);
+    expect(services.pulls[0].changes[0].text).toContain(`["https://${names[0]}/*", "https://${names[1]}/*"]`);
+  });
   it('gives one version for each pull request, and only versions of the gateway', async () => {
     expect((await request(app()).get('/g/nato-landing-u2m/history')).body.versions).toHaveLength(1);
-    expect((await request(app()).get(`/g/nato-landing-u2m/history/${'a'.repeat(40)}`)).body.files).toEqual({ cistest: text(FILE) });
+    expect((await request(app()).get(`/g/nato-landing-u2m/history/${'d'.repeat(40)}`)).body.files).toEqual({ cistest: text(FILE) });
+    expect(infra.read).toEqual(['d'.repeat(40)]);
+    expect((await request(app()).get(`/g/nato-landing-u2m/history/${'a'.repeat(40)}`)).status).toBe(404);
     expect((await request(app()).get(`/g/nato-landing-u2m/history/${'c'.repeat(40)}`)).status).toBe(404);
+  });
+  it('orders the versions by when they were merged, whatever the order of their commits', async () => {
+    infra.pullOfCommit = async (sha?: string) => (sha === 'a'.repeat(40) ? { number: 1, title: 'one', url: 'u', merged: '2026-12-31T08:00:00Z' } : { number: 2, title: 'two', url: 'u', merged: '2026-12-31T09:00:00Z' });
+    expect((await request(app()).get('/g/nato-landing-u2m/history')).body.versions.map((v: { pull: { number: number } }) => v.pull.number)).toEqual([2, 1]);
+    expect((await request(app()).get('/g')).body.gateways[0].latest.pull.number).toBe(2);
+  });
+  it('says that the last change is not known when it cannot be read', async () => {
+    infra.commits = async () => { throw new Error('down'); };
+    expect((await request(app()).get('/g')).body.gateways[0].latest).toBeNull();
   });
   it('never says "none" when there is no Wazuh to ask', async () => {
     expect((await request(app()).get('/g/nato-landing-u2m/detections')).body).toEqual({ known: false, why: 'not-configured' });

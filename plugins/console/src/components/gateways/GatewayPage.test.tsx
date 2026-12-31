@@ -1,6 +1,6 @@
 import { discoveryApiRef, fetchApiRef } from '@backstage/core-plugin-api';
 import { renderInTestApp, TestApiProvider } from '@backstage/test-utils';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import type { Detections, Gateway, GatewaysAnswer, GwFile } from '../../gateways';
 import { textOf } from '../../gateways';
@@ -145,6 +145,33 @@ describe('a change', () => {
     const { routes } = JSON.parse(posted[0].files.cistest);
     expect(routes).toEqual([{ ...file().routes![0], uri: '/shop/*' }]);
     expect(posted[0].logins).toEqual([]);
+  });
+  it('stops a form over files that changed in git while it was open', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'], advanceTimers: true });
+    try {
+      await page('/g/nato-landing-u2m?do=route&of=cistest&id=petstore');
+      await type('Path', '/shop/*');
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Add to the change' })).toBeEnabled(), { timeout: 3000 });
+      answer.gateways[0] = gateway({ parts: { cistest: { rev: 'r2', text: textOf(file({ waf: { mode: 'DetectionOnly' } })) } } });
+      await act(async () => { jest.advanceTimersByTime(61_000); });
+      expect(await screen.findByText(/changed in git while this form was open/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Add to the change' })).toBeDisabled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+  it('writes in a policy only what changes', async () => {
+    answer.gateways[0].parts.zone = { rev: 'z1', text: textOf(file({ part: 'zone', routes: [], upstreams: [], waf: { mode: 'On', paranoia: 3 } })) };
+    await page('/g/nato-landing-u2m?do=waf&of=sirtap');
+    expect(await button('Add to the change')).toBeDisabled();
+    await type(/Arguments/, '500');
+    await add();
+    await click('Review and ask');
+    await type('Reason', 'fewer arguments');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Open the pull request' })).toBeEnabled(), { timeout: 3000 });
+    await click('Open the pull request');
+    await screen.findByText(/Pull request #300/);
+    expect(JSON.parse(posted[0].files.sirtap).waf).toEqual({ max_args: 500 });
   });
   it('does not add what the rules of the gateway refuse, and says why', async () => {
     problems = { cistest: ['routes/petstore: nope'] };

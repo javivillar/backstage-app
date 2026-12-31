@@ -26,10 +26,11 @@ export type Gateway = {
   vms: Array<{ name: string; state: string; ip?: string }>;
   parts: Record<string, { rev: string; text: string }>;
   state?: GatewayState;
-  latest?: Version;
+  /** null: it could not be read */
+  latest?: Version | null;
 };
 export type GatewaysAnswer = { allowed: boolean; writable: boolean; domain?: string; generated?: string; hostRun?: string; gateways: Gateway[] };
-export type Weakening = { kind: 'mode' | 'paranoia' | 'clamav' | 'exception'; part: string; route?: string; rule?: number };
+export type Weakening = { kind: 'mode' | 'paranoia' | 'clamav' | 'exception' | 'auth' | 'file'; part: string; route?: string; rule?: number };
 /** title: the one its pull request would have */
 export type CheckAnswer = { problems: Record<string, string[]>; weak: Weakening[]; title?: string };
 export type Detection = { part: string; route: string; rule: number; target: string; message: string; count: number; blocked: number; clients: string[] };
@@ -55,7 +56,8 @@ export const parseFile = (text: string): GwFile | undefined => {
   }
 };
 export const textOf = (f: GwFile) => `${JSON.stringify(f, null, 2)}\n`;
-export const emptyFile = (g: Pick<Gateway, 'zone' | 'program' | 'traffic'>, part: string): GwFile => ({ zone: g.zone, program: g.program, traffic: g.traffic, part, sources: [], waf: { ...DEFAULT_POLICY } });
+/** Without a policy of its own: it takes the one of the zone. */
+export const emptyFile = (g: Pick<Gateway, 'zone' | 'program' | 'traffic'>, part: string): GwFile => ({ zone: g.zone, program: g.program, traffic: g.traffic, part, sources: [] });
 
 /** The files that can be read; the ones that cannot are told apart, never taken for empty. */
 export function liveFiles(g: Gateway): { files: GwFiles; broken: string[] } {
@@ -79,7 +81,7 @@ export type Edit = Base &
     | { k: 'route-del'; id: string }
     | { k: 'source-add'; source: GwSource }
     | { k: 'source-del'; cidr: string }
-    | { k: 'waf'; waf: Policy }
+    | { k: 'waf'; waf: Partial<Policy> }
     | { k: 'mode'; id: string; mode: WafMode }
     | { k: 'exception-add'; id: string; exception: WafException }
     | { k: 'exception-del'; id: string; rule: number; target?: string }
@@ -117,9 +119,11 @@ function apply(g: Gateway, files: GwFiles, e: Edit) {
     return;
   }
   if (e.k === 'restore') {
-    for (const part of new Set([...Object.keys(files), ...Object.keys(e.files)])) files[part] = copy(e.files[part] ?? emptyFile(g, part));
+    for (const part of new Set([...Object.keys(g.parts), ...Object.keys(files), ...Object.keys(e.files)])) files[part] = copy(e.files[part] ?? emptyFile(g, part));
     return;
   }
+  // a file that is there and cannot be read is only replaced whole, never taken for empty
+  if (!files[e.part] && g.parts[e.part]) return;
   files[e.part] ??= emptyFile(g, e.part);
   const f = files[e.part];
   switch (e.k) {
@@ -169,14 +173,29 @@ export function changedTexts(live: GwFiles, next: GwFiles): Record<string, strin
 }
 
 /**
- * Edits that write something whole (a file, a version, a policy, a route) made over a file that changed in git since:
- * sent as they are, they would undo the change of somebody else. The rest are played over the new file.
+ * Edits made over a file that changed in git since, that would undo the change of somebody else: the ones that write
+ * something whole (a file, a version, a policy, a route), and the ones that add what somebody else added meanwhile. Also
+ * any edit within a file that cannot be read now. The rest are played over the new file.
  */
 export function outdated(g: Gateway, edits: Edit[]): Edit[] {
   const rev = (part: string) => g.parts[part]?.rev ?? '';
+  const { files, broken } = liveFiles(g);
+  const there = (e: Edit): boolean => {
+    const f = files[e.part];
+    switch (e.k) {
+      case 'route':
+        return !!e.old || !!findRoute(f, e.route.id) || (!!e.upstream && listOf(f?.upstreams).some(u => u.id === e.upstream!.id));
+      case 'source-add':
+        return listOf(f?.sources).some(s => s.cidr === e.source.cidr);
+      case 'exception-add':
+        return listOf(findRoute(f, e.id)?.refresquito?.waf?.exceptions).some(x => sameException(x, e.exception.rule, e.exception.target));
+      default:
+        return e.k === 'file' || e.k === 'waf';
+    }
+  };
   return edits.filter(e => {
     if (e.k === 'restore') return Object.entries(e.revs).some(([p, r]) => rev(p) !== r) || Object.keys(g.parts).some(p => !(p in e.revs));
-    return (e.k === 'file' || e.k === 'waf' || (e.k === 'route' && !!e.old)) && rev(e.part) !== e.rev;
+    return (e.k !== 'file' && broken.includes(e.part)) || (rev(e.part) !== e.rev && there(e));
   });
 }
 
@@ -194,7 +213,9 @@ export const routesOf = (files: GwFiles, parts: string[]): RouteRow[] => parts.f
 /** Where a route ends: the name its upstream asks for, or its address. */
 export function destination(file: GwFile, r: GwRoute): string | undefined {
   const u = listOf(file.upstreams).find(x => x.id === r.upstream_id);
-  if (!u) return undefined;
+  return u && placeOf(u);
+}
+export function placeOf(u: GwUpstream): string | undefined {
   if (typeof u.upstream_host === 'string') return u.upstream_host;
   if (Array.isArray(u.nodes)) return u.nodes.map(n => `${n?.host}:${n?.port}`).join(', ');
   return Object.keys((u.nodes as Record<string, number>) ?? {}).join(', ') || undefined;
@@ -216,13 +237,15 @@ export function syncOf(g: Gateway, a: Pick<GatewaysAnswer, 'generated' | 'hostRu
   if (!s || !(now - hostAt < HOST_OLD)) return { published: 'unknown', applied: 'unknown', refused, report };
   const parts = Object.values(s.parts);
   const behind = parts.some(p => p.git !== p.published) || Object.keys(g.parts).some(p => !s.parts[p]) || !!(g.latest && a.hostRun && Date.parse(g.latest.at) > Date.parse(a.hostRun));
-  const wait: Step = behind ? 'wait' : 'ok';
+  // without the last change of git nobody can say that the host has it
+  const known: Step = g.latest === null ? 'unknown' : 'ok';
+  const wait: Step = behind ? 'wait' : known;
   const published: Step = refused.length ? 'bad' : wait;
   const applied = (): Step => {
     if (!report || !s.published || !(now - Date.parse(report.at ?? '') < VM_OLD)) return 'unknown';
     if (report.result !== 'ok' || report.waf !== 'loaded') return 'bad';
     if (report.applied !== (s.served ?? s.published)) return 'wait';
-    return published === 'wait' ? 'wait' : 'ok';
+    return published === 'bad' ? 'ok' : published;
   };
   return { published, applied: applied(), refused, report };
 }

@@ -55,6 +55,28 @@ describe('the edits in preparation', () => {
     expect(outdated(gw(), edits)).toEqual([]);
     expect(outdated(moved, edits).map(e => e.k)).toEqual(['route', 'file', 'restore']);
   });
+  it('never replace what somebody else added meanwhile', () => {
+    const moved = gw({ parts: { cistest: { rev: 'r2', text: textOf({ ...file, routes: [{ ...route, refresquito: { waf: { exceptions: [{ rule: 942100, target: 'ARGS:q' }] } } }] }) } } });
+    const edits: Edit[] = [
+      { ...base, k: 'route', route }, { ...base, k: 'route', route: { id: 'new' }, upstream: { id: 'petstore' } }, { ...base, k: 'route', route: { id: 'new' }, upstream: { id: 'new' } },
+      { ...base, k: 'source-add', source: file.sources![0] }, { ...base, k: 'source-add', source: { name: 'b', origin: 'local', cidr: '10.0.0.2/32' } },
+      { ...base, k: 'exception-add', id: 'petstore', exception: { rule: 942100, target: 'ARGS:q' } }, { ...base, k: 'exception-add', id: 'petstore', exception: { rule: 942100, target: 'ARGS:z' } },
+    ];
+    expect(outdated(moved, edits)).toEqual([edits[0], edits[1], edits[3], edits[5]]);
+  });
+  it('never take a file that cannot be read for an empty one', () => {
+    const g = gw({ parts: { cistest: { rev: 'r1', text: '{' } } });
+    const add: Edit = { ...base, k: 'source-add', source: { name: 'b', origin: 'local', cidr: '10.0.0.2/32' } };
+    expect(play(g, {}, [add])).toEqual({});
+    expect(outdated(g, [add, { ...base, k: 'file', file }])).toEqual([add]);
+    expect(play(g, {}, [{ ...base, k: 'restore', files: {}, label: '#1', revs: { cistest: 'r1' } }]).cistest).toMatchObject({ part: 'cistest', sources: [] });
+  });
+  it('leave a new programme with the policy of the zone', () => {
+    const live = { zone: { ...file, part: 'zone', routes: [], waf: { mode: 'On' as const, paranoia: 3 } } };
+    const next = play(gw({ parts: {} }), live, [{ part: 'sirtap', rev: '', k: 'route', route: { id: 'new' } }]);
+    expect(next.sirtap).not.toHaveProperty('waf');
+    expect(modeOf(next, 'sirtap', next.sirtap.routes![0])).toBe('On');
+  });
   it('tell apart a file that is not JSON', () => {
     const g = gw({ parts: { cistest: { rev: 'r1', text: '{' } } });
     expect(liveFiles(g)).toEqual({ files: {}, broken: ['cistest'] });
@@ -74,6 +96,9 @@ describe('what the host and the VM say', () => {
   it('compares with what the host gives the VM when it is not the published one', () => {
     expect(word(state({ served: 'd1', published: 'd2' }))).toBe('gw.st.ok');
     expect(word(state({ served: 'd3' }))).toBe('gw.st.wait');
+  });
+  it('does not say it is the same as git when git could not be read', () => {
+    expect(word(gw({ latest: null }))).toBe('gw.st.unknown');
   });
   it('is unknown with an older or silent host', () => {
     expect(word(gw({ state: undefined }))).toBe('gw.st.unknown');
