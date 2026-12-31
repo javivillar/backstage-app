@@ -100,6 +100,7 @@ export const PROBLEM_KEYS = [
   'edit.noChannel',
   'edit.channelExists',
   'edit.noMember',
+  'edit.programmeMissing',
 ] as const;
 
 export type ProblemKey = (typeof PROBLEM_KEYS)[number];
@@ -113,7 +114,11 @@ export type Problem = {
   vars?: Record<string, string | number>;
 };
 
-/** One change of a file. `space.set` is for `zone.json`, with all its limits; the others for the file of a programme. */
+/**
+ * One change of a file. `space.set` is for `zone.json`, with the limits of all its programmes: one that is missing is
+ * refused. The others are for the file of a programme. The `index` of `user.key.remove` counts after the earlier edits;
+ * `key` is the key that the person saw there, and with another one in its place nothing is removed.
+ */
 export type Edit =
   | {
       kind: 'user.add';
@@ -122,7 +127,7 @@ export type Edit =
       channels?: Record<string, Member>;
     }
   | { kind: 'user.key.add'; name: string; key: string }
-  | { kind: 'user.key.remove'; name: string; index: number }
+  | { kind: 'user.key.remove'; name: string; index: number; key?: string }
   | { kind: 'user.remove'; name: string }
   | ({ kind: 'channel.add'; name: string } & Channel)
   | {

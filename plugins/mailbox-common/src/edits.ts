@@ -64,12 +64,13 @@ function apply(file: MailboxFile, edit: Edit) {
   if (edit.kind === 'space.set') {
     const zone = file as ZoneFile;
     const next = {};
-    // the programmes that stay keep their place, so the pull request shows only what changes
-    for (const name of [
-      ...Object.keys(zone.limits_mb ?? {}),
-      ...Object.keys(edit.limits_mb),
-    ])
-      if (own(edit.limits_mb, name)) put(next, name, edit.limits_mb[name]);
+    const today = Object.keys(zone.limits_mb ?? {});
+    // without its limit a programme is out of the mailbox: never because an edit forgot it
+    for (const name of today)
+      need(own(edit.limits_mb, name), 'edit.programmeMissing', name);
+    // the programmes of today keep their place, so the pull request shows only what changes
+    for (const name of [...today, ...Object.keys(edit.limits_mb)])
+      put(next, name, edit.limits_mb[name]);
     zone.limits_mb = next;
     return;
   }
@@ -96,7 +97,10 @@ function apply(file: MailboxFile, edit: Edit) {
       break;
     case 'user.key.remove': {
       const { keys } = userOf(edit.name);
-      need(own(keys, String(edit.index)), 'edit.noKey', edit.name);
+      const there =
+        Number.isInteger(edit.index) && own(keys, String(edit.index));
+      const same = edit.key === undefined || keys[edit.index] === edit.key;
+      need(there && same, 'edit.noKey', edit.name);
       keys.splice(edit.index, 1);
       break;
     }
@@ -146,7 +150,8 @@ function apply(file: MailboxFile, edit: Edit) {
 /**
  * The file after the edits, in their order, or the first edit that cannot be done and why. The file given does not
  * change. The file must be one that the rules accept, or a new one with only its identity; the result has to go through
- * `problems`, together with the other files: here it is only seen that what an edit names is there.
+ * `problems`, together with the other files: here it is only seen that what an edit names is there. An edit of the wrong
+ * shape may throw: check the shape before.
  */
 export function applyEdits<T extends MailboxFile>(
   file: T,
@@ -173,7 +178,8 @@ const DOES: Record<Member, string> = {
 };
 /** Only a name that the rules accept: an "@somebody" in a title would call that person. */
 const named = (name: string) => (isName(name) ? name : NOT_SHOWN);
-const does = (permission: Member) => DOES[permission] ?? NOT_SHOWN;
+const does = (permission: Member) =>
+  own(DOES, permission) ? DOES[permission] : NOT_SHOWN;
 
 /** The permissions that an edit gives. */
 function given(edit: Edit): Member[] {

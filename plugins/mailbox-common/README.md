@@ -16,7 +16,12 @@ const bad = problems({ ...parts, sirtap: done.file }); // {} when everything is 
 ```
 
 `applyEdits` only sees that what an edit names is there. The result always goes through `problems`, with all the files.
-`space.set` has all the limits of `zone.json`: a programme that it does not name is out of the mailbox.
+An edit of the wrong shape (`limits_mb` or `members` that is not an object, for example) may throw: the backend checks the
+shape of what the browser sends first.
+
+`space.set` has the limits of all the programmes of `zone.json`. One that is missing is refused (`edit.programmeMissing`),
+because without a limit it would be out of the mailbox: no edit takes a programme out. The `index` of `user.key.remove`
+counts after the earlier edits; send also `key`, the key that the person saw, so that another one is never removed.
 
 ## The same answer as the library
 

@@ -112,10 +112,42 @@ describe('applyEdits', () => {
     ).toEqual(archive);
   });
 
-  it('sets the space: a programme that is not named is out, the others keep their order', () => {
-    const limits_mb = { new: 5, sirtap: 7 };
+  it('sets the space: the programmes of today keep their order', () => {
+    const limits_mb = { new: 5, cistest: 6, sirtap: 7 };
     const file = after(zone(), { kind: 'space.set', limits_mb });
-    expect(JSON.stringify(file.limits_mb)).toBe('{"sirtap":7,"new":5}');
+    expect(JSON.stringify(file.limits_mb)).toBe(
+      '{"sirtap":7,"cistest":6,"new":5}',
+    );
+  });
+
+  it('refuses a space that leaves out a programme of today', () => {
+    expect(
+      applyEdits(zone(), [
+        { kind: 'space.set', limits_mb: { sirtap: 7, new: 5 } },
+      ]),
+    ).toEqual({
+      problem: { key: 'edit.programmeMissing', vars: { name: 'cistest' } },
+      index: 0,
+    });
+  });
+
+  it('removes the key that the person saw, or none', () => {
+    const file = sirtap();
+    const [a] = file.users!.jperez.keys;
+    file.users!.jperez.keys = [a, 'B', 'C'];
+    const remove = (index: number, seen: string): Edit => ({
+      kind: 'user.key.remove',
+      name: 'jperez',
+      index,
+      key: seen,
+    });
+    expect(applyEdits(file, [remove(0, a), remove(1, 'B')])).toEqual({
+      problem: { key: 'edit.noKey', vars: { name: 'jperez' } },
+      index: 1,
+    });
+    expect(
+      after(file, remove(0, a), remove(0, 'B')).users!.jperez.keys,
+    ).toEqual(['C']);
   });
 
   it('starts from a file with no users and no channels', () => {
@@ -164,6 +196,10 @@ describe('applyEdits', () => {
     ['edit.noUser', { kind: 'user.key.remove', name: 'gone', index: 0 }],
     ['edit.noKey', { kind: 'user.key.remove', name: 'jperez', index: 1 }],
     ['edit.noKey', { kind: 'user.key.remove', name: 'jperez', index: -1 }],
+    ...['length', '0', 0.5, null].map((index): [string, Edit] => [
+      'edit.noKey',
+      { kind: 'user.key.remove', name: 'jperez', index } as unknown as Edit,
+    ]),
     ['edit.noUser', { kind: 'user.remove', name: 'gone' }],
     ['edit.channelExists', { kind: 'channel.add', name: 'orders', ...channel }],
     ['edit.noChannel', { kind: 'channel.change', name: 'gone' }],
@@ -293,6 +329,17 @@ describe('titleOf', () => {
       ]),
     ).toBe('[new user] [can send] sirtap: 3 changes');
   });
+
+  it.each(['constructor', 'toString', '__proto__'])(
+    'does not know the permission %s',
+    permission => {
+      expect(
+        titleOf('sirtap', [
+          { kind: 'member.set', channel: 'c', name: 'ana', permission } as Edit,
+        ]),
+      ).toBe('[can send] sirtap: ana (…) in c');
+    },
+  );
 
   it('never has a name that could not be one', () => {
     const name = '@someone';
