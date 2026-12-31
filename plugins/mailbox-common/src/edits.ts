@@ -248,23 +248,63 @@ export function newKeys(before: MailboxFile | undefined, after: MailboxFile) {
   return { user, archive };
 }
 
-/** newKeys when the file is not known: what the edits say. */
-const keysGiven = (edits: Edit[]) => ({
-  user: edits.some(edit => edit.kind === 'user.key.add'),
-  archive: edits.some(
-    edit =>
-      edit.kind === 'archive.set' &&
-      (edit.public_key !== undefined || edit.collector_key !== undefined),
-  ),
-});
-
 /** What a reviewer must not miss, in the order of the title. */
 export type Marks = {
+  /** a programme that had no space: with it, all the users of its file can sign in */
+  newProgramme?: boolean;
   newUser: boolean;
   newKey: boolean;
   canSend: boolean;
+  canTake: boolean;
   archiveKey: boolean;
 };
+
+/** What the new file lets somebody do that the one before did not. `before` is undefined when there was none that could be read. */
+export function marksBetween(
+  before: MailboxFile | undefined,
+  after: MailboxFile,
+): Marks {
+  const was = (before ?? {}) as Partial<ProgrammeFile & ZoneFile>;
+  const is = after as Partial<ProgrammeFile & ZoneFile>;
+  const gains = (letter: 'r' | 'w') =>
+    Object.entries(is.channels ?? {}).some(([channel, { members }]) => {
+      const old = own(was.channels, channel)
+        ? was.channels![channel].members
+        : {};
+      return Object.entries(members).some(
+        ([name, may]) =>
+          may.includes(letter) &&
+          !(own(old, name) && old[name].includes(letter)),
+      );
+    });
+  const keys = newKeys(before, after);
+  return {
+    newProgramme: Object.keys(is.limits_mb ?? {}).some(
+      programme => !own(was.limits_mb, programme),
+    ),
+    newUser: Object.keys(is.users ?? {}).some(name => !own(was.users, name)),
+    newKey: keys.user,
+    canSend: gains('w'),
+    canTake: gains('r'),
+    archiveKey: keys.archive,
+  };
+}
+
+/** marksBetween when the file is not known: what the edits say. */
+function marksGiven(edits: Edit[]): Marks {
+  const permissions = edits.flatMap(given);
+  return {
+    newUser: edits.some(edit => edit.kind === 'user.add'),
+    newKey: edits.some(edit => edit.kind === 'user.key.add'),
+    canSend: permissions.some(permission => permission !== 'r'),
+    canTake: permissions.some(permission => permission !== 'w'),
+    archiveKey: edits.some(
+      edit =>
+        edit.kind === 'archive.set' &&
+        (edit.public_key !== undefined || edit.collector_key !== undefined),
+    ),
+  };
+}
 
 /** The start of a title: the marks, the mailbox when it is known, and the part. */
 export function titleStart(
@@ -273,9 +313,11 @@ export function titleStart(
   mailbox?: { zone: string; program: string },
 ): string {
   return [
+    marks.newProgramme && '[new programme] ',
     marks.newUser && '[new user] ',
     marks.newKey && '[new key] ',
     marks.canSend && '[can send] ',
+    marks.canTake && '[can take] ',
     marks.archiveKey && '[archive key] ',
     mailbox && `${named(mailbox.zone)}/${named(mailbox.program)} `,
     `${named(part)}: `,
@@ -285,8 +327,8 @@ export function titleStart(
 }
 
 /**
- * The title of the pull request, in English. The marks say what a reviewer must not miss: a new user, a new key of one who
- * was there, who may send, and another key of the archive. `file` is the file before the edits, or a new one with only its
+ * The title of the pull request, in English. The marks say what a reviewer must not miss: a programme that gets space, a new
+ * user, a new key of one who was there, who may now send or take, and another key of the archive. `file` is the file before the edits, or a new one with only its
  * identity: with it the title names the mailbox, and a key that was there already has no mark.
  */
 export function titleOf(
@@ -295,14 +337,10 @@ export function titleOf(
   file?: MailboxFile,
 ): string {
   const done = file && applyEdits(file, edits);
-  const keys =
-    done && 'file' in done ? newKeys(file, done.file) : keysGiven(edits);
-  const marks = {
-    newUser: edits.some(edit => edit.kind === 'user.add'),
-    newKey: keys.user,
-    canSend: edits.flatMap(given).some(permission => permission !== 'r'),
-    archiveKey: keys.archive,
-  };
+  const marks =
+    done && 'file' in done ? marksBetween(file, done.file) : marksGiven(edits);
+  // also one who was there, and is taken out and added again
+  marks.newUser ||= edits.some(edit => edit.kind === 'user.add');
   const what =
     edits.length === 1 ? sentence(edits[0]) : `${edits.length} changes`;
   return `${titleStart(marks, part, file)}${what}`;

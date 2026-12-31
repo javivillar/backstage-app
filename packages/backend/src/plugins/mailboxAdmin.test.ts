@@ -760,7 +760,7 @@ describe('the space of the programmes', () => {
   it('goes to zone.json, with a new programme of the zone', async () => {
     const { change } = await start();
     const res = await change('zone', space({ sirtap: 40000, cistest: 20000, nuevo: 1000 }));
-    expect(res.body.message).toBe('nato/landing zone: Change the space of the programmes');
+    expect(res.body.message).toBe('[new programme] nato/landing zone: Change the space of the programmes');
     expect(hub.written[0]).toMatchObject({ path: `${BOX}/zone.json`, text: text(zoneFile({ sirtap: 40000, cistest: 20000, nuevo: 1000 })) });
     expect(hub.pulls[0].body).toContain('- Space of `nuevo`: 1000 MB (new)');
   });
@@ -1094,7 +1094,26 @@ describe('GET /api/cluster/infra/mailboxes/:zone/:program/history', () => {
       hub.commit({ [`${BOX}/sirtap.json`]: null, [`${BOX}/zone.json`]: text(zoneFile({ sirtap: 41000, cistest: 20000 })) });
       const { history } = await start();
       expect((await history(of(commitOf(1), 'zone'))).body).toMatchObject({ changes: ['- Space of `sirtap`: 41000 MB → 40000 MB'], marks: [] });
-      expect((await history(of(commitOf(1)))).body).toMatchObject({ base: '', marks: ['new user', 'can send', 'archive key'] });
+      expect((await history(of(commitOf(1)))).body).toMatchObject({ base: '', marks: ['new user', 'can send', 'can take', 'archive key'] });
+    });
+
+    it('marks who can take again, also when it could send all the time', async () => {
+      const less = sirtap();
+      less.channels.invoices.members.jperez = 'w';
+      const before = sirtap();
+      before.channels.invoices.members.jperez = 'rw';
+      const old = hub.commit({ [`${BOX}/sirtap.json`]: text(before) });
+      hub.commit({ [`${BOX}/sirtap.json`]: text(less) });
+      const { history, restore } = await start();
+      expect((await history(of(old))).body.marks).toEqual(['can take']);
+      expect((await restore('sirtap', old)).body.message).toMatch(/^\[can take\] nato\/landing sirtap: Restore/);
+    });
+
+    it('marks a programme that gets its space back, because its users can sign in again', async () => {
+      const old = hub.commit({ [`${BOX}/zone.json`]: text(zoneFile({ sirtap: 41000, cistest: 20000, nuevo: 1000 })) });
+      hub.commit({ [`${BOX}/zone.json`]: text(zoneFile()) });
+      const { history } = await start();
+      expect((await history(of(old, 'zone'))).body.marks).toEqual(['new programme']);
     });
 
     it('refuses as the restore does', async () => {

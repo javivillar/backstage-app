@@ -276,6 +276,8 @@ describe('the review', () => {
     expect(titles({ kind: 'user.key.add', name: 'edge', key: KEYS.fresh })).toEqual(['[new key] nato/landing sirtap: Add a key to edge', ['new key']]);
     expect(titles({ kind: 'archive.set', public_key: pgp('new') })).toEqual(['[archive key] nato/landing sirtap: Change the archive', ['archive key']]);
     expect(titles({ kind: 'user.add', name: 'ana', keys: [KEYS.fresh], channels: { orders: 'w' } }, { kind: 'user.key.add', name: 'edge', key: KEYS.other })).toEqual(['[new user] [new key] [can send] nato/landing sirtap: 2 changes', ['new user', 'new key', 'can send']]);
+    expect(titles({ kind: 'channel.add', name: 'n', quota_mb: 1, members: { edge: 'r' } })).toEqual(['[can take] nato/landing sirtap: New channel n', ['can take']]);
+    expect(reviewOf(formParts(), 'zone', [{ kind: 'space.set', limits_mb: { ...(formParts().zone.limits_mb as object), a400m: 1000 } }]).marks).toEqual(['new programme']);
     expect(titles({ kind: 'channel.change', name: 'orders', keep_hours: 80 })).toEqual(['nato/landing sirtap: Change the channel orders', []]);
   });
   it('takes 100 edits and no more', () => {

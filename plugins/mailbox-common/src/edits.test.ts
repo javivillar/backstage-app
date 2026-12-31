@@ -1,5 +1,5 @@
 import cases from './cases.json';
-import { applyEdits, titleOf } from './edits';
+import { applyEdits, marksBetween, titleOf, titleStart } from './edits';
 import { problems } from './rules';
 import { Edit, MailboxFile, ProgrammeFile, ZoneFile } from './types';
 
@@ -262,11 +262,11 @@ describe('titleOf', () => {
       { kind: 'user.add', name: 'ana', keys: [], channels: { orders: 'w' } },
     ],
     [
-      '[new user] sirtap: Add ana: takes in orders',
+      '[new user] [can take] sirtap: Add ana: takes in orders',
       { kind: 'user.add', name: 'ana', keys: [], channels: { orders: 'r' } },
     ],
     [
-      '[new user] [can send] sirtap: Add ana to 2 channels',
+      '[new user] [can send] [can take] sirtap: Add ana to 2 channels',
       {
         kind: 'user.add',
         name: 'ana',
@@ -289,17 +289,21 @@ describe('titleOf', () => {
       { kind: 'channel.add', name: 'c', quota_mb: 1, members: { a: 'w' } },
     ],
     [
-      'sirtap: New channel c',
+      '[can take] sirtap: New channel c',
       { kind: 'channel.add', name: 'c', quota_mb: 1, members: { a: 'r' } },
+    ],
+    [
+      'sirtap: New channel c',
+      { kind: 'channel.add', name: 'c', quota_mb: 1, members: {} },
     ],
     ['sirtap: Change the channel c', { kind: 'channel.change', name: 'c' }],
     ['sirtap: Remove the channel c', { kind: 'channel.remove', name: 'c' }],
     [
-      '[can send] sirtap: ana sends and takes in c',
+      '[can send] [can take] sirtap: ana sends and takes in c',
       { kind: 'member.set', channel: 'c', name: 'ana', permission: 'rw' },
     ],
     [
-      'sirtap: ana takes in c',
+      '[can take] sirtap: ana takes in c',
       { kind: 'member.set', channel: 'c', name: 'ana', permission: 'r' },
     ],
     [
@@ -405,7 +409,7 @@ describe('titleOf', () => {
         titleOf('sirtap', [
           { kind: 'member.set', channel: 'c', name: 'ana', permission } as Edit,
         ]),
-      ).toBe('[can send] sirtap: ana (…) in c');
+      ).toBe('[can send] [can take] sirtap: ana (…) in c');
     },
   );
 
@@ -413,6 +417,101 @@ describe('titleOf', () => {
     const name = '@someone';
     expect(titleOf('sirtap', [{ kind: 'user.remove', name }])).toBe(
       'sirtap: Remove the user (…)',
+    );
+  });
+});
+
+describe('the marks of a title', () => {
+  const file = (members: Record<string, 'r' | 'w' | 'rw'>): ProgrammeFile => ({
+    part: 'sirtap',
+    zone: 'nato',
+    program: 'landing',
+    name: 'sftpgo-0',
+    users: { ana: { keys: [key] }, eva: { keys: [key] } },
+    channels: { c: { quota_mb: 1, members } },
+  });
+  const set = (permission: 'r' | 'w' | 'rw'): Edit => ({
+    kind: 'member.set',
+    channel: 'c',
+    name: 'ana',
+    permission,
+  });
+  const marks = (title: string) => title.match(/\[[a-z ]+\]/g) ?? [];
+
+  it.each<['r' | 'w' | 'rw' | undefined, 'r' | 'w' | 'rw', string[]]>([
+    [undefined, 'r', ['[can take]']],
+    [undefined, 'w', ['[can send]']],
+    [undefined, 'rw', ['[can send]', '[can take]']],
+    ['r', 'rw', ['[can send]']],
+    ['w', 'rw', ['[can take]']],
+    ['r', 'w', ['[can send]']],
+    ['w', 'r', ['[can take]']],
+    ['rw', 'r', []],
+    ['rw', 'w', []],
+    ['r', 'r', []],
+  ])('from %s to %s, by an edit and between two files', (was, is, expected) => {
+    const before = file(was ? { ana: was } : {});
+    expect(marks(titleOf('sirtap', [set(is)], before))).toEqual(expected);
+    expect(
+      marks(titleStart(marksBetween(before, file({ ana: is })), 'sirtap')),
+    ).toEqual(expected);
+  });
+
+  it('a new channel with members, and a member who goes and comes back', () => {
+    const edit = (members: Record<string, 'r'>): Edit => ({
+      kind: 'channel.add',
+      name: 'd',
+      quota_mb: 1,
+      members,
+    });
+    const of = (...edits: Edit[]) =>
+      marks(titleOf('sirtap', edits, file({ ana: 'r' })));
+    expect(of(edit({ ana: 'r' }))).toEqual(['[can take]']);
+    expect(of(edit({}))).toEqual([]);
+    expect(
+      of({ kind: 'member.remove', channel: 'c', name: 'ana' }, set('r')),
+    ).toEqual([]);
+  });
+
+  it('a programme that had no space, because its users can sign in with it', () => {
+    const space = (limits_mb: Record<string, number>): Edit => ({
+      kind: 'space.set',
+      limits_mb,
+    });
+    const now = zone();
+    const more = { ...now.limits_mb, other: 1000 };
+    expect(marks(titleOf('zone', [space(more)], now))).toEqual([
+      '[new programme]',
+    ]);
+    expect(marks(titleOf('zone', [space({ ...now.limits_mb })], now))).toEqual(
+      [],
+    );
+    expect(marksBetween({ ...now, limits_mb: more }, now).newProgramme).toBe(
+      false,
+    );
+  });
+
+  it('are all there, whole and first, in the longest title', () => {
+    const other = sirtap().users!['app-orders'].keys[0];
+    const { archive } = sirtap();
+    const before = { ...file({}), zone: 'z'.repeat(6), archive };
+    const title = titleOf(
+      'p'.repeat(32),
+      [
+        { kind: 'user.key.add', name: 'ana', key: other },
+        {
+          kind: 'user.add',
+          name: 'x'.repeat(64),
+          keys: [key],
+          channels: { c: 'rw' },
+        },
+        { kind: 'archive.set', collector_key: other },
+      ],
+      before,
+    );
+    expect(title.length).toBeLessThanOrEqual(256);
+    expect(title).toMatch(
+      /^\[new user\] \[new key\] \[can send\] \[can take\] \[archive key\] z{6}\/landing p{32}: 3 changes$/,
     );
   });
 });

@@ -7,7 +7,7 @@
  */
 import { createHash } from 'node:crypto';
 import {
-  applyEdits, type Edit, hostText, isMailbox, LIMITS, type MailboxFile, newKeys, NOT_SHOWN, oversize, parseFile, type Problem, problems, type ProgrammeFile, shown, sizeOf, titleOf, titleStart, type ZoneFile,
+  applyEdits, type Edit, hostText, isMailbox, LIMITS, type MailboxFile, marksBetween, NOT_SHOWN, oversize, parseFile, type Problem, problems, type ProgrammeFile, shown, sizeOf, titleOf, titleStart, type ZoneFile,
 } from '@internal/backstage-plugin-mailbox-common';
 import { hasPull } from './clusterServers';
 import { ChangedError, type ConsolePull, type GitHubFiles, PR_PREFIX, type VmRequest } from './clusterVms';
@@ -297,17 +297,9 @@ function told(now: Part | undefined, after: MailboxFile): string[] {
 /** The marks that titleStart puts before a title. */
 const marksOf = (title: string) => [...(/^(?:\[[a-z ]+\] )*/.exec(title)?.[0] ?? '').matchAll(/\[([a-z ]+)\]/g)].map(m => m[1]);
 
-/** The title of a file that comes back, with the marks of titleOf: who was not a user, and who could not send. */
+/** The title of a file that comes back, with the marks of titleOf: what somebody can do again. */
 function restoreTitle(commit: string, before: MailboxFile | undefined, after: MailboxFile): string {
-  const [was, is] = [(before ?? {}) as Partial<ProgrammeFile>, after as Partial<ProgrammeFile>];
-  const keys = newKeys(before, after);
-  const marks = {
-    newUser: Object.keys(is.users ?? {}).some(u => !own(was.users, u)),
-    newKey: keys.user,
-    canSend: Object.entries(is.channels ?? {}).some(([c, { members }]) => Object.entries(members).some(([m, may]) => may !== 'r' && !(own(own(was.channels, c)?.members, m) ?? 'r').includes('w'))),
-    archiveKey: keys.archive,
-  };
-  return `${titleStart(marks, after.part, after)}Restore the file of ${commit.slice(0, 7)}`;
+  return `${titleStart(marksBetween(before, after), after.part, after)}Restore the file of ${commit.slice(0, 7)}`;
 }
 
 /** The other open pull requests of the mailbox: each one was checked without them. */

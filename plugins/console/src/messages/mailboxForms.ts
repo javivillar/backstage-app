@@ -193,9 +193,11 @@ export const MAILBOX_FORMS: Messages = {
   'mbf.d.space.set': { en: 'Share the space', es: 'Repartir el espacio' },
 
   // the marks of the title, in words
+  'mbf.m.new programme': { en: 'A programme gets into the mailbox: the users of its file can sign in', es: 'Un programa entra en el buzón: los usuarios de su fichero pueden entrar' },
   'mbf.m.new user': { en: 'Somebody new can sign in to the mailbox', es: 'Alguien nuevo puede entrar en el buzón' },
   'mbf.m.new key': { en: 'A user who was there gets a new key', es: 'Un usuario que ya estaba recibe una clave nueva' },
   'mbf.m.can send': { en: 'A user is given a channel to send in', es: 'Un usuario recibe un canal en el que puede enviar' },
+  'mbf.m.can take': { en: 'A user is given a channel to take files from', es: 'Un usuario recibe un canal del que puede recoger ficheros' },
   'mbf.m.archive first': { en: 'The archive starts, with its first two keys: of the copies, and of the backup server', es: 'Empieza el archivado, con sus dos primeras claves: la de las copias y la del servidor de backup' },
   'mbf.m.archive key': { en: 'The archive has another key: of the copies, or of the backup server', es: 'El archivado tiene otra clave: la de las copias, o la del servidor de backup' },
   'mbf.says': { en: 'What the pull request says', es: 'Qué dice el pull request' },
@@ -408,9 +410,11 @@ export const MAILBOX_FORMS: Messages = {
   'mbf.v.noLines': { en: 'The differences are not listed here, but there are some. Compare the versions before you ask for it.', es: 'Las diferencias no se muestran aquí, pero las hay. Compara las versiones antes de pedirlo.' },
   'mbf.v.access': { en: 'Somebody gets access back. Make sure that they should have it.', es: 'Alguien recupera el acceso. Asegúrate de que deba tenerlo.' },
   'mbf.v.look': { en: 'Look at this before you ask for it', es: 'Mira esto antes de pedirlo' },
+  'mbf.v.m.new programme': { en: 'A programme gets its space back: the users of its file can sign in again', es: 'Un programa recupera su espacio: los usuarios de su fichero pueden entrar otra vez' },
   'mbf.v.m.new user': { en: 'Somebody who was taken out can sign in to the mailbox again', es: 'Alguien a quien se quitó puede entrar otra vez en el buzón' },
   'mbf.v.m.new key': { en: 'A key that was taken out opens the mailbox again', es: 'Una clave que se quitó vuelve a abrir el buzón' },
   'mbf.v.m.can send': { en: 'Somebody can send again in a channel where they cannot now', es: 'Alguien puede enviar otra vez en un canal en el que ahora no puede' },
+  'mbf.v.m.can take': { en: 'Somebody can take files again from a channel where they cannot now', es: 'Alguien puede recoger ficheros otra vez de un canal en el que ahora no puede' },
   'mbf.v.m.archive key': { en: 'The archive goes back to the keys of that version: of the copies, and of the backup server. Whoever has their private keys must still have them.', es: 'El archivado vuelve a las claves de esa versión: la de las copias y la del servidor de backup. Quien tenga sus claves privadas debe conservarlas todavía.' },
   'mbf.v.edits': { en: 'What you have not sent stays here: those edits do not go in this pull request. While it waits for approval they cannot be sent. After it is accepted the file is another one: in "Review and send" you put them on it, and you are told which ones cannot be done any more.', es: 'Lo que no has enviado se queda aquí: esos cambios no van en este pull request. Mientras espere aprobación no se pueden enviar. Cuando se acepte, el fichero será otro: en "Revisar y enviar" los pones sobre él, y se te dice cuáles ya no se pueden hacer.' },
   'mbf.v.waitingWhy': { en: 'There can be only one at a time. When it is accepted or cancelled you can go back to this version.', es: 'Solo puede haber uno a la vez. Cuando se acepte o se cancele podrás volver a esta versión.' },

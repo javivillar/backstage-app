@@ -270,6 +270,13 @@ describe('going back', () => {
     expect(screen.queryByText(/gets access back/)).toBeNull();
     expect(screen.getByText(/The archive goes back to the keys/)).toBeInTheDocument();
   });
+  it.each([['can take', 'Somebody can take files again from a channel where they cannot now'], ['new programme', 'A programme gets its space back: the users of its file can sign in again']])('asks to look at who gets access back for %s', async (mark, line) => {
+    preview = async () => json({ ...PREVIEW, marks: [mark] });
+    await show();
+    await openPanel();
+    expect(screen.getByText('Somebody gets access back. Make sure that they should have it.')).toBeInTheDocument();
+    expect(screen.getByText(line)).toBeInTheDocument();
+  });
   it('a mark that it does not know is shown as it came', async () => {
     preview = async () => json({ ...PREVIEW, marks: ['[new thing]'] });
     await show();

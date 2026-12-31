@@ -264,7 +264,7 @@ const said = ({ part, problem }: Found, mine: string): FormProblem => (part === 
 const MOST_EDITS = 100;
 
 /** What a reviewer must not miss: the marks that titleOf puts before a title. */
-export const MARKS = ['new user', 'new key', 'can send', 'archive key'];
+export const MARKS = ['new programme', 'new user', 'new key', 'can send', 'can take', 'archive key'];
 export const marksOf = (title: string) => MARKS.filter(m => (/^(\[[a-z ]+\] )*/.exec(title)?.[0] ?? '').includes(`[${m}]`));
 
 /** The marks of a title, for their texts: the first key of an archive is not another key. */
