@@ -5,15 +5,29 @@ import { serversView } from '../../serversFixture';
 import type { ClusterServer, ConsolePull, InfraView, ServerFile } from '../../zone';
 import { ServersAdminPage } from './ServersAdminPage';
 
+const KEY = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIM9CNakbsu7fOC246ebGC6QNN3/aBzbJ7pIFuvrhk9/H ana@test';
 let zone: InfraView | undefined;
 let infra: Record<string, unknown> | undefined;
+let requests: unknown[] = [];
+let cancelled: string[] = [];
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
-const fetchFake = async (url: RequestInfo | URL) => {
+const fetchFake = async (url: RequestInfo | URL, init?: RequestInit) => {
   const u = String(url);
+  if (init?.method === 'POST') {
+    if (u.includes('/cancel')) {
+      cancelled.push(u);
+      requests = [];
+      infra = { ...infra, pulls: [] };
+      return new Response('{"ok":true}');
+    }
+    requests = [{ number: 12, title: 'console: change the jump server of nato/sirtap', url: 'https://github.com/x/pull/12', branch: 'console/serverset-nato-sirtap-jump-mc4a1b', created: ago(0), by: 'javi', state: 'open', cancel: true }, { number: 13, title: 'another programme', url: 'https://github.com/x/pull/13', branch: 'console/serverset-nato-sirtap-x-jump-mc4a1b', created: ago(0), state: 'open' }];
+    infra = { ...infra, pulls: requests };
+    return new Response('{"ok":true,"pull":{"number":12,"url":"https://github.com/x/pull/12"}}');
+  }
   const no = () => new Response(JSON.stringify({ error: 'no answer' }), { status: 503 });
   if (u.endsWith('/infra')) return infra ? new Response(JSON.stringify(infra)) : no();
   if (u.endsWith('/zone')) return zone ? new Response(JSON.stringify(zone)) : no();
-  if (u.includes('/pulls?repo=infra')) return new Response(JSON.stringify({ pulls: [] }));
+  if (u.includes('/pulls?repo=infra')) return new Response(JSON.stringify({ pulls: requests }));
   return no();
 };
 const page = (o: { cluster?: Record<string, string>; platform?: boolean; route?: string } = {}) =>
@@ -36,6 +50,8 @@ const section = (kind: string) => within(screen.getByTestId(`sad-${kind}`));
 beforeEach(() => {
   zone = { ...serversView, generated: ago(2) };
   infra = git();
+  requests = [];
+  cancelled = [];
 });
 
 describe('the servers of a cluster', () => {
@@ -111,6 +127,28 @@ describe('the servers of a cluster', () => {
     await page({ cluster: { id: 'nato-sirtap', zone: 'nato', program: 'sirtap' } });
     expect(await screen.findByRole('button', { name: 'Create pull request' })).toBeInTheDocument();
     expect(section('jump').getByText('Cannot be checked: the host is older')).toBeInTheDocument();
+  });
+  it('shows the pull request it has just created, and opens the form again when it is cancelled', async () => {
+    infra = git({ servers: [{ zone: 'nato', program: 'sirtap', kind: 'jump', rev: 's', admin_cidrs: ['192.168.10.0/24'], operators: [{ name: 'ana', ssh_key: KEY, fingerprint: 'f' }] }] });
+    await page({ cluster: { id: 'nato-sirtap', zone: 'nato', program: 'sirtap' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add a network' }));
+    fireEvent.change(screen.getByLabelText('Address or network 2'), { target: { value: '192.168.20.0/24' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create pull request' }));
+    expect(await screen.findByText(/console: change the jump server of nato\/sirtap/)).toBeInTheDocument();
+    expect(screen.queryByText(/another programme/)).toBeNull();
+    expect(await screen.findByText('A change is waiting')).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: /cancel/i })[0]);
+    const yes = screen.queryAllByRole('button', { name: /cancel|yes/i });
+    if (!cancelled.length && yes.length) fireEvent.click(yes[0]);
+    expect(await screen.findByRole('button', { name: 'Create pull request' })).toBeInTheDocument();
+    expect(cancelled).toHaveLength(1);
+  });
+  it('says that OpenNebula does not answer, not that there is no server', async () => {
+    zone = { ...zone!, opennebula: false };
+    await page();
+    expect(await card('jump')).toHaveTextContent('Unknown');
+    expect(screen.getByText(/OpenNebula did not answer the host/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Create it in Platform' })).toBeNull();
   });
   it('does not offer the change to who cannot ask', async () => {
     infra = git({ allowed: false });

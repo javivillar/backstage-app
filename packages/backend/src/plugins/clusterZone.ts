@@ -140,6 +140,8 @@ export type Inventory = {
 };
 export type ZoneView = {
   generated?: string;
+  /** false: OpenNebula did not answer the host this time, so what is missing may exist */
+  opennebula?: boolean;
   /** domain of the names: <vm>.<zone>.<program>.<domain> */
   domain?: string;
   /** what this OpenNebula installation is ([site] role of network.toml): a core site unless it says edge */
@@ -365,6 +367,7 @@ export function summariseZone(raw: Raw): ZoneView {
   const rc = raw.reconcile;
   return {
     generated: raw.generated ? str(raw.generated) : undefined,
+    ...(raw.opennebula === false ? { opennebula: false } : {}),
     domain: raw.domain ? str(raw.domain) : undefined,
     site: raw.site && typeof raw.site === 'object' ? { role: raw.site.role === 'edge' ? 'edge' : 'core' } : undefined,
     catalog,

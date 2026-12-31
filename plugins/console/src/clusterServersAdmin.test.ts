@@ -31,6 +31,10 @@ describe('the situation of each server of a cluster', () => {
     expect(old.core.server).toEqual(coreServer);
     expect(situations(see(having('a400m', {}), git(), 'a400m', new Date('2026-12-31T10:11:59Z'))).jump).toBe('absent');
   });
+  it('does not know when OpenNebula did not answer the host', () => {
+    const x = see(having('a400m', {}, { opennebula: false }), git([file('jump')]));
+    expect(situations(x)).toEqual({ jump: 'unknown', backup: 'unknown', core: 'unknown' });
+  });
   it('does not take a silent GitHub for "not created" nor for "made by hand"', () => {
     for (const infra of [undefined, { ...git(), serversKnown: false }]) {
       const x = see(having('a400m', { jump: jumpServer }), infra);
@@ -73,6 +77,8 @@ describe('the delivery of the lists of a jump server', () => {
   it('compares what git says with what the server was sent', () => {
     expect(jumpDelivery(lists, live)).toBe('delivered');
     expect(jumpDelivery(lists, live, failed)).toBe('delivered');
+    // the host publishes the network, whatever address of it was written
+    expect(jumpDelivery({ ...lists, admin_cidrs: ['10.0.0.5', '192.168.10.77/24'] }, live)).toBe('delivered');
     expect(jumpDelivery(lists, { ...live, adminCidrs: ['10.0.0.5/32'] })).toBe('pending');
     expect(jumpDelivery(lists, { ...live, operators: ['ana'], operatorKeys: live.operatorKeys!.slice(1) })).toBe('pending');
     expect(jumpDelivery(lists, { ...live, operatorKeys: [live.operatorKeys![0], { name: 'ana', fingerprint: 'SHA256:other' }] })).toBe('pending');

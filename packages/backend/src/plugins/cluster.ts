@@ -588,7 +588,7 @@ export default createBackendPlugin({
           try {
             const { admin } = await actor(req);
             const [pulls, merged, clusters, servers] = await Promise.all([pullsOf(infraRepo), mergedOf(infraRepo), readClusterFiles().catch(() => []), readServerFiles().catch(() => undefined)]);
-            res.json({ allowed: admin, writable: !refusal, serversKnown: !!servers, admins, repo: config.getOptionalString('console.infra.repo') ?? 'javivillar/opennebula', pulls, merged, clusters: clusters.map(({ sha: _s, file: _f, ...c }) => c), servers: withFingerprints((servers ?? []).map(({ sha: _s, file: _f, ...c }) => c)) });
+            res.json({ allowed: admin, writable: !refusal, serversKnown: !!servers, admins, repo: config.getOptionalString('console.infra.repo') ?? 'javivillar/opennebula', pulls, merged, clusters: clusters.map(({ sha: _s, file: _f, ...c }) => c), servers: withFingerprints((servers ?? []).map(({ sha, file: _f, ...c }) => ({ ...c, rev: sha }))) });
           } catch (e) {
             res.status(502).json({ error: (e as Error).message });
           }
@@ -775,10 +775,9 @@ export default createBackendPlugin({
           const current = files.find(f => f.zone === b.zone && f.program === b.program && f.kind === 'jump');
           const out = changeJump(view, files, pulls, { zone: b.zone, program: b.program, ...lists, base: b.base ?? '' }, user);
           if (typeof out === 'string') return out;
-          const { file: _f, sha: _s, ...clean } = out as ServerFile & { file?: string; sha?: string };
-          const message = jumpMessage(clean);
-          const pull = await infraRepo.pullRequest(jumpSetSlug(b.zone, b.program), message, `${body(jumpFields(clean), user)}\n${jumpPullText(current, clean)}`,
-            [{ path: `${infraDir}/servers/${serverFileName(b.zone, b.program, 'jump')}`, text: `${JSON.stringify(clean, null, 2)}\n` }]);
+          const message = jumpMessage(out);
+          const pull = await infraRepo.pullRequest(jumpSetSlug(b.zone, b.program), message, `${body(jumpFields(out), user)}\n${jumpPullText(current, out)}`,
+            [{ path: `${infraDir}/servers/${serverFileName(b.zone, b.program, 'jump')}`, text: `${JSON.stringify(out, null, 2)}\n` }]);
           return { message, pull };
         });
 

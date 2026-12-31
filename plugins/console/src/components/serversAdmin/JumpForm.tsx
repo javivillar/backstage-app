@@ -3,7 +3,7 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { jumpChangePull } from '../../clusterServersAdmin';
 import { useI18n } from '../../i18n';
 import { useClusterPost } from '../../post';
@@ -21,7 +21,7 @@ function formOf(file: ServerFile | undefined, server: ClusterServer): Form {
   const ops = file
     ? (file.operators ?? []).map((o, id) => ({ id, name: o.name, key: o.ssh_key, was: o.ssh_key, fingerprint: o.fingerprint, typing: false }))
     : (server.operatorKeys ?? []).map((o, id) => ({ id, name: o.name, key: '', fingerprint: o.fingerprint, typing: true }));
-  return { base: file?.requested_at ?? '', cidrs: [...((file ? file.admin_cidrs : server.adminCidrs) ?? [])], ops, next: ops.length };
+  return { base: file?.rev ?? '', cidrs: [...((file ? file.admin_cidrs : server.adminCidrs) ?? [])], ops, next: ops.length };
 }
 
 type Props = { zone: string; program: string; file?: ServerFile; server: ClusterServer; pulls: ConsolePull[]; onDone: () => void };
@@ -35,12 +35,22 @@ export const JumpForm = ({ zone, program, file, server, pulls, onDone }: Props) 
   const post = useClusterPost();
   const { note, busy, run } = useChange(onDone);
   const [form, setForm] = useState<Form>(() => formOf(file, server));
+  const [sent, setSent] = useState(false);
   const take = !file;
+  const moved = form.base !== (file?.rev ?? '');
+  // its own change was accepted: the form starts again from what git has now, with no alarm
+  useEffect(() => {
+    if (!sent || !moved) return;
+    setForm(formOf(file, server));
+    setSent(false);
+  }, [sent, moved, file, server]);
+  // the note of a change that was accepted is no longer true
+  const said = note && (sent || !note.ok) ? note : undefined;
   const waiting = jumpChangePull(pulls, zone, program);
   if (waiting) {
     return (
       <Box sx={{ display: 'grid', gap: 0.5 }}>
-        <ResultNote note={note} />
+        <ResultNote note={said} />
         <Typography sx={{ fontWeight: 500 }}>{t('sad.form.waiting')}</Typography>
         <Typography color="text.secondary">
           {t('sad.form.waitingWhy')} <Link to={waiting.url}>{t('sad.seePull', { n: waiting.number })}</Link>
@@ -50,11 +60,11 @@ export const JumpForm = ({ zone, program, file, server, pulls, onDone }: Props) 
   }
   if (take && !server.operatorKeys) return <Typography color="text.secondary">{t('sad.take.older')}</Typography>;
 
-  const moved = form.base !== (file?.requested_at ?? '');
   const lists = jumpLists(form.cidrs, form.ops);
   const before = { cidrs: file?.admin_cidrs ?? [], ops: file?.operators ?? [] };
   const says = (key: string, what: string) => t(`sad.form.${key}`, { what });
   const gone = before.ops.filter(o => !lists.ops.some(x => x.name === o.name));
+  const netGone = before.cidrs.some(c => !lists.adminCidrs.includes(c));
   const changes = take
     ? []
     : [
@@ -66,11 +76,13 @@ export const JumpForm = ({ zone, program, file, server, pulls, onDone }: Props) 
       ];
   const ready = lists.ok && !moved && (take || changes.length > 0);
   const setOp = (id: number, more: Partial<Op>) => setForm(f => ({ ...f, ops: f.ops.map(o => (o.id === id ? { ...o, ...more } : o)) }));
-  const send = () =>
-    run(
+  const send = async () => {
+    const ok = await run(
       () => post('/infra/servers/jump', { zone, program, admin_cidrs: JSON.stringify(lists.adminCidrs), operators: JSON.stringify(lists.ops), base: form.base }),
       a => t('sad.form.sent', { n: a.pull?.number ?? '' }),
     );
+    if (ok) setSent(true);
+  };
   const lastNet = lists.adminCidrs.length <= 1;
   const lastOp = lists.ops.length <= 1;
 
@@ -178,10 +190,11 @@ export const JumpForm = ({ zone, program, file, server, pulls, onDone }: Props) 
           ) : (
             <Typography color="text.secondary">{t('sad.form.nothing')}</Typography>
           )}
+          {netGone && <Typography color="text.secondary">{t('sad.form.netGone')}</Typography>}
           {gone.length > 0 && <Typography color="text.secondary">{t('sad.form.sessions')}</Typography>}
         </Box>
       )}
-      {moved && (
+      {moved && !sent && (
         <Box role="alert" sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
           <Typography color="error">{t('sad.form.moved')}</Typography>
           <Button size="small" variant="outlined" onClick={() => setForm(formOf(file, server))}>
@@ -189,7 +202,7 @@ export const JumpForm = ({ zone, program, file, server, pulls, onDone }: Props) 
           </Button>
         </Box>
       )}
-      <ResultNote note={note} />
+      <ResultNote note={said} />
       <Box>
         <Button type="submit" variant="contained" disabled={!ready || busy}>
           {t('sad.form.send')}

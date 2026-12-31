@@ -29,9 +29,9 @@ const isStale = (generated: string | undefined, now: Date) => !(now.getTime() - 
 
 export const fileOf = (files: ServerFile[] | undefined, zone: string, program: string, kind: string) => files?.find(f => f.zone === zone && f.program === program && f.kind === kind);
 
-/** The host says nothing usable of this cluster: it does not publish servers, does not know the cluster, or stopped publishing. */
+/** The host says nothing usable of this cluster: it does not publish servers, does not know the cluster, could not read OpenNebula, or stopped publishing. */
 export const hostSilent = (view: InfraView | undefined, zone: string, program: string, now: Date): boolean =>
-  !view?.servers?.policy || !view.zones.find(z => z.name === zone)?.programs.some(p => p.name === program) || isStale(view.generated, now);
+  !view?.servers?.policy || view.opennebula === false || !view.zones.find(z => z.name === zone)?.programs.some(p => p.name === program) || isStale(view.generated, now);
 
 /** The jump, backup and core server of a cluster, always the three. */
 export function adminServers(view: InfraView | undefined, infra: Git | undefined, zone: string, program: string, now: Date): AdminServer[] {
@@ -63,7 +63,15 @@ export function adminServers(view: InfraView | undefined, infra: Git | undefined
 
 /** delivered: the host sent the server what git says (not that the server applied it: its image does not report that yet). */
 export type Delivery = 'delivered' | 'pending' | 'failed' | 'unverifiable';
-const wide = (cidr: string) => (cidr.includes('/') ? cidr : `${cidr}/32`);
+/** A network as the host publishes it: 192.168.10.77/24 is 192.168.10.0/24, and an address alone is a /32. */
+export function canonical(cidr: string): string {
+  const [ip, n = '32'] = cidr.split('/');
+  const parts = ip.split('.').map(Number);
+  const size = 2 ** (32 - Number(n));
+  if (parts.length !== 4 || parts.some(x => !(x >= 0 && x <= 255)) || !(size >= 1)) return cidr;
+  const net = Math.floor(parts.reduce((a, x) => a * 256 + x, 0) / size) * size;
+  return `${[24, 16, 8, 0].map(s => Math.floor(net / 2 ** s) % 256).join('.')}/${n}`;
+}
 const same = (a: string[], b: string[]) => {
   const [x, y] = [new Set(a), new Set(b)];
   return x.size === y.size && [...x].every(v => y.has(v));
@@ -74,7 +82,7 @@ export function jumpDelivery(file: ServerFile | undefined, server: ClusterServer
   if (!file || !server) return undefined;
   const asked = file.operators ?? [];
   const keys = server.operatorKeys;
-  const lists = same((file.admin_cidrs ?? []).map(wide), (server.adminCidrs ?? []).map(wide)) && same(asked.map(o => o.name), server.operators ?? []);
+  const lists = same((file.admin_cidrs ?? []).map(canonical), (server.adminCidrs ?? []).map(canonical)) && same(asked.map(o => o.name), server.operators ?? []);
   const sameKeys = !keys || asked.every(o => !!o.fingerprint && keys.some(k => k.name === o.name && k.fingerprint === o.fingerprint));
   if (lists && sameKeys) return keys ? 'delivered' : 'unverifiable';
   return step?.state === 'failed' || step?.state === 'refused' ? 'failed' : 'pending';

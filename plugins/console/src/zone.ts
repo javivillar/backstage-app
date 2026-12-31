@@ -92,6 +92,8 @@ export type DriftItem = { zone: string; program?: string; kind: string; name: st
 export type ConsoleVmStatus = { zone: string; program: string; name: string; size?: string; image?: string; component?: string; traffic?: string; wanted?: string; state: string; detail?: string; id?: string; requested_by?: string };
 export type ZoneView = {
   generated?: string;
+  /** false: OpenNebula did not answer the host this time, so what is missing may exist */
+  opennebula?: boolean;
   domain?: string;
   /** what this OpenNebula installation is: a core site (landing zones) or an edge site (an integration zone); missing = core */
   site?: { role: 'core' | 'edge' };
@@ -218,6 +220,8 @@ export type ServerFile = {
   /** jump only: who may reach its port 22, and who logs in */
   admin_cidrs?: string[]; operators?: Array<{ name: string; ssh_key: string; /** of the key, added by the backend; not in the file */ fingerprint?: string }>;
   delete?: boolean; requested_by?: string; requested_at?: string;
+  /** the version of the file in git, added by the backend: a change says which one it was made over */
+  rev?: string;
 };
 /** GET /api/cluster/infra: open pull requests of segregations, clusters and cluster servers, and the cluster and server files in git. */
 export const useInfra = () => useClusterGet<{ allowed: boolean; admins?: string[]; repo: string; pulls: ConsolePull[]; merged?: ConsolePull[]; clusters: ClusterFile[]; /** missing from a backend older than the cluster servers */ servers?: ServerFile[]; /** this portal may write to the repository of the host; missing from an older backend */ writable?: boolean; /** false: the server files could not be read */ serversKnown?: boolean }>('/infra', 60_000);

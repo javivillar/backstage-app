@@ -26,9 +26,11 @@ const file: ServerFile = {
   zone: 'nato', program: 'sirtap', kind: 'jump', cpu: 2, memory_mb: 2048, data_gb: 10, admin_cidrs: ['192.168.10.0/24'],
   operators: [{ name: 'ana', ssh_key: ANA }, { name: 'luis', ssh_key: LUIS }], requested_by: 'user:default/javi', requested_at: '2026-12-30T08:00:00Z',
 };
-const ask = (more: Partial<JumpChange> = {}): JumpChange => ({ zone: 'nato', program: 'sirtap', admin_cidrs: file.admin_cidrs, operators: file.operators, base: file.requested_at!, ...more });
+/** as it is read from GitHub: with its path and the sha of its content */
+const git = { ...file, file: 'configuration/servers/nato-sirtap-jump.json', sha: 'sha-1' };
+const ask = (more: Partial<JumpChange> = {}): JumpChange => ({ zone: 'nato', program: 'sirtap', admin_cidrs: file.admin_cidrs, operators: file.operators, base: 'sha-1', ...more });
 const change = (more: Partial<JumpChange> = {}, o: { view?: ZoneView; files?: ServerFile[]; pulls?: Array<{ branch: string }> } = {}) =>
-  changeJump(o.view ?? viewOf(jump), o.files ?? [file], o.pulls ?? [], ask(more), 'user:default/ana');
+  changeJump(o.view ?? viewOf(jump), o.files ?? [git], o.pulls ?? [], ask(more), 'user:default/ana');
 
 beforeEach(() => jest.useFakeTimers().setSystemTime(new Date(NOW)));
 afterEach(() => jest.useRealTimers());
@@ -40,13 +42,20 @@ describe('the change of a jump server', () => {
   it('needs a jump server that exists', () => {
     expect(change({ program: 'cistest', base: '' })).toBe('There is no jump server in nato/cistest: create it first.');
     expect(change({}, { view: viewOf() })).toBe('The jump server of nato/sirtap is not created yet: change it when it runs.');
-    expect(change({}, { files: [{ ...file, delete: true }] })).toBe('The deletion of the jump server of nato/sirtap is already asked.');
+    expect(change({}, { files: [{ ...git, delete: true }] })).toBe('The deletion of the jump server of nato/sirtap is already asked.');
     expect(change({}, { pulls: [{ branch: 'console/serverdel-nato-sirtap-jump-mc4a1b' }] })).toBe('The deletion of the jump server of nato/sirtap is already asked.');
   });
   it('takes one change at a time, over the file that was read', () => {
     expect(change({ admin_cidrs: ['192.168.20.0/24'] }, { pulls: [{ branch: 'console/serverset-nato-sirtap-jump-mc4a1b' }] })).toBe('There is already a change of the jump server of nato/sirtap waiting: finish or cancel it first.');
-    expect(change({ admin_cidrs: ['192.168.20.0/24'], base: '2026-12-29T08:00:00Z' })).toBe('Somebody changed the jump server of nato/sirtap meanwhile: reload the page.');
+    expect(change({ admin_cidrs: ['192.168.20.0/24'], base: 'sha-0' })).toBe('Somebody changed the jump server of nato/sirtap meanwhile: reload the page.');
     expect(change({ admin_cidrs: ['192.168.20.0/24'], base: '' })).toBe('Somebody changed the jump server of nato/sirtap meanwhile: reload the page.');
+  });
+  it('sees a change made by hand in GitHub, which does not renew requested_at', () => {
+    const byHand = { ...git, sha: 'sha-2', operators: [...file.operators!, { name: 'eva', ssh_key: OTHER }] };
+    expect(change({ admin_cidrs: ['192.168.20.0/24'] }, { files: [byHand] })).toBe('Somebody changed the jump server of nato/sirtap meanwhile: reload the page.');
+  });
+  it('does not take a silent OpenNebula for a server that is not there', () => {
+    expect(change({}, { view: { ...viewOf(), opennebula: false } })).toBe('OpenNebula does not answer the host: try again when it does.');
   });
   it('never leaves it without operators or networks, nor open to wide ones', () => {
     expect(change({ operators: [] })).toContain('at least one operator');
@@ -61,8 +70,8 @@ describe('the change of a jump server', () => {
   });
   it('says when nothing changes, whatever the order', () => {
     expect(change({ operators: [...file.operators!].reverse(), admin_cidrs: ['192.168.10.0/24'] })).toBe('Nothing changes in the jump server of nato/sirtap.');
-    expect(change({}, { files: [{ ...file, admin_cidrs: ['192.168.10.5'] }] })).not.toContain('Nothing');
-    expect(change({ admin_cidrs: ['192.168.10.5/32'] }, { files: [{ ...file, admin_cidrs: ['192.168.10.5'] }] })).toBe('Nothing changes in the jump server of nato/sirtap.');
+    expect(change({}, { files: [{ ...git, admin_cidrs: ['192.168.10.5'] }] })).not.toContain('Nothing');
+    expect(change({ admin_cidrs: ['192.168.10.5/32'] }, { files: [{ ...git, admin_cidrs: ['192.168.10.5'] }] })).toBe('Nothing changes in the jump server of nato/sirtap.');
   });
   it('does not write what the page adds to an operator', () => {
     const out = change({ operators: [{ name: 'ana', ssh_key: OTHER, fingerprint: OTHER_FP }] }) as ServerFile;
@@ -102,6 +111,8 @@ describe('fingerprints', () => {
   });
   it('are read from the view of the host', () => {
     const view = summariseZone({ zones: [{ name: 'nato', programs: [{ name: 'sirtap', servers: { jump: { name: 'j', state: 'RUNNING', operators: ['ana'], operator_keys: [{ name: 'ana', fingerprint: ANA_FP }, { name: 3 }] } } }] }] } as never);
+    expect(view.opennebula).toBeUndefined();
+    expect(summariseZone({ opennebula: false, zones: [] } as never).opennebula).toBe(false);
     const read = view.zones[0]?.programs[0]?.servers?.jump;
     expect(read?.operatorKeys).toEqual([{ name: 'ana', fingerprint: ANA_FP }, { name: '3', fingerprint: '' }]);
   });
@@ -113,7 +124,7 @@ describe('the text of the pull request', () => {
     const text = jumpPullText(file, after);
     for (const line of [`Operator \`eva\` added: ${LUIS_FP}`, 'Operator `luis` removed', `Operator \`ana\`, key changed: ${ANA_FP} → ${OTHER_FP}`, 'Network `192.168.20.0/24` added', 'Network `192.168.10.0/24` removed']) expect(text).toContain(line);
     expect(text).not.toContain('AAAAC3');
-    expect(text.trim().endsWith('Once merged, the host delivers it within 5 minutes and the server reads it within 1 minute, without a restart. Open sessions stay open.')).toBe(true);
+    expect(text.trim().endsWith('Once merged, the host delivers it within 5 minutes and the server reads it within 1 minute, without a restart. The sessions of a removed operator end.')).toBe(true);
     expect(JSON.stringify(jumpFields(after))).not.toContain('AAAAC3');
   });
   it('says that a server made by hand gets its file', () => {

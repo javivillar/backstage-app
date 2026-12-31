@@ -78,7 +78,7 @@ writable: boolean;                                                          // n
 // POST /infra/servers/jump  { zone, program, admin_cidrs: JSON text, operators: JSON text, base }  → { message, pull }
 ```
 
-`base` is the `requested_at` of the file the form was filled from, `""` when there was no file (Take over). `changeJump` keeps every other key of the file and sets `requested_by` and `requested_at`. The file written never carries `fingerprint`.
+`base` is the git `sha` of the file the form was filled from (a hand edit does not renew `requested_at`), `""` when there was no file (Take over). `changeJump` keeps every other key of the file and sets `requested_by` and `requested_at`. The file written never carries `fingerprint`.
 
 - [ ] **Step 1: Failing tests** in `jumpLists.test.ts`. Use a view like the one of `clusterServers.test.ts` with a jump server in `nato/sirtap` (2 vCPU, 2048 MB, data disk 10 GB, `operatorKeys` of ana and luis). One test each, asserting the exact refusal:
 
@@ -97,7 +97,7 @@ writable: boolean;                                                          // n
 | no file, an operator of the host left out | `luis is an operator now and is missing: take it over as it is, and change it afterwards.` |
 | no file, host without `operatorKeys` | `The host does not publish the fingerprints of the keys yet: update its tooling first.` |
 
-  Also: `keyFingerprint` equals `ssh-keygen -lf` for a fixed ed25519 key written in the test; `jumpPullText` lists added and removed names and networks, says `key changed` for a changed key, contains the fingerprint and not the key, and ends with "Once merged, the host delivers it within 5 minutes and the server reads it within 1 minute, without a restart. Open sessions stay open."
+  Also: `keyFingerprint` equals `ssh-keygen -lf` for a fixed ed25519 key written in the test; `jumpPullText` lists added and removed names and networks, says `key changed` for a changed key, contains the fingerprint and not the key, and ends with "Once merged, the host delivers it within 5 minutes and the server reads it within 1 minute, without a restart. The sessions of a removed operator end."
 - [ ] **Step 2:** `yarn backstage-cli package test --watchAll=false jumpLists` in `packages/backend` → fails, module not found.
 - [ ] **Step 3:** Implement `jumpLists.ts` (use `jumpListErrors` and `hasPull`; compare networks through `ipv4Network`).
 - [ ] **Step 4:** Add the mapping, `writable`, `withFingerprints` in `/infra`, and the route with `adminAction('/infra/servers/jump', 'change jump servers', …)`, title `console: change the jump server of <zone>/<program>`.
@@ -160,10 +160,10 @@ The look is the mock-up `~/claude/servers-admin-mockup/index.html` ("Sin servido
 
 **Interfaces — Consumes:** `jumpLists`, `cidrWhy` and `OperatorRow` of `servers.ts`; `useClusterPost`, `useChange`; `POST /infra/servers/jump`.
 
-One form for the two lists: add or remove a network, add or remove an operator, replace a key. Below it, a summary of what changes, then **Create pull request**. Removing an operator carries the notice "Open sessions are not cut". Take over (`byHand`): names and networks filled in and fixed, one empty key field per operator with the fingerprint expected.
+One form for the two lists: add or remove a network, add or remove an operator, replace a key. Below it, a summary of what changes, then **Create pull request**. Removing an operator carries the notice that their open sessions end (`refresquito-jump`, `lock_operator`). Take over (`byHand`): names and networks filled in and fixed, one empty key field per operator with the fingerprint expected.
 
 - [ ] **Step 1: Failing tests**:
-  - adding `192.168.20.0/24` posts exactly `{ zone, program, admin_cidrs, operators, base }`, the lists as JSON text, `base` equal to `requested_at`, and no `fingerprint` inside `operators`;
+  - adding `192.168.20.0/24` posts exactly `{ zone, program, admin_cidrs, operators, base }`, the lists as JSON text, `base` equal to the `rev` of the file, and no `fingerprint` inside `operators`;
   - the last operator and the last network cannot be removed, and the reason is written;
   - nothing changed: the button is disabled;
   - an answer 400 "Somebody changed…" is shown and what was typed stays;
@@ -181,4 +181,4 @@ One form for the two lists: add or remove a network, add or remove an operator, 
 - [ ] **Step 1:** Local console with invented data (no cluster): screenshots at 1440 and 390 px, in both languages, of: nothing created, jump only, everything running, stale host, the form, Take over. No horizontal scroll, no browser error. Compare with the mock-up and fix.
 - [ ] **Step 2:** Existing pages `infrastructure/servers` and Marketplace look the same as before.
 - [ ] **Step 3:** Commit; ask the user before pushing the two branches as draft pull requests. The opennebula one goes first; the console works without it ("Cannot be checked").
-- [ ] **Step 4 (needs a live jump server, with the user):** Take over, add an operator, see "Delivered", log in with it, remove it, see the login refused and an open session still alive. Until it runs, the phase is reported as "not tested live".
+- [ ] **Step 4 (needs a live jump server, with the user):** Take over, add an operator, see "Delivered", log in with it, remove it, see its open session end and the login refused. Until it runs, the phase is reported as "not tested live".

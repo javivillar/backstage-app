@@ -9,7 +9,9 @@ import { hasPull, ipv4Network, type JumpOperator, jumpListErrors, type ServerFil
 import type { ClusterServer, ZoneView } from './clusterZone';
 import type { ConsolePull } from './clusterVms';
 
-/** base: the requested_at of the file the form was filled from, '' when there was none. */
+/** A server file as read from GitHub: with its path and the sha of its content. */
+export type GitFile = ServerFile & { file?: string; sha?: string };
+/** base: the sha of the file the form was filled from, '' when there was none (requested_at does not move when somebody edits it by hand). */
 export type JumpChange = { zone: string; program: string; admin_cidrs?: unknown; operators?: unknown; base: string };
 
 /** The slug of the branch of a change (serverSlug: of a new server, or of its deletion). */
@@ -54,16 +56,17 @@ function takeOver(server: ClusterServer, id: string, cidrs: string[], operators:
 }
 
 /** The new file of the jump server, or why it cannot be changed. files: the server files in git; pulls: the open pull requests. */
-export function changeJump(view: ZoneView, files: ServerFile[], pulls: Array<Pick<ConsolePull, 'branch'>>, req: JumpChange, user: string): ServerFile | string {
+export function changeJump(view: ZoneView, files: GitFile[], pulls: Array<Pick<ConsolePull, 'branch'>>, req: JumpChange, user: string): ServerFile | string {
   const { zone, program } = req;
   const id = `${zone}/${program}`;
   const file = files.find(f => f.zone === zone && f.program === program && f.kind === 'jump');
   const server = view.zones.find(z => z.name === zone)?.programs.find(p => p.name === program)?.servers?.jump;
-  if (!file && !server) return `There is no jump server in ${id}: create it first.`;
+  if (!file && !server && view.opennebula !== false) return `There is no jump server in ${id}: create it first.`;
   if (file?.delete || hasPull(pulls, serverSlug(zone, program, 'jump', true))) return `The deletion of the jump server of ${id} is already asked.`;
+  if (!server && view.opennebula === false) return 'OpenNebula does not answer the host: try again when it does.';
   if (!server) return `The jump server of ${id} is not created yet: change it when it runs.`;
   if (hasPull(pulls, jumpSetSlug(zone, program))) return `There is already a change of the jump server of ${id} waiting: finish or cancel it first.`;
-  if ((file?.requested_at ?? '') !== req.base) return `Somebody changed the jump server of ${id} meanwhile: reload the page.`;
+  if ((file?.sha ?? '') !== req.base) return `Somebody changed the jump server of ${id} meanwhile: reload the page.`;
   const errors = jumpListErrors(view, req.admin_cidrs, req.operators);
   if (errors.length) return `The lists of the jump server: ${errors.join('; ')}.`;
   const cidrs = req.admin_cidrs as string[];
@@ -75,7 +78,8 @@ export function changeJump(view: ZoneView, files: ServerFile[], pulls: Array<Pic
     return typeof base === 'string' ? base : { zone, program, kind: 'jump', ...base, ...asked };
   }
   if (sameNetworks(cidrs, file.admin_cidrs ?? []) && sameOperators(operators, file.operators ?? [])) return `Nothing changes in the jump server of ${id}.`;
-  return { ...file, ...asked };
+  const { file: _path, sha: _sha, ...clean } = file;
+  return { ...clean, ...asked };
 }
 
 export const jumpMessage = (f: Pick<ServerFile, 'zone' | 'program'>) => `console: change the jump server of ${f.zone}/${f.program}`;
@@ -99,5 +103,5 @@ export function jumpPullText(before: ServerFile | undefined, after: ServerFile):
     for (const c of to) if (!from.some(x => normal(x) === normal(c))) lines.push(`- Network \`${c}\` added`);
     for (const c of from) if (!to.some(x => normal(x) === normal(c))) lines.push(`- Network \`${c}\` removed`);
   }
-  return `${lines.join('\n')}\n\nOnce merged, the host delivers it within 5 minutes and the server reads it within 1 minute, without a restart. Open sessions stay open.\n`;
+  return `${lines.join('\n')}\n\nOnce merged, the host delivers it within 5 minutes and the server reads it within 1 minute, without a restart. The sessions of a removed operator end.\n`;
 }
