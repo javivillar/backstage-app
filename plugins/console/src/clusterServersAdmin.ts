@@ -29,10 +29,14 @@ const isStale = (generated: string | undefined, now: Date) => !(now.getTime() - 
 
 export const fileOf = (files: ServerFile[] | undefined, zone: string, program: string, kind: string) => files?.find(f => f.zone === zone && f.program === program && f.kind === kind);
 
+/** The host says nothing usable of this cluster: it does not publish servers, does not know the cluster, or stopped publishing. */
+export const hostSilent = (view: InfraView | undefined, zone: string, program: string, now: Date): boolean =>
+  !view?.servers?.policy || !view.zones.find(z => z.name === zone)?.programs.some(p => p.name === program) || isStale(view.generated, now);
+
 /** The jump, backup and core server of a cluster, always the three. */
 export function adminServers(view: InfraView | undefined, infra: Git | undefined, zone: string, program: string, now: Date): AdminServer[] {
   const p = view?.zones.find(z => z.name === zone)?.programs.find(x => x.name === program);
-  const blind = !view?.servers?.policy || !p || isStale(view.generated, now);
+  const blind = hostSilent(view, zone, program, now);
   const git = infra && infra.serversKnown !== false ? infra : undefined;
   return ADMIN_KINDS.map(kind => {
     const server = p?.servers?.[kind];

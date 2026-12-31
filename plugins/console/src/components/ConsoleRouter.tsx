@@ -11,6 +11,7 @@ import { ClusterFrame } from './ClusterFrame';
 import { ClusterOverviewPage } from './ClusterOverviewPage';
 import { NetworkPage } from './NetworkPage';
 import { ApplicationsPage } from './ApplicationsPage';
+import { ServersAdminPage } from './serversAdmin/ServersAdminPage';
 import { StoragePage } from './StoragePage';
 import { NamespacePage } from './NamespacePage';
 import { CisNodesPage } from './CisNodesPage';
@@ -175,6 +176,7 @@ export const ConsoleRouter = ({ entityContent, pages = [], apiDefinition }: { en
         <Route path="/app/:application" element={<AppFrame />} />
         <Route path="/cluster" element={<ClusterOverviewPage />} />
         <Route path="/cluster/scale" element={<ClusterScalePage />} />
+        <Route path="/cluster/servers" element={<ServersAdminPage key="cluster" />} />
         <Route path="/cis-cluster" element={<CisClusterPage />} />
         <Route path="/manage" element={<ManageHubPage />} />
         <Route path="/access-administration" element={<AccessAdminPage />} />
@@ -199,6 +201,7 @@ export const ConsoleRouter = ({ entityContent, pages = [], apiDefinition }: { en
         <Route path="/infrastructure/marketplace" element={<MarketplacePage />} />
         <Route path="/infrastructure/programmes" element={<ProgrammesPage />} />
         <Route path="/infrastructure/servers" element={<ClusterServersPage />} />
+        <Route path="/infrastructure/servers-admin" element={<ServersAdminPage key="platform" platform />} />
         <Route path="/infrastructure/interconnection" element={<InterconnectionPage />} />
         <Route path="/infrastructure/platform/:zone/:program" element={<ProgrammePage />} />
         <Route path="/infrastructure/clusters/:zone/:program" element={<ClusterScalePage />} />

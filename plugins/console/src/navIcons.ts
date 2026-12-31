@@ -65,6 +65,8 @@ export const NAV_ICONS: Record<string, SvgIconComponent> = {
   '/console/infrastructure/marketplace': StorefrontIcon,
   '/console/infrastructure/programmes': AssignmentIcon,
   '/console/infrastructure/servers': DnsIcon,
+  '/console/infrastructure/servers-admin': DnsIcon,
+  '/console/cluster/servers': DnsIcon,
   '/console/infrastructure/interconnection': SyncAltIcon,
   '/console/infrastructure/changes': HistoryIcon,
   '/console/cluster/changes': HistoryIcon,
