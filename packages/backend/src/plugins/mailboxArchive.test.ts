@@ -5,13 +5,14 @@ import cluster from './cluster';
 import { summariseZone } from './clusterZone';
 import { mailboxRecords, recordsOf } from './mailboxArchive';
 
-const mockSecrets = { asked: [] as object[], read: async (): Promise<unknown> => ({}) };
+const mockSecrets = { asked: [] as object[], read: async (): Promise<unknown> => ({}), topology: '' };
 jest.mock('@kubernetes/client-node', () => ({
   ...jest.requireActual('@kubernetes/client-node'),
   KubeConfig: class {
     loadFromCluster() {}
     makeApiClient() {
       return {
+        readNamespacedConfigMap: async () => ({ data: { 'topology.json': mockSecrets.topology } }),
         readNamespacedSecret: async (which: object) => {
           mockSecrets.asked.push(which);
           return mockSecrets.read();
@@ -46,9 +47,18 @@ describe('the records of a Secret', () => {
     expect(read({ at: AT, secret: 'x', records: [{ ...one(), ip: '192.0.2.1' }] })).toEqual({ known: true, at: AT, records: [one()] });
     const odd = { series: 1, seq: 7, at: 'yesterday', channel: 5, name: 'x'.repeat(256), user: {}, size: -1, state: 'lost', sha256: 'x', copy_sha256: null, events: [{ at: 1, what: 'w'.repeat(500), ip: 'x' }, 'x', ...Array(80).fill({ what: 'taken' })] };
     const got = read({ at: AT, records: [odd] })!.records[0];
-    expect(got).toEqual({ series: 1, seq: 7, copy_sha256: null, events: expect.any(Array) });
+    expect(got).toEqual({ series: 1, seq: 7, copy_sha256: null, events: expect.any(Array), cut: true });
     expect(got.events).toHaveLength(50);
     expect(got.events![0]).toEqual({ what: `${'w'.repeat(199)}…` });
+  });
+
+  it('say in a record that some of its events were left out', () => {
+    const with_ = (events: unknown[]) => read({ at: AT, records: [one(7, { events })] })!;
+    const event = { at: AT, what: 'taken' };
+    expect(with_(Array(50).fill(event)).records[0]).not.toHaveProperty('cut');
+    expect(with_(Array(51).fill(event)).records[0]).toMatchObject({ cut: true });
+    for (const bad of ['x', null, {}, { at: AT }]) expect(with_([event, bad]).records[0]).toMatchObject({ cut: true, events: [event] });
+    expect(with_([event, 'x'])).not.toHaveProperty('cut');
   });
 
   it('say that something was left out', () => {
@@ -170,13 +180,47 @@ describe('the archive that a backup server reports', () => {
   });
 
   it('loses what is not known here, the list of files above all', () => {
-    const got = seen({ archive: { ...archive, records: [one()], hidden: 1, stopped: { reason: 5, file: 'a.xml' }, bytes: '5', seq: 1.5, waiting: -1, collected: 'yes', full_on: 'soon', verified: 'x', alerts: ['a', 5, 'b'.repeat(900)] } }).archive!;
+    const got = seen({ archive: { ...archive, records: [one()], hidden: 1, stopped: { reason: 5, file: 'a.xml' }, bytes: '5', seq: 1.5, waiting: -1, collected: 'yes', full_on: 'soon', verified: 'x', alerts: ['a', 5, 'b'.repeat(900), 'c'.repeat(800)] } }).archive!;
     const { bytes: _b, seq: _s, waiting: _w, collected: _c, full_on: _f, verified: _v, ...rest } = archive;
     // stopped for a reason that is not known is still stopped
-    expect(got).toEqual({ ...rest, stopped: {}, alerts: ['a', `${'b'.repeat(499)}…`] });
+    expect(got).toEqual({ ...rest, stopped: {}, alerts: ['a', `${'b'.repeat(799)}…`, 'c'.repeat(800)] });
   });
 
   it('is only of a backup server', () => {
     expect(seen({ archive }, 'core')).not.toHaveProperty('archive');
+  });
+});
+
+describe('GET /api/cluster/zone', () => {
+  const host = process.env.KUBERNETES_SERVICE_HOST;
+  beforeAll(() => {
+    process.env.KUBERNETES_SERVICE_HOST = 'test';
+  });
+  afterAll(() => {
+    if (host === undefined) delete process.env.KUBERNETES_SERVICE_HOST;
+    else process.env.KUBERNETES_SERVICE_HOST = host;
+  });
+  const alerts = ['ALERT archive-contact nato-landing the last one was at 10:00: 10.0.0.9', 'ALERT archive-disk - the data disk is at 80 %', 'something of 10.0.0.9'];
+  const stopped = { reason: 'gap', detail: 'record 7 of 10.0.0.9', since: AT };
+  const backup = { name: 's', kind: 'backup', archive: { at: AT, seq: 7, stopped, alerts } };
+  const zones = [{ name: 'nato', enabled: true, programs: [{ name: 'sirtap', servers: { backup } }, { name: 'cistest' }] }];
+
+  it('gives the text of the alerts of an archive only to administrators, whoever asks first', async () => {
+    mockSecrets.topology = JSON.stringify({ zones });
+    let who = 'user:default/reader';
+    const { server } = await startTestBackend({ features: [cluster, mockServices.userInfo.factory(), mockServices.rootConfig.factory({ data: { console: { zone: { namespace: 'cnoe' }, actions: { groups: ['user:default/mock'] } } } })] });
+    const get = async () => (await request(server).get('/api/cluster/zone').set('Authorization', mockCredentials.user.header(who))).body;
+    const archiveOf = (body: any) => body.zones[0].programs[0].servers.backup.archive;
+    const cut = { at: AT, seq: 7, stopped: { reason: 'gap' }, alerts: ['ALERT archive-contact', 'ALERT archive-disk', 'ALERT'] };
+    const seen = await get();
+    expect(archiveOf(seen)).toEqual(cut);
+    expect(JSON.stringify(seen)).not.toContain('10.0.0.9');
+    who = 'user:default/mock';
+    const whole = await get();
+    expect(archiveOf(whole)).toEqual({ at: AT, seq: 7, stopped, alerts });
+    who = 'user:default/reader';
+    expect(archiveOf(await get())).toEqual(cut);
+    // the rest is the same for all
+    expect({ ...seen, zones: [] }).toEqual({ ...whole, zones: [] });
   });
 });

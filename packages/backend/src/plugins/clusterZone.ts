@@ -8,7 +8,7 @@
  * two (public, private) from a host before the five networks of a programme, five (public, common, private, admin,
  * backup) after. Nothing is added here: the console derives the ones not published yet from the zone block and vlan_base.
  */
-import { type ServerArchive, serverArchive } from './mailboxArchive';
+import { type ServerArchive, serverArchive, withoutTexts } from './mailboxArchive';
 import { type MailboxView, mailboxViews } from './mailboxView';
 
 type Raw = Record<string, any>;
@@ -451,3 +451,12 @@ export function summariseZone(raw: Raw): ZoneView {
     drift,
   };
 }
+
+/** The view for who only reads: the same, without the text of the alerts of the archives. The view itself is not changed: it is shared. */
+export const zoneForReaders = (view: ZoneView): ZoneView => ({
+  ...view,
+  zones: view.zones.map(z => ({ ...z, programs: z.programs.map(p => {
+    const backup = p.servers?.backup;
+    return backup?.archive ? { ...p, servers: { ...p.servers, backup: { ...backup, archive: withoutTexts(backup.archive) } } } : p;
+  }) })),
+});

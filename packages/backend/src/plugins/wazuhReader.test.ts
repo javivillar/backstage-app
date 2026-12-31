@@ -33,20 +33,22 @@ function indexer(answer: { status?: number; parts?: Array<string | Buffer>; erro
   };
   return { seen, destroyed, request: fake as unknown as typeof request };
 }
+const logger = { warn: jest.fn() };
+beforeEach(() => logger.warn.mockReset());
 const messageOf = (p: Promise<unknown>) => p.then(() => 'it did not fail', (e: Error) => `${e.message} ${JSON.stringify(e, Object.getOwnPropertyNames(e))}`);
 
 describe('wazuhReader', () => {
   it('is not there for a zone that is not configured', () => {
-    expect(wazuhReader(new ConfigReader({}), 'nato')).toBeUndefined();
-    expect(wazuhReader(configOf(good), 'occar')).toBeUndefined();
-    expect(wazuhReader(configOf(good), 'constructor')).toBeUndefined();
-    expect(wazuhReader(configOf({ user: 'console', password: PASSWORD }), 'nato')).toBeUndefined();
-    expect(wazuhReader(configOf({ ...good, url: '' }), 'nato')).toBeUndefined();
+    expect(wazuhReader(new ConfigReader({}), 'nato', logger)).toBeUndefined();
+    expect(wazuhReader(configOf(good), 'occar', logger)).toBeUndefined();
+    expect(wazuhReader(configOf(good), 'constructor', logger)).toBeUndefined();
+    expect(wazuhReader(configOf({ user: 'console', password: PASSWORD }), 'nato', logger)).toBeUndefined();
+    expect(wazuhReader(configOf({ ...good, url: '' }), 'nato', logger)).toBeUndefined();
   });
 
   it('sends the query to the search of the alerts, and gives the alerts and what was counted', async () => {
     const { seen, request: r } = indexer();
-    const answer = await wazuhReader(configOf({ ...good, url: 'https://indexer.example:9200/' }), 'nato', r)!({ size: 5 });
+    const answer = await wazuhReader(configOf({ ...good, url: 'https://indexer.example:9200/' }), 'nato', logger, r)!({ size: 5 });
     expect(answer).toEqual({ hits: [{ a: 1 }, { a: 2 }], aggregations: { n: { value: 3 } } });
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({ url: 'https://indexer.example:9200/wazuh-alerts-*/_search', body: '{"size":5}', options: { method: 'POST', auth: `console:${PASSWORD}` } });
@@ -54,8 +56,8 @@ describe('wazuhReader', () => {
 
   it('always checks the certificate, against the CA that was given or the ones of Node', async () => {
     const [one, two] = [indexer(), indexer()];
-    await wazuhReader(configOf(good), 'nato', one.request)!({});
-    await wazuhReader(configOf({ ...good, ca: undefined }), 'nato', two.request)!({});
+    await wazuhReader(configOf(good), 'nato', logger, one.request)!({});
+    await wazuhReader(configOf({ ...good, ca: undefined }), 'nato', logger, two.request)!({});
     expect(one.seen[0].options).toMatchObject({ rejectUnauthorized: true, ca: good.ca });
     expect(two.seen[0].options.rejectUnauthorized).toBe(true);
     expect(two.seen[0].options).not.toHaveProperty('ca');
@@ -69,7 +71,7 @@ describe('wazuhReader', () => {
     ['no user', { user: undefined }, 'user and password are needed'],
   ])('asks nothing with a config with %s, and says what is wrong', async (_what, more, why) => {
     const { seen, request: r } = indexer();
-    const message = await messageOf(wazuhReader(configOf({ ...good, ...more }), 'nato', r)!({}));
+    const message = await messageOf(wazuhReader(configOf({ ...good, ...more }), 'nato', logger, r)!({}));
     expect(message).toContain(`console.wazuh.nato: ${why}`);
     expect(message).not.toContain(PASSWORD);
     expect(seen).toEqual([]);
@@ -86,22 +88,25 @@ describe('wazuhReader', () => {
     ['a shard that failed', { parts: [JSON.stringify({ ...whole, _shards: { failed: 1 } })] }, 'its answer is not whole'],
     ['a search out of time', { parts: [JSON.stringify({ ...whole, timed_out: true })] }, 'its answer is not whole'],
   ])('fails with %s, and tells no secret', async (_what, answer, why) => {
-    const message = await messageOf(wazuhReader(configOf(good), 'nato', indexer(answer).request)!({}));
+    const message = await messageOf(wazuhReader(configOf(good), 'nato', logger, indexer(answer).request)!({}));
     expect(message).toContain('The Wazuh of nato: ');
     expect(message).toContain(why);
     expect(message).not.toContain(PASSWORD);
+    // the page may not say why: it is in the log, once
+    expect(logger.warn.mock.calls).toEqual([[expect.stringContaining(why)]]);
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain(PASSWORD);
   });
 
   it('stops an answer that is too large', async () => {
     const { destroyed, request: r } = indexer({ parts: Array(5).fill(Buffer.alloc(1024 * 1024, ' ')) });
-    expect(await messageOf(wazuhReader(configOf(good), 'nato', r)!({}))).toContain('more than 4 MB');
+    expect(await messageOf(wazuhReader(configOf(good), 'nato', logger, r)!({}))).toMatch(/more than 4 MB.*"tooLarge":true/);
     expect(destroyed).toEqual([true]);
   });
 
   it('does not wait for ever', async () => {
     const stop = new AbortController();
     const timeout = jest.spyOn(AbortSignal, 'timeout').mockReturnValue(stop.signal);
-    const message = messageOf(wazuhReader(configOf(good), 'nato', indexer({ silent: true }).request)!({}));
+    const message = messageOf(wazuhReader(configOf(good), 'nato', logger, indexer({ silent: true }).request)!({}));
     await Promise.resolve();
     stop.abort();
     expect(await message).toContain('no answer in 10 seconds');

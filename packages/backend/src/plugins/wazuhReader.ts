@@ -3,16 +3,20 @@
  * wazuh-alerts-*, and nothing else. Every page that shows what Wazuh saw uses this one (the SFTP mailboxes, the APISIX
  * gateways), and each one keeps its own query and says what the answer means.
  *
- *   const search = wazuhReader(config, 'nato');      // undefined: that zone has no Wazuh configured ("not-configured")
- *   const { hits, aggregations } = await search({ size: 0, query: …, aggs: … });    // it throws: "unreachable"
+ *   const search = wazuhReader(config, 'nato', logger);   // undefined: that zone has no Wazuh configured ("not-configured")
+ *   const { hits, aggregations } = await search({ size: 0, query: …, aggs: … });    // it throws a WazuhError: "unreachable"
  *
  * Config, one for each zone (the account only needs to read wazuh-alerts-*):
  *   console.wazuh.<zone>: { url: https://<indexer>:9200, user, password, ca }      ca: PEM; without it, the CAs of Node
+ *
+ * A search that fails is written in the log here, so a page can say "unreachable" and nothing else. An answer has 4 MB at most: ask
+ * for few fields, because a client without an account can send very long names, and count in a search of its own, with size 0.
  *
  * An answer that is not whole (a shard that failed, a search that ran out of time) is refused: a figure counted on a part
  * of the alerts would be a wrong one. With no alert at all the answer is empty, also when Wazuh never heard of the machine:
  * who asks has to tell "nothing happened" from "nobody looked".
  */
+import type { LoggerService } from '@backstage/backend-plugin-api';
 import type { Config } from '@backstage/config';
 import { request as httpsRequest } from 'node:https';
 
@@ -21,7 +25,13 @@ export type WazuhAnswer = {
   hits: Array<Record<string, unknown>>;
   aggregations: Record<string, unknown>;
 };
-/** query: the body of a _search. What it throws has no credential and nothing of the answer: it can go to a log. */
+/** Why a search failed, without any credential and without anything of the answer. */
+export class WazuhError extends Error {
+  constructor(message: string, /** its answer did not fit: one with less in it may */ readonly tooLarge = false) {
+    super(message);
+  }
+}
+/** query: the body of a _search. It throws a WazuhError. */
 export type WazuhSearch = (query: Record<string, unknown>) => Promise<WazuhAnswer>;
 
 const PATH = '/wazuh-alerts-*/_search';
@@ -61,7 +71,7 @@ function answerOf(text: string): WazuhAnswer {
   return { hits: hits.map(h => own(h, '_source')).filter(isObject), aggregations: isObject(aggregations) ? aggregations : {} };
 }
 
-export function wazuhReader(config: Config, zone: string, request: typeof httpsRequest = httpsRequest): WazuhSearch | undefined {
+export function wazuhReader(config: Config, zone: string, logger: Pick<LoggerService, 'warn'>, request: typeof httpsRequest = httpsRequest): WazuhSearch | undefined {
   const mine = own(config.getOptional('console.wazuh'), zone);
   const [url, user, ca] = ['url', 'user', 'ca'].map(k => textOf(own(mine, k)));
   const password = own(mine, 'password');
@@ -94,7 +104,7 @@ export function wazuhReader(config: Config, zone: string, request: typeof httpsR
         res.on('data', (part: Buffer) => {
           size += part.length;
           if (size > MAX_BYTES) {
-            fail(new Error(`its answer has more than ${MAX_BYTES / 2 ** 20} MB`));
+            fail(new WazuhError(`its answer has more than ${MAX_BYTES / 2 ** 20} MB`, true));
             req.destroy();
           } else parts.push(part);
         });
@@ -111,7 +121,9 @@ export function wazuhReader(config: Config, zone: string, request: typeof httpsR
       if (!user || typeof password !== 'string' || !password) throw new Error(`console.wazuh.${zone}: user and password are needed`);
       return answerOf(await ask(target, JSON.stringify(query)));
     } catch (e) {
-      throw new Error(`The Wazuh of ${zone}: ${(e as Error).message}`);
+      const error = new WazuhError(`The Wazuh of ${zone}: ${(e as Error).message}`, e instanceof WazuhError && e.tooLarge);
+      logger.warn(error.message);
+      throw error;
     }
   };
 }

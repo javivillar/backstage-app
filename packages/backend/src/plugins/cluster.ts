@@ -6,17 +6,17 @@ import express, { Router } from 'express';
 import { readFileSync } from 'fs';
 import { catalogServiceRef } from '@backstage/plugin-catalog-node';
 import { type ActionRecord, ArgoClient, type ArgoInstance, mayAct, NAME, ownsEntity, WORKLOAD_KINDS } from './clusterActions';
-import { summariseZone, type ZoneView } from './clusterZone';
+import { summariseZone, zoneForReaders, type ZoneView } from './clusterZone';
 import { cancelHandler, PullReader, pullsHandler } from './consolePulls';
 import { type ComponentRequest, componentName, type ConsolePull, GitHubFiles, ReadOnlyError, platformRefusal, refuse, refuseComponent, type VmPolicy, type VmRequest, vmFileName, workspaceState } from './clusterVms';
 import { gatewaysRouter } from './gatewaysRouter';
 import { actionRequest, addSegregation, type ClusterFile, clusterFileName, deleteCluster, refuseCluster, removeSegregation, scaleCluster, segregationNetworks, segregationPullText } from './clusterInfra';
 import { askPortal, portalListsIn, readPortals } from './clusterPortal';
 import { changeJump, jumpFields, jumpMessage, jumpPullText, jumpSetSlug, withFingerprints } from './jumpLists';
-import { type Activity, mailboxActivity, withoutNames } from './mailboxActivity';
+import { type Activity, sharedActivity, withoutNames } from './mailboxActivity';
 import { askedMailbox, MailboxAdmin } from './mailboxAdmin';
 import { mailboxRecords, type Records } from './mailboxArchive';
-import { wazuhReader } from './wazuhReader';
+import { WazuhError, wazuhReader } from './wazuhReader';
 import { deleteServer, jumpListsOf, refuseServer, serverDeleteMessage, type ServerFile, serverDeletePullText, serverFileName, serverMessage, serverPullText, serverSlug } from './clusterServers';
 import { type ClusterOverview, prometheusQuery, type Query, readOverview } from './clusterOverview';
 import { NAMESPACE_NAME, type NamespaceLive, readNamespace } from './clusterNamespace';
@@ -114,7 +114,8 @@ async function readNetwork(kc: KubeConfig, query?: Query): Promise<ClusterNetwor
  *   GET /api/cluster/namespaces/:ns/objects   K8sObjects: workloads, services, ingresses, pods, jobs, config maps,
  *                               autoscalers, network policies, connected (ingress → service → workload → pods); 15 s
  *   GET /api/cluster/zone       ZoneView: the zone as the OpenNebula host publishes it (topology.json in the ConfigMap
- *                               refresquito-topology of this namespace, every 5 min); read-only
+ *                               refresquito-topology of this namespace, every 5 min); read-only.
+ *                               The text of the alerts of an archive only for backstage-admin
  *   GET /api/cluster/actions[?entity=<ref>]   { allowed, groups, owners, log }: whether the user may act (on that
  *                               entity, as its owner when console.actions.owners), and the last actions
  *   GET  /api/cluster/apps/:app        ArgoAppView: deployments (history), state and resources of an Argo CD application
@@ -486,8 +487,9 @@ export default createBackendPlugin({
         });
 
         router.get('/zone', async (req, res) => {
+          let admin: boolean;
           try {
-            await httpAuth.credentials(req, { allow: ['user'] });
+            ({ admin } = await actor(req));
           } catch {
             res.status(401).json({ error: 'Sign in to read the zone' });
             return;
@@ -502,7 +504,7 @@ export default createBackendPlugin({
               res.status(404).json({ error: `The host has not published topology.json in ${zoneConfigMap} yet (opennebula: topology-publish).` });
               return;
             }
-            res.json(zone);
+            res.json(admin ? zone : zoneForReaders(zone));
           } catch (e) {
             logger.error(`cluster zone: ${(e as Error).message}`);
             res.status(502).json({ error: `The zone could not be read: ${(e as Error).message}` });
@@ -891,15 +893,17 @@ export default createBackendPlugin({
               no(502, 'The files of the mailboxes cannot be read now: try again later.');
             }
           });
+        const activity = sharedActivity();
         ofMailbox('activity', async ({ zone, programme, days }, { vm, programmes }, admin): Promise<Activity> => {
-          const search = wazuhReader(config, zone);
+          const search = wazuhReader(config, zone, logger);
           if (!search) return { known: false, why: 'not-configured' };
           if (!vm) throw new Error(`no file of the mailbox of ${zone} says its name`);
           try {
-            const seen = await mailboxActivity(search, { vm, programmes, programme, days });
+            const seen = await activity(search, { vm, programmes, programme, days });
             return admin ? seen : withoutNames(seen);
           } catch (e) {
-            logger.warn(`cluster: mailboxes: ${(e as Error).message}`);
+            // the reader has said the ones of its own
+            if (!(e instanceof WazuhError)) logger.warn(`cluster: mailboxes: ${(e as Error).message}`);
             return { known: false, why: 'unreachable' };
           }
         });

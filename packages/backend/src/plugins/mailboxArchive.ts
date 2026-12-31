@@ -1,6 +1,7 @@
 /**
  * The archive of an SFTP mailbox, that the backup server of each programme keeps. Its host brings it in two ways:
- * - how the archive is (`archive` of the backup server in topology.json), which everybody who opens the console may see;
+ * - how the archive is (`archive` of the backup server in topology.json), which everybody who opens the console may see, but
+ *   for the text of its alerts (withoutTexts);
  * - its last files, with names and people, in a Secret of the namespace of Backstage for each programme,
  *   mailbox-records-<zone>-<programme>, key records.json: only for platform administrators.
  * Both are data of another machine: only the fields known here stay, and one of another type is left out, not known.
@@ -18,7 +19,7 @@ export type ServerArchive = {
 export type RecordState = 'delivered' | 'taken' | 'deleted' | 'infected' | 'refused';
 export type ArchiveRecord = {
   series: number; seq: number; at?: string; channel?: string; name?: string; user?: string; size?: number; state?: RecordState;
-  sha256?: string | null; copy_sha256?: string | null; events?: Array<{ at?: string; what?: string; user?: string }>;
+  sha256?: string | null; copy_sha256?: string | null; /** 50 at most */ events?: Array<{ at?: string; what: string; user?: string }>; /** some of its events were left out */ cut?: true;
 };
 /**
  * why: none, the host has written nothing yet · forbidden, this Backstage may not read that Secret · damaged, it cannot be used ·
@@ -49,7 +50,7 @@ const archive = fields({
   at: moment, last_contact: orNull(moment), last_record: orNull(moment), waiting: orNull(number), series: orNull(number), seq: orNull(number),
   stopped: orNull(fields({ reason: cutAt(100), detail: cutAt(500), since: moment })),
   bytes: orNull(number), limit_gb: orNull(number), keep_days: orNull(number), keep_wanted: orNull(number), full_on: orNull(day),
-  collected: flag, verified: orNull(moment), alerts: listOf(cutAt(500), MAX_ALERTS), max_limit_gb: orNull(number), max_keep_days: orNull(number),
+  collected: flag, verified: orNull(moment), alerts: listOf(cutAt(800), MAX_ALERTS), max_limit_gb: orNull(number), max_keep_days: orNull(number),
 });
 /** The archive as a backup server reports it; undefined when it says nothing of it. */
 export function serverArchive(raw: unknown): ServerArchive | undefined {
@@ -57,11 +58,29 @@ export function serverArchive(raw: unknown): ServerArchive | undefined {
   return seen && Object.keys(seen).length ? seen : undefined;
 }
 
-const record = fields({
+/**
+ * For who only reads: that there is an alert and which one, and why it stopped. Their text is of the backup server, for who
+ * looks after it: it may have addresses and paths.
+ */
+export function withoutTexts(a: ServerArchive): ServerArchive {
+  const reason = /^[a-z][a-z-]{0,39}$/.exec(a.stopped?.reason ?? '')?.[0];
+  return {
+    ...a,
+    ...(a.stopped ? { stopped: reason ? { reason } : {} } : {}),
+    ...(a.alerts ? { alerts: a.alerts.map(t => /^ALERT archive-[a-z][a-z-]{0,39}(?= |$)/.exec(t)?.[0] ?? 'ALERT') } : {}),
+  };
+}
+
+const recordFields = fields({
   series: number, seq: number, at: moment, channel: upTo(64), name: upTo(255), user: upTo(100), size: number,
   state: oneOf('delivered', 'taken', 'deleted', 'infected', 'refused'), sha256: orNull(digest), copy_sha256: orNull(digest),
-  events: listOf(fields({ at: moment, what: cutAt(200), user: upTo(100) }), MAX_EVENTS),
+  events: listOf(fields({ at: moment, what: cutAt(200), user: upTo(100) }, 'what'), MAX_EVENTS),
 });
+const record: Rule = v => {
+  const seen = recordFields(v) as ArchiveRecord | undefined;
+  const sent = (v as { events?: unknown } | null)?.events;
+  return seen?.events && seen.events.length < (sent as unknown[]).length ? { ...seen, cut: true } : seen;
+};
 
 /** The list of a Secret, the newest record first; undefined when it cannot be used. */
 export function recordsOf(data: Record<string, string> | undefined): Extract<Records, { known: true }> | undefined {

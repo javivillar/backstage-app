@@ -3,36 +3,50 @@
  * (files/vm_images_rules.xml) that came from the VM of that mailbox. The figures are counted by the indexer, over all the
  * alerts, and the events are only the newest ones.
  *
- * What nobody counted is not a 0. A VM that sent nothing at all in that time (its agent is off, or lost its manager) looks the
- * same as a quiet one, so then no figure is given. `delivered` is never given: the mailbox says it (SEALED and ACCEPTED, in
+ * What nobody counted is not a 0. A VM that Wazuh does not hear now (its agent is off, or lost its manager) looks the same as a
+ * quiet one: then what was counted is the least that there was, and a 0 is not given. `delivered` is never given: the mailbox says it (SEALED and ACCEPTED, in
  * its journal), but no rule of Wazuh takes those lines yet; the clean ones say scanned, which is before.
  */
-import type { WazuhSearch } from './wazuhReader';
+import { COLLECTOR } from '@internal/backstage-plugin-mailbox-common';
+import { WazuhError, type WazuhSearch } from './wazuhReader';
 
 /**
  * clean: scanned, nothing found · infected · notScanned: refused, because it could not be scanned · vanished: the upload went
  * away before its scan · refused: a sign-in · blocked: an address · login · error: of SFTPGo · warning: of the boot of the VM
  */
 export type ActivityKind = 'clean' | 'infected' | 'notScanned' | 'vanished' | 'refused' | 'blocked' | 'login' | 'error' | 'warning';
-export type ActivityEvent = { at: string; kind: ActivityKind; /** none: it is of the whole mailbox */ programme?: string; /** without the programme, when that is known */ user?: string; ip?: string; channel?: string; file?: string; detail?: string };
+export type ActivityEvent = { at: string; kind: ActivityKind; /** none: it is of the whole mailbox */ programme?: string; /** without the programme, when that is known */ user?: string; ip?: string; channel?: string; file?: string; /** the name goes on: only its start is known */ fileCut?: true; detail?: string };
 export type Activity =
   | { known: false; why: 'not-configured' | 'unreachable' }
   | {
     known: true; since: string;
-    /** the last alert of that VM in 7 days, of any rule; null: none, so Wazuh does not hear it */
+    /** the last alert that came from that VM in 7 days, of any rule; null: none, so Wazuh does not hear it */
     heard: string | null;
-    /** a figure that is missing is not known */
+    /** Wazuh does not hear that VM now: there may be more than the figures say */
+    atLeast?: true;
+    /** a figure that is missing is not known. refused: tries, one for each key that a client offers; it is not people */
     delivered?: number; refused?: number; infected?: number;
     /** addresses, not times; always of the whole mailbox */
     blocked?: number;
-    events: ActivityEvent[];
+    /** the newest ones, 200 at most; cut: there are more */
+    events?: ActivityEvent[];
+    cut?: true;
+    /** there is no "events": they do not fit in an answer of Wazuh, or it did not give them */
+    eventsMissing?: 'too-large' | 'unreachable';
   };
 export type ActivityAsk = { /** the name of its VM, that is the one of its agent */ vm: string; /** all the ones of the mailbox */ programmes: string[]; /** only this one, with what is of the whole mailbox */ programme?: string; days: 1 | 7 };
 
 const MAX_EVENTS = 200;
 const DAY_MS = 86_400_000;
 const HEARD_DAYS = 7;
+/** An agent that was heard later than this is there. */
+const HEARD_MS = 2 * 3_600_000;
+/** The answer of Wazuh is shared for this time. */
+const KEEP_MS = 60_000;
+/** The boot of a VM writes some lines at most. */
+const MAX_WARNINGS = 50;
 
+const WARNING = '100719';
 /** The rules that alert. A burst (100708, 100709, 100715) takes the place of the alert of its last line, so it counts as one. */
 const KINDS = new Map<string, ActivityKind>([
   ['100702', 'clean'],
@@ -43,42 +57,58 @@ const KINDS = new Map<string, ActivityKind>([
   ['100713', 'blocked'],
   ['100716', 'login'],
   ['100717', 'error'],
-  ['100719', 'warning'],
+  [WARNING, 'warning'],
 ]);
 const rulesOf = (kind: ActivityKind) => ({ terms: { 'rule.id': [...KINDS].filter(([, k]) => k === kind).map(([id]) => id) } });
 
 /** Everything that says who: the scan has the login in dstuser, SFTPGo in username. */
 const LOGINS = ['data.dstuser', 'data.username'];
-const FIELDS = ['timestamp', 'agent.name', 'rule.id', 'full_log', 'data.srcip', ...LOGINS, 'data.error', 'data.message', 'data.method',
-  'data.sftpscan.path', 'data.sftpscan.detail', 'data.sftpscan.quarantine'];
+const ALWAYS = ['timestamp', 'agent.name', 'rule.id'];
+const FIELDS = [...ALWAYS, 'data.srcip', ...LOGINS, 'data.error', 'data.message', 'data.method', 'data.sftpscan.path', 'data.sftpscan.detail', 'data.sftpscan.quarantine'];
+/** What the manager itself says of an agent, under its name: that it is gone, or what is known of its packages. */
+const OF_THE_MANAGER = [{ terms: { 'rule.id': ['504', '505', '506'] } }, { terms: { location: ['wazuh-monitord', 'wazuh-remoted', 'vulnerability-detector'] } }];
 
-export function activityQuery({ vm, programme, days }: ActivityAsk, now: number): Record<string, unknown> {
+/**
+ * The three searches. The figures have no alert in them, so nothing that a client writes makes them too large; the whole line is
+ * long, and it is asked only for the warnings of the boot, that nobody from outside writes.
+ */
+export function activityQueries({ vm, programmes, programme, days }: ActivityAsk, now: number): Record<'figures' | 'events' | 'warnings', Record<string, unknown>> {
   const from = (d: number) => ({ range: { timestamp: { gte: new Date(now - d * DAY_MS).toISOString(), format: 'strict_date_optional_time' } } });
-  const asked = { bool: {
+  // the whole name of the VM: it has the zone and the segregation, so it is of no other mailbox
+  const ofVm = { term: { 'agent.name': vm } };
+  const asked = (ids: string[]) => ({ bool: {
     filter: [
+      ofVm,
       from(days),
-      { terms: { 'rule.id': [...KINDS.keys()] } },
+      { terms: { 'rule.id': ids } },
       // the dot too: "sirtap" is not "sirtap2". What has no login is of everybody
       ...(programme ? [{ bool: { should: [...LOGINS.map(f => ({ prefix: { [f]: `${programme}.` } })), { bool: { must_not: LOGINS.map(field => ({ exists: { field } })) } }], minimum_should_match: 1 } }] : []),
     ],
-    // a connection that never tried to sign in (a probe of the port) was not refused
-    must_not: [{ term: { 'data.login_type': 'no_auth_tried' } }],
-  } };
+    must_not: [
+      // a connection that never tried to sign in (a probe of the port) was not refused; SFTPGo has written it in two ways
+      { terms: { 'data.login_type': ['no_auth_tried', 'no_auth_tryed'] } },
+      // the backup server signs in every minute: it would leave no place for anything else
+      { bool: { filter: [{ term: { 'rule.id': '100716' } }, { terms: { 'data.username': programmes.map(p => `${p}.${COLLECTOR}`) } }] } },
+    ],
+  } });
+  const alerts = (ids: string[], size: number, fields: string[]) => ({
+    size, sort: [{ timestamp: 'desc' }], _source: fields, query: asked(ids), aggs: { matched: { filter: { match_all: {} } } },
+  });
   return {
-    size: MAX_EVENTS,
-    sort: [{ timestamp: 'desc' }],
-    _source: FIELDS,
-    // the whole name of the VM: it has the zone and the segregation, so it is of no other mailbox
-    query: { bool: { filter: [{ term: { 'agent.name': vm } }, from(HEARD_DAYS)] } },
-    post_filter: asked,
-    aggs: {
-      heard: { max: { field: 'timestamp' } },
-      asked: { filter: asked, aggs: {
-        refused: { filter: rulesOf('refused') },
-        infected: { filter: rulesOf('infected') },
-        blocked: { filter: rulesOf('blocked'), aggs: { addresses: { cardinality: { field: 'data.srcip' } } } },
-      } },
+    figures: {
+      size: 0,
+      query: { bool: { filter: [ofVm, from(HEARD_DAYS)] } },
+      aggs: {
+        heard: { filter: { bool: { must_not: OF_THE_MANAGER } }, aggs: { last: { max: { field: 'timestamp' } } } },
+        asked: { filter: asked([...KINDS.keys()]), aggs: {
+          refused: { filter: rulesOf('refused') },
+          infected: { filter: rulesOf('infected') },
+          blocked: { filter: rulesOf('blocked'), aggs: { addresses: { cardinality: { field: 'data.srcip' } } } },
+        } },
+      },
     },
+    events: alerts([...KINDS.keys()].filter(id => id !== WARNING), MAX_EVENTS, FIELDS),
+    warnings: alerts([WARNING], MAX_WARNINGS, [...ALWAYS, 'full_log']),
   };
 }
 
@@ -89,18 +119,27 @@ const timeOf = (v: unknown) => {
   const ms = typeof v === 'string' || typeof v === 'number' ? new Date(v).getTime() : NaN;
   return Number.isNaN(ms) ? undefined : new Date(ms).toISOString();
 };
-/** The mailbox writes a name with a space or a strange character as JSON, in quotes. */
-const unquoted = (v: unknown) => {
-  if (typeof v !== 'string' || !v.startsWith('"')) return v;
-  try {
-    return JSON.parse(v) as unknown;
-  } catch {
-    return v;
+/**
+ * The path of a file: the mailbox writes one with a space or a strange character as JSON, in quotes. The decoder of wazuh-oneke
+ * ends it at the first " size=", that may be in the name: then the quotes do not close, and only the start is known.
+ */
+function pathOf(v: unknown): { path?: string; cut?: true } {
+  if (typeof v !== 'string' || !v.startsWith('"')) return { path: text(v, 1000) };
+  for (const [json, cut] of [[v, undefined], [`${v}"`, true]] as const) {
+    try {
+      return { path: text(JSON.parse(json), 1000), ...(cut ? { cut } : {}) };
+    } catch {
+      // the next one
+    }
   }
-};
+  return { path: text(v.slice(1), 1000), cut: true };
+}
 
 function detailOf(kind: ActivityKind, alert: unknown): string | undefined {
   if (kind === 'infected' || kind === 'notScanned') {
+    // the decoder takes the reason from the first " detail=", that may be in the name of the file too: who sends it would write it
+    const raw = at(alert, 'data', 'sftpscan', 'path');
+    if (pathOf(raw).cut || (typeof raw === 'string' && raw.includes(' detail='))) return undefined;
     const quarantine = at(alert, 'data', 'sftpscan', 'quarantine');
     // a path when it was kept, and a word when it was not
     const lost = typeof quarantine === 'string' && !quarantine.startsWith('/') ? `quarantine: ${quarantine}` : undefined;
@@ -119,17 +158,17 @@ export function eventOf(alert: unknown, { vm, programmes }: Pick<ActivityAsk, 'v
   const kind = KINDS.get(String(at(alert, 'rule', 'id')));
   const when = timeOf(at(alert, 'timestamp'));
   if (!kind || !when || at(alert, 'agent', 'name') !== vm) return undefined;
-  const login = text(unquoted(at(alert, 'data', 'dstuser') ?? at(alert, 'data', 'username')), 100);
+  const login = text(at(alert, 'data', 'dstuser') ?? at(alert, 'data', 'username'), 100);
   const dot = login?.indexOf('.') ?? -1;
   // only one that is there: "john.smith", tried by somebody, is not the programme "john"
   const programme = login && programmes.includes(login.slice(0, Math.max(dot, 0))) ? login.slice(0, dot) : undefined;
-  const path = text(unquoted(at(alert, 'data', 'sftpscan', 'path')), 1000);
+  const { path, cut } = pathOf(at(alert, 'data', 'sftpscan', 'path'));
   const [, channel, name] = /^\/(?:send|receive)\/([^/]+)\/([^/]+)$/.exec(path ?? '') ?? [];
   const found = {
     at: when, kind, programme,
     user: login && programme ? login.slice(dot + 1) || undefined : login,
     ip: text(at(alert, 'data', 'srcip'), 64),
-    channel, file: name ?? path,
+    channel, file: name ?? path, fileCut: cut,
     detail: detailOf(kind, alert),
   };
   return Object.fromEntries(Object.entries(found).filter(([, v]) => v !== undefined)) as ActivityEvent;
@@ -140,23 +179,59 @@ const count = (v: unknown) => {
   return v as number;
 };
 
-export async function mailboxActivity(search: WazuhSearch, ask: ActivityAsk, now = Date.now()): Promise<Activity> {
-  const { hits, aggregations } = await search(activityQuery(ask, now));
-  const since = new Date(now - ask.days * DAY_MS).toISOString();
-  const last = at(aggregations, 'heard', 'value');
+type Figures = { heard: string | null; atLeast?: true; refused?: number; infected?: number; blocked?: number };
+function figuresOf(aggregations: Record<string, unknown>, now: number): Figures {
+  const last = at(aggregations, 'heard', 'last', 'value');
   const heard = typeof last === 'number' ? timeOf(last) ?? null : null;
-  const events = hits.map(h => eventOf(h, ask)).filter((e): e is ActivityEvent => !!e).slice(0, MAX_EVENTS);
-  if (!heard || heard < since) return { known: true, since, heard, events };
+  const listening = typeof last === 'number' && now - last <= HEARD_MS;
   const figure = (name: string, ...path: string[]) => count(at(aggregations, 'asked', name, ...path));
-  const [bans, addresses] = [figure('blocked', 'doc_count'), figure('blocked', 'addresses', 'value')];
-  return {
-    known: true, since, heard, refused: figure('refused', 'doc_count'), infected: figure('infected', 'doc_count'),
-    // blocked, but no alert says which address: how many is not known
-    ...(bans && !addresses ? {} : { blocked: addresses }),
-    events,
+  const [refused, infected, bans, addresses] = [figure('refused', 'doc_count'), figure('infected', 'doc_count'), figure('blocked', 'doc_count'), figure('blocked', 'addresses', 'value')];
+  // blocked, but no alert says which address: how many is not known
+  const counted = Object.entries({ refused, infected, blocked: bans && !addresses ? undefined : addresses }).filter(([, n]) => n !== undefined && (listening || n > 0));
+  return { heard, ...(!listening && counted.length ? { atLeast: true } : {}), ...Object.fromEntries(counted) };
+}
+
+type Listed = Pick<Extract<Activity, { known: true }>, 'events' | 'cut' | 'eventsMissing'>;
+async function eventsOf(answers: Array<ReturnType<WazuhSearch>>, ask: ActivityAsk): Promise<Listed> {
+  try {
+    const all = await Promise.all(answers);
+    const events = all.flatMap(a => a.hits).map(h => eventOf(h, ask)).filter((e): e is ActivityEvent => !!e)
+      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, MAX_EVENTS);
+    const matched = all.reduce((sum, a) => sum + count(at(a.aggregations, 'matched', 'doc_count')), 0);
+    return { events, ...(matched > events.length ? { cut: true } : {}) };
+  } catch (e) {
+    return { eventsMissing: e instanceof WazuhError && e.tooLarge ? 'too-large' : 'unreachable' };
+  }
+}
+
+/** It throws when there are no figures; without the events it still gives them. */
+export async function mailboxActivity(search: WazuhSearch, ask: ActivityAsk, now = Date.now()): Promise<Activity> {
+  const { figures, events, warnings } = activityQueries(ask, now);
+  const [{ aggregations }, listed] = await Promise.all([search(figures), eventsOf([search(events), search(warnings)], ask)]);
+  return { known: true, since: new Date(now - ask.days * DAY_MS).toISOString(), ...figuresOf(aggregations, now), ...listed };
+}
+
+/**
+ * The same answer for all who ask in a minute, whole: with the names. What a reader must not see is cut by who gives it, after
+ * this. A failure is not kept.
+ */
+export function sharedActivity() {
+  const kept = new Map<string, { at: number; value: Promise<Activity> }>();
+  return (search: WazuhSearch, ask: ActivityAsk): Promise<Activity> => {
+    const now = Date.now();
+    for (const [k, { at: then }] of kept) if (now - then >= KEEP_MS) kept.delete(k);
+    const key = JSON.stringify([ask.vm, ask.programme ?? null, ask.days]);
+    const hit = kept.get(key);
+    if (hit) return hit.value;
+    const mine = { at: now, value: mailboxActivity(search, ask, now) };
+    kept.set(key, mine);
+    mine.value.catch(() => {
+      if (kept.get(key) === mine) kept.delete(key);
+    });
+    return mine.value;
   };
 }
 
 /** For who only reads: the figures, and of each event when, what and of which programme. No name, file, address or text. */
 export const withoutNames = (a: Activity): Activity =>
-  a.known ? { ...a, events: a.events.map(e => ({ at: e.at, kind: e.kind, ...(e.programme ? { programme: e.programme } : {}) })) } : a;
+  a.known && a.events ? { ...a, events: a.events.map(e => ({ at: e.at, kind: e.kind, ...(e.programme ? { programme: e.programme } : {}) })) } : a;
