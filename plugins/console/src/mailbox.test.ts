@@ -136,6 +136,11 @@ describe('a change that the host has not read yet', () => {
     delete v.parts!.sirtap;
     s = behind(mailboxFiles(), v);
     expect([s.config.state, of(s, 'sirtap').level]).toEqual(['unknown', 'unknown']);
+    // in neither of the two: the cut may have left it out
+    const gone = mailboxFiles();
+    delete gone.parts.sirtap;
+    s = behind(gone, v);
+    expect(s.config.state).toBe('unknown');
     // the files of before: the host may have read newer ones
     const old = mailboxFiles();
     old.parts.sirtap.digest = '2b';

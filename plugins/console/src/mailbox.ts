@@ -176,8 +176,10 @@ function seenBy(files: MailboxFiles | undefined, view: MailboxView | undefined, 
   if (!files || !view?.parts) return 'unknown';
   const mine = own(files.parts, part) as MailboxPart | undefined;
   const hosted = own(view.parts, part);
+  // the cut may have left it out
+  if (!hosted && view.cut) return 'unknown';
   if (!mine) return hosted?.git ? 'behind' : 'read';
-  if (!hosted) return view.cut ? 'unknown' : 'behind';
+  if (!hosted) return 'behind';
   if (hosted.git === null) {
     if (hosted.published || unusedBy(hosted, fileOf(view, part), false)) return 'read';
     return view.cut ? 'unknown' : 'behind';
