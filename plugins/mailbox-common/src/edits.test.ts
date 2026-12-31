@@ -1,0 +1,303 @@
+import cases from './cases.json';
+import { applyEdits, titleOf } from './edits';
+import { problems } from './rules';
+import { Edit, MailboxFile, ProgrammeFile, ZoneFile } from './types';
+
+const texts = cases.cases.find(c => c.name === 'the example')!
+  .texts as unknown as Record<string, string>;
+const zone = (): ZoneFile => JSON.parse(texts.zone);
+const sirtap = (): ProgrammeFile => JSON.parse(texts.sirtap);
+const key = (JSON.parse(texts.cistest) as ProgrammeFile).users!.mlopez.keys[0];
+
+/** The file after the edits; the one given must be the same as before. */
+function after<T extends MailboxFile>(file: T, ...edits: Edit[]): T {
+  const before = JSON.stringify(file);
+  const sent = JSON.stringify(edits);
+  const result = applyEdits(file, edits);
+  expect(JSON.stringify(file)).toBe(before);
+  expect(JSON.stringify(edits)).toBe(sent);
+  if (!('file' in result)) throw new Error(JSON.stringify(result));
+  return result.file;
+}
+
+describe('applyEdits', () => {
+  it('adds a user and puts it in its channels', () => {
+    const file = after(sirtap(), {
+      kind: 'user.add',
+      name: 'ana',
+      keys: [key],
+      channels: { orders: 'rw' },
+    });
+    const expected = sirtap();
+    expected.users!.ana = { keys: [key] };
+    expected.channels!.orders.members.ana = 'rw';
+    expect(file).toEqual(expected);
+    expect(problems({ zone: zone(), sirtap: file })).toEqual({});
+  });
+
+  it('adds and removes a key', () => {
+    const [old] = sirtap().users!.jperez.keys;
+    const both = after(sirtap(), {
+      kind: 'user.key.add',
+      name: 'jperez',
+      key,
+    });
+    expect(both.users!.jperez.keys).toEqual([old, key]);
+    const one = after(both, {
+      kind: 'user.key.remove',
+      name: 'jperez',
+      index: 0,
+    });
+    expect(one.users!.jperez.keys).toEqual([key]);
+  });
+
+  it('removes a user, also from its channels', () => {
+    const file = after(sirtap(), { kind: 'user.remove', name: 'jperez' });
+    expect(Object.keys(file.users!)).toEqual(['app-orders']);
+    expect(file.channels!.orders.members).toEqual({ 'app-orders': 'r' });
+    expect(problems({ zone: zone(), sirtap: file })).toEqual({});
+  });
+
+  it('adds, changes and removes a channel', () => {
+    const added = after(sirtap(), {
+      kind: 'channel.add',
+      name: 'drawings',
+      quota_mb: 500,
+      keep_hours: 24,
+      members: { jperez: 'w' },
+    });
+    expect(added.channels!.drawings).toEqual({
+      quota_mb: 500,
+      keep_hours: 24,
+      members: { jperez: 'w' },
+    });
+    const changed = after(added, {
+      kind: 'channel.change',
+      name: 'drawings',
+      quota_mb: 600,
+      max_file_mb: 200,
+    });
+    expect(changed.channels!.drawings).toEqual({
+      quota_mb: 600,
+      max_file_mb: 200,
+      keep_hours: 24,
+      members: { jperez: 'w' },
+    });
+    expect(
+      after(changed, { kind: 'channel.remove', name: 'drawings' }),
+    ).toEqual(sirtap());
+  });
+
+  it('sets and removes a member', () => {
+    const file = after(
+      sirtap(),
+      {
+        kind: 'member.set',
+        channel: 'orders',
+        name: 'app-orders',
+        permission: 'rw',
+      },
+      { kind: 'member.remove', channel: 'orders', name: 'jperez' },
+    );
+    expect(file.channels!.orders.members).toEqual({ 'app-orders': 'rw' });
+  });
+
+  it('changes only the given fields of the archive, or makes it', () => {
+    const file = after(sirtap(), { kind: 'archive.set', keep_days: 30 });
+    expect(file.archive).toEqual({ ...sirtap().archive, keep_days: 30 });
+    const { archive, users, channels, ...bare } = sirtap();
+    expect(
+      after(bare as ProgrammeFile, { kind: 'archive.set', ...archive! })
+        .archive,
+    ).toEqual(archive);
+  });
+
+  it('sets the space: a programme that is not named is out, the others keep their order', () => {
+    const limits_mb = { new: 5, sirtap: 7 };
+    const file = after(zone(), { kind: 'space.set', limits_mb });
+    expect(JSON.stringify(file.limits_mb)).toBe('{"sirtap":7,"new":5}');
+  });
+
+  it('starts from a file with no users and no channels', () => {
+    const { users, channels, ...bare } = sirtap();
+    const file = after(
+      bare as ProgrammeFile,
+      { kind: 'user.add', name: 'ana', keys: [key] },
+      { kind: 'channel.add', name: 'c', quota_mb: 1, members: { ana: 'w' } },
+    );
+    expect(problems({ zone: zone(), sirtap: file })).toEqual({});
+  });
+
+  it('takes nothing from an edit but its own fields', () => {
+    const file = after(sirtap(), {
+      kind: 'channel.change',
+      name: 'orders',
+      quota_mb: 5,
+      members: { x: 'w' },
+      extra: 1,
+    } as Edit);
+    const expected = sirtap();
+    expected.channels!.orders.quota_mb = 5;
+    expect(file).toEqual(expected);
+  });
+
+  it('a name such as __proto__ goes in the file, so that the rules refuse it', () => {
+    const file = after(sirtap(), {
+      kind: 'user.add',
+      name: '__proto__',
+      keys: [key],
+    });
+    expect(problems({ zone: zone(), sirtap: file }).sirtap[0].key).toBe(
+      'user.badName',
+    );
+  });
+
+  const user = { keys: [key] };
+  const channel = { quota_mb: 1, members: {} };
+  it.each<[string, Edit]>([
+    ['edit.userExists', { kind: 'user.add', name: 'jperez', ...user }],
+    [
+      'edit.noChannel',
+      { kind: 'user.add', name: 'ana', ...user, channels: { gone: 'r' } },
+    ],
+    ['edit.noUser', { kind: 'user.key.add', name: 'constructor', key }],
+    ['edit.noUser', { kind: 'user.key.remove', name: 'gone', index: 0 }],
+    ['edit.noKey', { kind: 'user.key.remove', name: 'jperez', index: 1 }],
+    ['edit.noKey', { kind: 'user.key.remove', name: 'jperez', index: -1 }],
+    ['edit.noUser', { kind: 'user.remove', name: 'gone' }],
+    ['edit.channelExists', { kind: 'channel.add', name: 'orders', ...channel }],
+    ['edit.noChannel', { kind: 'channel.change', name: 'gone' }],
+    ['edit.noChannel', { kind: 'channel.remove', name: 'gone' }],
+    [
+      'edit.noChannel',
+      { kind: 'member.set', channel: 'gone', name: 'jperez', permission: 'r' },
+    ],
+    [
+      'edit.noUser',
+      { kind: 'member.set', channel: 'orders', name: 'gone', permission: 'r' },
+    ],
+    [
+      'edit.noChannel',
+      { kind: 'member.remove', channel: 'gone', name: 'jperez' },
+    ],
+    [
+      'edit.noMember',
+      { kind: 'member.remove', channel: 'orders', name: 'toString' },
+    ],
+    ['edit.wrongFile', { kind: 'space.set', limits_mb: {} }],
+    ['edit.unknown', { kind: 'other' } as unknown as Edit],
+    ['edit.unknown', null as unknown as Edit],
+  ])('%s: %j', (problem, edit) => {
+    const file = sirtap();
+    expect(
+      applyEdits(file, [{ kind: 'archive.set', keep_days: 1 }, edit]),
+    ).toEqual({ problem: expect.objectContaining({ key: problem }), index: 1 });
+    expect(file).toEqual(sirtap());
+  });
+
+  it('says which edit has its object gone by an earlier one', () => {
+    expect(
+      applyEdits(sirtap(), [
+        { kind: 'user.remove', name: 'jperez' },
+        {
+          kind: 'member.set',
+          channel: 'orders',
+          name: 'jperez',
+          permission: 'w',
+        },
+      ]),
+    ).toEqual({
+      problem: { key: 'edit.noUser', vars: { name: 'jperez' } },
+      index: 1,
+    });
+  });
+
+  it('refuses an edit of a programme in zone.json', () => {
+    expect(
+      applyEdits(zone(), [{ kind: 'user.add', name: 'ana', keys: [key] }]),
+    ).toEqual({ problem: { key: 'edit.wrongFile' }, index: 0 });
+  });
+});
+
+describe('titleOf', () => {
+  it.each<[string, Edit]>([
+    [
+      '[new user] [can send] sirtap: Add ana: sends in orders',
+      { kind: 'user.add', name: 'ana', keys: [], channels: { orders: 'w' } },
+    ],
+    [
+      '[new user] sirtap: Add ana: takes in orders',
+      { kind: 'user.add', name: 'ana', keys: [], channels: { orders: 'r' } },
+    ],
+    [
+      '[new user] [can send] sirtap: Add ana to 2 channels',
+      {
+        kind: 'user.add',
+        name: 'ana',
+        keys: [],
+        channels: { a: 'r', b: 'rw' },
+      },
+    ],
+    ['[new user] sirtap: Add ana', { kind: 'user.add', name: 'ana', keys: [] }],
+    ['sirtap: Add a key to ana', { kind: 'user.key.add', name: 'ana', key }],
+    [
+      'sirtap: Remove a key of ana',
+      { kind: 'user.key.remove', name: 'ana', index: 0 },
+    ],
+    ['sirtap: Remove the user ana', { kind: 'user.remove', name: 'ana' }],
+    [
+      '[can send] sirtap: New channel c',
+      { kind: 'channel.add', name: 'c', quota_mb: 1, members: { a: 'w' } },
+    ],
+    [
+      'sirtap: New channel c',
+      { kind: 'channel.add', name: 'c', quota_mb: 1, members: { a: 'r' } },
+    ],
+    ['sirtap: Change the channel c', { kind: 'channel.change', name: 'c' }],
+    ['sirtap: Remove the channel c', { kind: 'channel.remove', name: 'c' }],
+    [
+      '[can send] sirtap: ana sends and takes in c',
+      { kind: 'member.set', channel: 'c', name: 'ana', permission: 'rw' },
+    ],
+    [
+      'sirtap: ana takes in c',
+      { kind: 'member.set', channel: 'c', name: 'ana', permission: 'r' },
+    ],
+    [
+      'sirtap: Take ana out of c',
+      { kind: 'member.remove', channel: 'c', name: 'ana' },
+    ],
+    ['sirtap: Change the archive', { kind: 'archive.set', keep_days: 1 }],
+  ])('%s', (title, edit) => {
+    expect(titleOf('sirtap', [edit])).toBe(title);
+  });
+
+  it('of the space', () => {
+    expect(titleOf('zone', [{ kind: 'space.set', limits_mb: {} }])).toBe(
+      'zone: Change the space of the programmes',
+    );
+  });
+
+  it('of several edits has each mark once', () => {
+    const add = (name: string): Edit => ({
+      kind: 'user.add',
+      name,
+      keys: [],
+      channels: { orders: 'w' },
+    });
+    expect(
+      titleOf('sirtap', [
+        { kind: 'user.remove', name: 'x' },
+        add('a'),
+        add('b'),
+      ]),
+    ).toBe('[new user] [can send] sirtap: 3 changes');
+  });
+
+  it('never has a name that could not be one', () => {
+    const name = '@someone';
+    expect(titleOf('sirtap', [{ kind: 'user.remove', name }])).toBe(
+      'sirtap: Remove the user (…)',
+    );
+  });
+});
