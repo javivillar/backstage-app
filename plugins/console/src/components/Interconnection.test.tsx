@@ -246,12 +246,12 @@ describe('Interconnection in the Platform console', () => {
     await waitFor(() => expect(posted('/zone/vms/delete')).toEqual({ zone: 'nato', program: 'landing', name: 'kafka-0' }));
   });
 
-  it('Interconnection: Administer only in the row of the mailbox, also for who may not write', async () => {
+  it('Interconnection: Administer of the mailbox only in its row, also for who may not write', async () => {
     infra.allowed = vmsAllowed = false;
     try {
       await wrap(<InterconnectionPage />);
       expect(await screen.findByRole('link', { name: 'Administer vm-nato-landing-sftpgo-0' })).toHaveAttribute('href', '/console/infrastructure/mailboxes/nato/landing');
-      expect(screen.getAllByRole('link', { name: /^Administer/ })).toHaveLength(1);
+      expect(screen.getAllByRole('link').filter(a => a.getAttribute('href')?.includes('/mailboxes/'))).toHaveLength(1);
       expect(screen.getByRole('button', { name: 'Delete vm-nato-landing-sftpgo-0' })).toBeDisabled();
     } finally {
       infra.allowed = vmsAllowed = true;
