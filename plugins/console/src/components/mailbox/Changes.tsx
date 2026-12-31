@@ -11,7 +11,7 @@ import { useRq } from '../../theme/consoleTheme';
 import { PendingChanges } from '../PendingChanges';
 import { choose, EmptyState, Id, Pill, Section } from '../ui';
 import { Count, failureOf, PullLink, RestoreWhy, Sending, useBasket } from './Basket';
-import { filePath, PullTitle, Say, TwoColumns, useFocusHere } from './formParts';
+import { filePath, PullTitle, Say, TwoColumns, useFocusHere, OFF } from './formParts';
 import { useFormat } from './parts';
 
 /**
@@ -158,7 +158,7 @@ const GoBack = ({ zone, program, part, commit, version, now, onLook }: { zone: s
             {edits > 0 && <Say tone="info"><span><b><Count part={part} n={edits} /></b> {t('mbf.v.edits')}</span></Say>}
             {b.sending !== undefined && b.sending !== part && <Say tone="info"><Sending part={b.sending} /></Say>}
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-              <Button variant="contained" disabled={!preview || !!sent || opened || !!pull || b.sending !== undefined} onClick={() => b.restore(part, commit, preview!.base)}>{t(b.sending === part ? 'mbf.r.sending' : 'mbf.ask')}</Button>
+              <Button variant="contained" sx={OFF} disabled={!preview || !!sent || opened || !!pull || b.sending !== undefined} onClick={() => b.restore(part, commit, preview!.base)}>{t(b.sending === part ? 'mbf.r.sending' : 'mbf.ask')}</Button>
               <Button variant="outlined" onClick={() => b.goBack()}>{t('mbf.v.list')}</Button>
             </Box>
             <Typography variant="caption" color="text.secondary">{t('mbf.approve')}</Typography>

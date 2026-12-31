@@ -11,15 +11,18 @@ import { Id } from '../ui';
 
 const HIDDEN = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' } as const;
 
+/** The theme of the app paints a main button with a gradient also when it is disabled, and its text cannot be read. */
+export const OFF = { '&.Mui-disabled': { backgroundImage: 'none' } };
 /**
  * The focus goes to what opens, and back to where it was when it closes: to the same button, to the one with its id if the
  * page drew it again, or to the title of the page.
  */
-export function useFocusHere() {
+export function useFocusHere(take = true) {
   const ref = useRef<HTMLDivElement>(null);
   // read while drawing: the button may leave the page when this enters
   const [from] = useState(() => document.activeElement as HTMLElement | null);
   useEffect(() => {
+    if (!take) return undefined;
     ref.current?.focus();
     return () => {
       // somebody took the focus already
@@ -29,7 +32,7 @@ export function useFocusHere() {
       if (back.tagName === 'H1') back.setAttribute('tabindex', '-1');
       back.focus();
     };
-  }, [from]);
+  }, [from, take]);
   return ref;
 }
 

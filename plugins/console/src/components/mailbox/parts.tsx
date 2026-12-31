@@ -10,13 +10,14 @@ import { MONO, useRq } from '../../theme/consoleTheme';
 import type { ConsolePull } from '../../zone';
 import { choose, Pill, Section, EmptyState, type Tone } from '../ui';
 
-export type Tab = 'overview' | 'channels' | 'users' | 'activity' | 'archive';
-/** Where a page leaves room for a change: the head of a page, the space, a channel, a member of a channel, a user. */
+export type Tab = 'overview' | 'channels' | 'users' | 'activity' | 'archive' | 'changes';
+/** Where a page leaves room for a change: the head of a page, the space, a channel, its members (a new one), one of them (its name too), a user. */
 export type Place =
   | { at: 'page'; tab: Tab; programme?: string }
   | { at: 'space' }
   | { at: 'channel'; programme: string; channel: string }
-  | { at: 'member'; programme: string; channel: string; user: string }
+  | { at: 'members'; programme: string; channel: string }
+  | { at: 'member'; programme: string; channel: string; user: string; side: 'send' | 'take' }
   | { at: 'user'; programme: string; user: string };
 /** What a person who may ask for changes gets in each place; without it the pages only read. */
 export type Actions = (place: Place) => ReactNode;

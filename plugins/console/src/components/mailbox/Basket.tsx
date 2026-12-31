@@ -16,7 +16,7 @@ import { editName, fileNames, type FormProblem, rebase, reviewOf, startFile, tak
 import { PostError, useClusterPost } from '../../post';
 import type { ConsolePull } from '../../zone';
 import { choose, Section } from '../ui';
-import { filePath, Lines, Problems, PullTitle, Say, TwoColumns, useFocusHere, useProblemText } from './formParts';
+import { filePath, Lines, Problems, PullTitle, Say, TwoColumns, useFocusHere, useProblemText, OFF } from './formParts';
 
 /** The files of git, as GET /infra/mailboxes gives the parts of a mailbox. */
 export type GitParts = Record<string, { file?: MailboxFile; rev?: string; unread?: boolean | string }>;
@@ -363,7 +363,7 @@ const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writab
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setLeaving(undefined)}>{t('mbf.b.stay')}</Button>
-          <Button variant="contained" color="error" disabled={!!sending} onClick={discard}>{t('mbf.b.go')}</Button>
+          <Button variant="contained" sx={OFF} color="error" disabled={!!sending} onClick={discard}>{t('mbf.b.go')}</Button>
         </DialogActions>
       </Dialog>
     </Ctx.Provider>
@@ -550,7 +550,7 @@ const Review = ({ part }: { part: string }) => {
                   <Say tone="warn" stops>
                     <span>{t('mbf.r.outAlso', { what: alsoOut(i).map(name).join(', ') })}</span>
                     <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-                      <Button size="small" variant="contained" disabled={!!sending} onClick={() => out(i, true)}>{t('mbf.r.outYes')}</Button>
+                      <Button size="small" variant="contained" sx={OFF} disabled={!!sending} onClick={() => out(i, true)}>{t('mbf.r.outYes')}</Button>
                       <Button size="small" color="inherit" onClick={() => setTaking(undefined)}>{t('mbf.r.keep')}</Button>
                     </Box>
                   </Say>
@@ -580,7 +580,7 @@ const Review = ({ part }: { part: string }) => {
               </Say>
             )}
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-              <Button variant="contained" disabled={stopped} onClick={() => b.send(part)}>{t(sending === part ? 'mbf.r.sending' : 'mbf.ask')}</Button>
+              <Button variant="contained" sx={OFF} disabled={stopped} onClick={() => b.send(part)}>{t(sending === part ? 'mbf.r.sending' : 'mbf.ask')}</Button>
               <Button variant="outlined" onClick={b.close}>{t('mbf.r.back')}</Button>
             </Box>
             <Typography variant="caption" color="text.secondary">{t('mbf.approve')}</Typography>

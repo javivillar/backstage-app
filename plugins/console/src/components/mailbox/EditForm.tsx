@@ -10,7 +10,7 @@ import { useI18n } from '../../i18n';
 import { type Checked, checkForm, type Field, type FormInput, type FormKind, formOf, isPrivate, mbOf, startFile, type Target, type Values } from '../../mailboxForms';
 import { MONO } from '../../theme/consoleTheme';
 import { choose, Section } from '../ui';
-import { Checks, filePath, Lines, Problems, PullTitle, Say, TwoColumns, useFocusHere, useProblemText } from './formParts';
+import { Checks, filePath, Lines, Problems, PullTitle, Say, TwoColumns, useFocusHere, useProblemText, OFF } from './formParts';
 
 type Props = {
   /** the files of git (useBasket().partsOf(part)) and the edits of this part that are in the basket */
@@ -96,7 +96,7 @@ const Outcome = ({ checked, old, path, accepted, more, alone, wait, onAdd, onCan
             </Say>
           )}
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-            <Button type="submit" variant="contained" disabled={!good || !accepted || !!wait}>
+            <Button type="submit" variant="contained" sx={OFF} disabled={!good || !accepted || !!wait}>
               {t(more ? 'mbf.askMore' : 'mbf.ask')}
             </Button>
             {!alone && (

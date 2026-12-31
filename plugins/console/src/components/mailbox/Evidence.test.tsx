@@ -79,7 +79,7 @@ describe('Activity', () => {
       expect.stringMatching(/Refused try to sign in/), expect.stringMatching(/Infected file.*<img src=x>.zip.*EICAR/), expect.stringMatching(/Warning of the server.*the whole mailbox/), expect.stringMatching(/Refused try to sign in/),
     ]);
     const nav = within(screen.getByRole('navigation', { name: 'Pages of the mailbox' }));
-    expect(nav.getAllByRole('link').map(l => l.textContent)).toEqual(['Overview', 'Channels', 'Users', 'Activity', 'Archive']);
+    expect(nav.getAllByRole('link').map(l => l.textContent)).toEqual(['Overview', 'Channels', 'Users', 'Activity', 'Archive', 'Changes']);
   });
   it('says that what nobody counts is not known, and why', async () => {
     await show(ACTIVITY);

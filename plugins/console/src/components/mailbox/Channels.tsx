@@ -7,7 +7,7 @@ import { useRq } from '../../theme/consoleTheme';
 import { EmptyState, Kpis, Section } from '../ui';
 import { type Actions, Arrow, NoFile, type ProgrammeProps, useFormat } from './parts';
 
-const Members = ({ title, names, programme, channel, actions }: { title: string; names: string[]; programme: string; channel: string; actions?: Actions }) => {
+const Members = ({ title, names, programme, channel, side, actions }: { title: string; names: string[]; programme: string; channel: string; side: 'send' | 'take'; actions?: Actions }) => {
   const { t } = useI18n();
   const rq = useRq();
   const id = useId();
@@ -18,11 +18,12 @@ const Members = ({ title, names, programme, channel, actions }: { title: string;
       </Typography>
       <Box component="ul" aria-labelledby={id} sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 0.5 }}>
         {names.map(user => (
-          <Box component="li" key={user} sx={{ border: `1px solid ${rq.border}`, borderRadius: '6px', px: 1, py: 0.5, display: 'flex', gap: 1, justifyContent: 'space-between', alignItems: 'center', overflowWrap: 'anywhere' }}>
-            <Box component="span" sx={{ minWidth: 0 }}>
-              {user}
-            </Box>
-            {actions?.({ at: 'member', programme, channel, user })}
+          <Box component="li" key={user} sx={{ border: `1px solid ${rq.border}`, borderRadius: '6px', px: actions ? 0.75 : 1, py: actions ? 0.25 : 0.5, display: 'flex', gap: actions ? 0.5 : 1, justifyContent: 'space-between', alignItems: 'center', overflowWrap: 'anywhere' }}>
+            {actions?.({ at: 'member', programme, channel, user, side }) ?? (
+              <Box component="span" sx={{ minWidth: 0 }}>
+                {user}
+              </Box>
+            )}
           </Box>
         ))}
         {!names.length && (
@@ -44,7 +45,7 @@ const ChannelCard = ({ c, programme, actions }: { c: ChannelRow; programme: stri
   return (
     <Section title={<Box component="span" sx={{ overflowWrap: 'anywhere' }}>{c.name}</Box>} action={actions?.({ at: 'channel', programme, channel: c.name })}>
       <Box sx={{ display: 'flex', flexDirection: { xs: 'column', lg: 'row' }, gap: 1, alignItems: { xs: 'stretch', lg: 'center' } }}>
-        <Members title={t('mbx.ch.send')} names={c.send} {...people} />
+        <Members title={t('mbx.ch.send')} side="send" names={c.send} {...people} />
         <Arrow />
         <Box sx={{ flex: '1 1 0', minWidth: 0, bgcolor: rq.primary, color: rq.onPrimary, borderRadius: '8px', p: 1.25, display: 'grid', gap: 0.25 }}>
           <b>{f.known(c.quota, f.size)}</b>
@@ -52,8 +53,9 @@ const ChannelCard = ({ c, programme, actions }: { c: ChannelRow; programme: stri
           <Typography variant="caption">{f.many('mbx.ch.hours', c.keepHours)}</Typography>
         </Box>
         <Arrow />
-        <Members title={t('mbx.ch.take')} names={c.take} {...people} />
+        <Members title={t('mbx.ch.take')} side="take" names={c.take} {...people} />
       </Box>
+      {actions && <Box sx={{ mt: 1.25 }}>{actions({ at: 'members', programme, channel: c.name })}</Box>}
     </Section>
   );
 };

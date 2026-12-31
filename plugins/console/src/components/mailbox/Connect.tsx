@@ -53,6 +53,8 @@ type Props = {
   gatewayAddress?: string; gatewayTo?: string;
   /** what is known to be done for a programme; what is not known is not said */
   done?: (programme: string) => Partial<Record<ConnectStep, boolean>>;
+  /** it is a part of the page, and was not opened: it does not take the focus */
+  inPage?: boolean;
   /** open the form of the space, with the name that was typed */
   onSpace: (programme?: string) => void;
   /** open the form of the archive of the programme */
@@ -60,10 +62,10 @@ type Props = {
 };
 
 /** How a programme starts to use the mailbox: five steps, some in the console and some by hand. */
-export const Connect = ({ zone, program, writable, programme = '', programmes = [], gatewayAddress, gatewayTo, done, onSpace, onStart }: Props) => {
+export const Connect = ({ zone, program, writable, programme = '', programmes = [], gatewayAddress, gatewayTo, done, inPage, onSpace, onStart }: Props) => {
   const { t } = useI18n();
   const rq = useRq();
-  const here = useFocusHere();
+  const here = useFocusHere(!inPage);
   const [typed, setTyped] = useState(programme);
   const name = typed.trim();
   const good = isProgramme(name);
@@ -73,10 +75,10 @@ export const Connect = ({ zone, program, writable, programme = '', programmes = 
   const known = good && done ? done(name) : {};
   const space = programmes.includes(name);
   const steps: Array<{ step: ConnectStep; does?: ReactNode; more?: string[]; after?: string[] }> = [
-    { step: 'space', does: writable && <Button variant="outlined" size="small" onClick={() => onSpace(good ? name : undefined)}>{t('mbf.s.spaceGo')}</Button> },
+    { step: 'space', does: writable && <Button id="mbf-connect-space" variant="outlined" size="small" onClick={() => onSpace(good ? name : undefined)}>{t('mbf.s.spaceGo')}</Button> },
     { step: 'gateway', does: gatewayTo && <Link to={gatewayTo}>{t('mbf.s.gatewayGo')}</Link> },
     { step: 'backup', more: [t('mbf.s.backupHost', { id })], after: [t('mbf.s.backupKey'), t('mbf.s.backupDays')], does: <Command text={`sudo refresquito-backup mailbox setup ${shown} --host ${gatewayAddress ?? '<gateway>'} --user ${shown}.${COLLECTOR}`} /> },
-    { step: 'file', more: good && !space ? [t('mbf.s.fileFirst')] : [], does: writable && <Button variant="outlined" size="small" disabled={!space} onClick={() => onStart(name)}>{t('mbf.s.fileGo')}</Button> },
+    { step: 'file', more: good && !space ? [t('mbf.s.fileFirst')] : [], does: writable && <Button id="mbf-connect-start" variant="outlined" size="small" disabled={!space} onClick={() => onStart(name)}>{t('mbf.s.fileGo')}</Button> },
     { step: 'keycloak', more: [t('mbf.s.keycloakNeeds')], after: [t('mbf.s.keycloakAfter')], does: <Command text={`sudo ./configuration.py mailbox-keycloak ${zone} ${shown} > ~/mailbox-${shown}.txt`} /> },
   ];
   return (

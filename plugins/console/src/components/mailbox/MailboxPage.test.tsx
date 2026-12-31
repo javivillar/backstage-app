@@ -8,7 +8,7 @@ import { interView } from '../../interFixture';
 import type { MailboxesAnswer, MailboxFiles, MailboxView } from '../../mailbox';
 import { hostFiles, hostView, mailboxFiles, mailboxView } from '../../mailboxFixture';
 import { MAILBOX } from '../../messages/mailbox';
-import { type Actions, MailboxPage } from './MailboxPage';
+import { MailboxPage } from './MailboxPage';
 
 let files: MailboxFiles | undefined;
 let view: MailboxView | undefined;
@@ -24,12 +24,12 @@ const fetchFake = async (url: RequestInfo | URL) => {
   if (u.endsWith('/zone')) return zoneOk ? new Response(JSON.stringify({ ...interView, generated: ago(generated), ...(view ? { mailboxes: [view] } : {}) })) : no();
   return no();
 };
-const show = (at: string, o: { actions?: Actions; lang?: 'es' } = {}) =>
+const show = (at: string, o: { lang?: 'es' } = {}) =>
   renderInTestApp(
     <TestApiProvider apis={[[configApiRef, new MockConfigApi({})], [discoveryApiRef, { getBaseUrl: async (id: string) => `http://b/api/${id}` }], [fetchApiRef, { fetch: fetchFake }]]}>
       <I18nProvider forced={o.lang}>
         <Routes>
-          <Route path="/console/infrastructure/mailboxes/:zone/:program/:tab?" element={<MailboxPage actions={o.actions} />} />
+          <Route path="/console/infrastructure/mailboxes/:zone/:program/:tab?" element={<MailboxPage />} />
         </Routes>
       </I18nProvider>
     </TestApiProvider>,
@@ -381,26 +381,6 @@ describe('moving around', () => {
     expect(levels[0]).toBe(1);
     expect(levels.filter(l => l === 1)).toHaveLength(1);
     levels.forEach((l, i) => expect(l - (levels[i - 1] ?? 0)).toBeLessThanOrEqual(1));
-    expect(screen.queryByRole('button')).toBeNull();
-  });
-  it('gives each place of a change to who fills it', async () => {
-    const places: string[] = [];
-    answer = { allowed: true, writable: true };
-    await show('nato/landing/channels?programme=sirtap', { actions: p => { places.push(JSON.stringify(p)); return <button type="button">{p.at}</button>; } });
-    await screen.findByRole('heading', { name: 'orders' });
-    expect(places).toEqual(expect.arrayContaining([
-      '{"at":"page","tab":"channels","programme":"sirtap"}', '{"at":"channel","programme":"sirtap","channel":"orders"}', '{"at":"member","programme":"sirtap","channel":"orders","user":"j.perez"}',
-    ]));
-  });
-});
-
-describe('who only reads', () => {
-  it.each([{ allowed: false, writable: true }, { allowed: true, writable: false }])('gets no place of a change: %j', async a => {
-    answer = a;
-    const actions = jest.fn(() => <button type="button">x</button>);
-    await show('nato/landing/users?programme=sirtap', { actions });
-    await screen.findByText('m.lang');
-    expect(actions).not.toHaveBeenCalled();
     expect(screen.queryByRole('button')).toBeNull();
   });
 });

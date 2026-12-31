@@ -1,6 +1,6 @@
 import { type Problem, room, type Parts, type ProgrammeFile, type ZoneFile } from '@internal/backstage-plugin-mailbox-common';
 import { STALE_MIN } from './clusterServersAdmin';
-import type { ConsolePull } from './zone';
+import type { ConsolePull, ZoneProgram } from './zone';
 
 /**
  * An SFTP mailbox (design 2026-12-31): the files of git joined with what the host publishes and the last report of its VM.
@@ -15,8 +15,9 @@ export type MailboxPart = {
 };
 export type MailboxFiles = { dir: string; zone: string; program: string; name?: string; parts: Record<string, MailboxPart> };
 /** GET /api/cluster/infra/mailboxes. known false: git could not be read. allowed: this person may change; writable: the console can. */
-export type MailboxesAnswer = { mailboxes: MailboxFiles[]; known: boolean; writable: boolean; allowed?: boolean; pulls?: ConsolePull[] };
-export const mayChange = (a: MailboxesAnswer | undefined) => !!a?.allowed && !!a.writable;
+export type MailboxesAnswer = { mailboxes: MailboxFiles[]; known: boolean; writable: boolean; allowed?: boolean; pulls?: ConsolePull[]; /** false: GitHub did not say which ones are open */ pullsKnown?: boolean };
+/** Whether this person may ask for a change now: not while git cannot be read. */
+export const mayChange = (a: MailboxesAnswer | undefined) => !!a?.allowed && !!a.writable && a.known !== false;
 
 export type KeycloakState = 'ok' | 'unreachable' | 'refused' | 'unknown';
 export type UserState = 'ok' | 'disabled' | 'not_in_group' | 'missing' | 'unknown';
@@ -312,3 +313,16 @@ export function mailboxPulls(pulls: ConsolePull[] | undefined, zone: string, pro
 
 /** The address of a page of a mailbox in the console. */
 export const mailboxPath = (zone: string, program: string, tab?: string) => `/console/infrastructure/mailboxes/${encodeURIComponent(zone)}/${encodeURIComponent(program)}${tab && tab !== 'overview' ? `/${tab}` : ''}`;
+
+const ip4 = (x: string) => (/^(\d{1,3}\.){3}\d{1,3}$/.test(x) ? x.split('.').reduce((a, b) => a * 256 + Number(b), 0) : undefined);
+/** The IPv4 address of the M2M gateway in the public network of its segregation, where the backup servers reach it; undefined when it is not known. */
+export function gatewayAddress(seg: ZoneProgram | undefined): string | undefined {
+  const inside = (ip: string, cidr: string) => {
+    const [net, bits] = cidr.split('/');
+    const [a, b, size] = [ip4(ip), ip4(net), 2 ** (32 - Number(bits))];
+    return a !== undefined && b !== undefined && Math.floor(a / size) === Math.floor(b / size);
+  };
+  const nets = (seg?.networks ?? []).filter(n => n.role === 'public' && n.cidr);
+  const ips = (seg?.vms ?? []).filter(v => v.component === 'apisix' && v.traffic === 'm2m').flatMap(v => v.ips ?? []);
+  return ips.find(ip => nets.some(n => inside(ip, n.cidr)));
+}
