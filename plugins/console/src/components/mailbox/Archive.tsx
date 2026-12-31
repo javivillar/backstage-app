@@ -33,9 +33,9 @@ export const Archive = ({ state, p, zone, now }: ProgrammeProps) => {
           {p.kept ? (
             <Facts
               items={[
-                [t('mbx.a.days'), t('mbx.a.nDays', { n: f.count(p.kept.days) })],
+                [t('mbx.a.days'), f.many('mbx.a.nDays', p.kept.days)],
                 [t('mbx.a.limit'), f.known(p.kept.limitGb, n => t('mbx.a.limitText', { n: f.count(n) }))],
-                [t('mbx.a.where'), p.backup === false ? t('mbx.w.noBackup') : t('mbx.a.whereText', { id: `${zone}/${p.name}` })],
+                [t('mbx.a.where'), f.known(p.backup, yes => (yes ? t('mbx.a.whereText', { id: `${zone}/${p.name}` }) : t('mbx.w.noBackup')))],
                 [t('mbx.a.for'), t('mbx.a.forText', { p: p.name })],
                 [t('mbx.a.collector'), <KeycloakPill now={p.collector} />],
               ]}

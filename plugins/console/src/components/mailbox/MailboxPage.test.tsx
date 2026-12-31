@@ -6,7 +6,7 @@ import { Route, Routes } from 'react-router-dom';
 import { I18nProvider } from '../../i18n';
 import { interView } from '../../interFixture';
 import type { MailboxesAnswer, MailboxFiles, MailboxView } from '../../mailbox';
-import { mailboxFiles, mailboxView } from '../../mailboxFixture';
+import { hostFiles, hostView, mailboxFiles, mailboxView } from '../../mailboxFixture';
 import { MAILBOX } from '../../messages/mailbox';
 import { type Actions, MailboxPage } from './MailboxPage';
 
@@ -14,13 +14,14 @@ let files: MailboxFiles | undefined;
 let view: MailboxView | undefined;
 let answer: Partial<MailboxesAnswer> | undefined;
 let zoneOk = true;
+let generated = 1;
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 const seconds = (min: number) => Math.floor(Date.now() / 1000) - min * 60;
 const no = () => new Response(JSON.stringify({ error: 'no answer' }), { status: 503 });
 const fetchFake = async (url: RequestInfo | URL) => {
   const u = String(url);
-  if (u.endsWith('/infra/mailboxes')) return answer ? new Response(JSON.stringify({ mailboxes: files ? [files] : [], known: true, writable: false, pulls: [], ...answer })) : no();
-  if (u.endsWith('/zone')) return zoneOk ? new Response(JSON.stringify({ ...interView, generated: ago(1), ...(view ? { mailboxes: [view] } : {}) })) : no();
+  if (u.endsWith('/infra/mailboxes')) return answer ? new Response(JSON.stringify({ mailboxes: files ? [files] : [], known: true, writable: false, allowed: false, pulls: [], ...answer })) : no();
+  if (u.endsWith('/zone')) return zoneOk ? new Response(JSON.stringify({ ...interView, generated: ago(generated), ...(view ? { mailboxes: [view] } : {}) })) : no();
   return no();
 };
 const show = (at: string, o: { actions?: Actions; lang?: 'es' } = {}) =>
@@ -43,6 +44,7 @@ beforeEach(() => {
   view = mailboxView();
   answer = {};
   zoneOk = true;
+  generated = 1;
   const parts = view.report!.parts!;
   view.report!.at = ago(3);
   for (const p of ['sirtap', 'cistest']) parts[p].archive!.last_collected = seconds(2);
@@ -126,6 +128,54 @@ describe('Overview', () => {
     expect(await screen.findByText(/^cistest has space but no file yet/)).toBeInTheDocument();
     expect(screen.getByText(/^sirtap has a file but no space/)).toBeInTheDocument();
   });
+  it('does not say that no network can reach it when the list was cut', async () => {
+    view!.cut = true;
+    view!.programmes!.sirtap.sources = [];
+    await show('nato/landing');
+    expect((await lane('sirtap')).getByText('its networks are not known')).toBeInTheDocument();
+    expect((await lane('cistest')).getByText('there may be more')).toBeInTheDocument();
+    expect(text()).not.toMatch(/none can reach/);
+  });
+  it('says that none can reach it when the list is whole and empty', async () => {
+    view!.programmes!.sirtap.sources = [];
+    await show('nato/landing');
+    expect((await lane('sirtap')).getByText('none can reach it')).toBeInTheDocument();
+    expect(text()).not.toMatch(/there may be more/);
+  });
+  it('says when more is given out than the disk has', async () => {
+    view!.report!.disk_mb = 50000;
+    const first = await show('nato/landing');
+    expect(await screen.findByText('The programmes have 60 GB between them, and the disk has 50 GB.')).toBeInTheDocument();
+    first.unmount();
+    view!.report!.disk_mb = 60000;
+    await show('nato/landing');
+    await lane('sirtap');
+    expect(text()).not.toMatch(/between them/);
+  });
+  it('says that the mailbox could not apply its configuration', async () => {
+    view!.report!.result = 'failed';
+    await show('nato/landing');
+    expect(await screen.findByText(/^The mailbox could not apply its configuration/)).toBeInTheDocument();
+    expect(screen.getByText('The mailbox could not apply it')).toBeInTheDocument();
+    expect(text()).not.toMatch(/Applied/);
+  });
+  it('says that the mailbox refused something without a name', async () => {
+    Object.assign(view!.report!, { result: 'refused', parts: {} });
+    await show('nato/landing');
+    expect(await screen.findByText('The mailbox did not accept a part of its configuration, and does not say which one')).toBeInTheDocument();
+    expect(screen.getByText('Not all of it is applied')).toBeInTheDocument();
+  });
+  it('draws what the real host makes', async () => {
+    files = hostFiles();
+    view = hostView();
+    view.report!.at = ago(3);
+    await show('nato/landing');
+    expect((await lane('cistest')).getByText('Has a problem')).toBeInTheDocument();
+    expect((await lane('sirtap')).getByText('Working')).toBeInTheDocument();
+    expect(screen.getByText(/cistest is over its limit/)).toBeInTheDocument();
+    expect(screen.getByText(/notes\.txt: the name is not/)).toBeInTheDocument();
+    expect(screen.queryByTestId('mbx-lane-notes.txt')).toBeNull();
+  });
   it('shows a change that is on its way', async () => {
     answer = { pulls: [{ number: 250, title: '[can send] m.lang <b>', url: 'https://github.com/x/pull/250', branch: 'console/mailbox-nato-landing-sirtap-mc1', created: '' }] };
     await show('nato/landing');
@@ -161,11 +211,19 @@ describe('a mailbox that is new, or is not there', () => {
     expect(await screen.findByText('It is not known which programmes use this mailbox')).toBeInTheDocument();
     expect(screen.getByText('The state of the platform cannot be read now')).toBeInTheDocument();
   });
-  it('uses the state that comes with the files', async () => {
-    zoneOk = false;
-    files!.view = view;
+  it('does not say that nobody can use it when the file of the zone cannot be read', async () => {
+    files!.parts = { zone: { unread: true, rev: 'z', problems: [{ key: 'file.notJson' }] } };
+    view = undefined;
     await show('nato/landing');
-    expect((await lane('sirtap')).getByText('Working')).toBeInTheDocument();
+    expect(await screen.findByText('The file of the zone in git cannot be read')).toBeInTheDocument();
+    expect(screen.getByText(/file\.notJson|not valid JSON/)).toBeInTheDocument();
+    expect(text()).not.toMatch(/Nobody can use/);
+  });
+  it('says that nobody can use it when the file of the zone gives no space', async () => {
+    files!.parts = { zone: { file: { ...(files!.parts.zone.file as ZoneFile), limits_mb: {} }, rev: 'z' } };
+    view = undefined;
+    await show('nato/landing');
+    expect(await screen.findByRole('heading', { name: 'Nobody can use this mailbox yet' })).toBeInTheDocument();
   });
 });
 
@@ -179,6 +237,14 @@ describe('Channels', () => {
     expect(orders.getByText('files up to 100 MB')).toBeInTheDocument();
     expect(orders.getByText('kept 48 hours')).toBeInTheDocument();
     expect(screen.getByText('Still to give').parentElement).toHaveTextContent('7 GB');
+  });
+  it('shows what is given out also without a space, and that there is no archive', async () => {
+    delete (files!.parts.zone.file as ZoneFile).limits_mb.sirtap;
+    delete (files!.parts.sirtap.file as ProgrammeFile).archive;
+    await show('nato/landing/channels?programme=sirtap');
+    expect((await screen.findByText('Given to its channels')).parentElement).toHaveTextContent('18 GB');
+    expect(screen.getByText('Outbox of the archive').parentElement).toHaveTextContent('No archive');
+    expect(screen.getByText('Still to give').parentElement).toHaveTextContent('Not known');
   });
   it('says nobody only when the file says so', async () => {
     (files!.parts.sirtap.file as ProgrammeFile).channels!.orders.members = { 'j.perez': 'w' };
@@ -205,10 +271,11 @@ describe('Users', () => {
     expect((await row('m.lang')).getByText('Not in the group')).toBeInTheDocument();
     expect((await row('m.lang')).getByText('Not known')).toBeInTheDocument(); // its last sign-in
     expect((await row('j.perez')).getByText('never')).toBeInTheDocument();
-    expect((await row('j.perez')).getByText('sirtap.j.perez')).toBeInTheDocument();
+    // what it signs in as goes in the cell of its name
+    expect((await row('j.perez')).getByText('sirtap.j.perez').closest('td')).toHaveTextContent(/^j\.perez/);
     expect(screen.getByText('Cannot sign in: m.lang')).toBeInTheDocument();
     expect(screen.getByText(/sftp-nato-landing-sftpgo-0/)).toBeInTheDocument();
-    expect(screen.getAllByRole('columnheader').map(h => h.textContent)).toEqual(['User', 'Signs in as', 'Keys', 'Channels', 'Keycloak', 'Last sign-in']);
+    expect(screen.getAllByRole('columnheader').map(h => h.textContent)).toEqual(['User', 'Keycloak', 'Channels', 'Last sign-in', 'Keys']);
   });
   it('does not repeat an old answer as the one of now', async () => {
     view!.report!.at = ago(60);
@@ -239,7 +306,34 @@ describe('Archive', () => {
   it('dates the figures of an old report', async () => {
     view!.report!.at = ago(60);
     await show('nato/landing/archive?programme=sirtap');
-    expect((await screen.findByText('Waiting in the mailbox')).parentElement).toHaveTextContent(/as of/);
+    for (const k of ['Last record', 'Waiting in the mailbox', 'Last collected', 'Oldest that waits']) expect((await screen.findByText(k)).parentElement).toHaveTextContent(/as of/);
+  });
+});
+
+describe('where the copies are kept', () => {
+  const where = async () => (await screen.findByText('Kept on')).nextElementSibling;
+  it('is known while the host publishes', async () => {
+    await show('nato/landing/archive?programme=sirtap');
+    expect(await where()).toHaveTextContent('the backup server of nato/sirtap');
+  });
+  it('is not known when it stopped', async () => {
+    generated = 40;
+    await show('nato/landing/archive?programme=sirtap');
+    expect(await where()).toHaveTextContent('Not known');
+  });
+});
+
+describe('a change that is not applied yet', () => {
+  it.each(['', '/channels', '/users', '/archive'])('is told on every page (%s)', async tab => {
+    view!.report!.applied = 'none';
+    await show(`nato/landing${tab}?programme=sirtap`);
+    const title = await screen.findByText('The last change is not applied yet');
+    expect(title.parentElement).toHaveAttribute('data-tone', 'info');
+  });
+  it('is not told when all is applied', async () => {
+    await show('nato/landing');
+    await lane('sirtap');
+    expect(text()).not.toMatch(/not applied yet/);
   });
 });
 
@@ -269,6 +363,7 @@ describe('moving around', () => {
   });
   it('gives each place of a change to who fills it', async () => {
     const places: string[] = [];
+    answer = { allowed: true, writable: true };
     await show('nato/landing/channels?programme=sirtap', { actions: p => { places.push(JSON.stringify(p)); return <button type="button">{p.at}</button>; } });
     await screen.findByRole('heading', { name: 'orders' });
     expect(places).toEqual(expect.arrayContaining([
@@ -277,7 +372,45 @@ describe('moving around', () => {
   });
 });
 
+describe('who only reads', () => {
+  it.each([{ allowed: false, writable: true }, { allowed: true, writable: false }])('gets no place of a change: %j', async a => {
+    answer = a;
+    const actions = jest.fn(() => <button type="button">x</button>);
+    await show('nato/landing/users?programme=sirtap', { actions });
+    await screen.findByText('m.lang');
+    expect(actions).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
 describe('the texts', () => {
+  it('says "fichero" for a file in Spanish, and "archivado" for the archive', () => {
+    for (const [k, m] of Object.entries(MAILBOX)) expect([k, m.es]).toEqual([k, expect.not.stringMatching(/\barchivos?\b/i)]);
+    expect(MAILBOX['mbx.tab.archive'].es).toBe('Archivado');
+  });
+  it('has the singular and the plural in Spanish', async () => {
+    const first = await show('nato/landing/users?programme=sirtap', { lang: 'es' });
+    expect(await screen.findByText('No puede entrar: m.lang')).toBeInTheDocument();
+    first.unmount();
+    view!.report!.parts!.sirtap.users!['j.perez'].keycloak = 'missing';
+    const second = await show('nato/landing/users?programme=sirtap', { lang: 'es' });
+    expect(await screen.findByText('No pueden entrar: j.perez y m.lang')).toBeInTheDocument();
+    second.unmount();
+    const third = await show('nato/landing', { lang: 'es' });
+    expect((await lane('sirtap')).getByText('2 de ellos no pueden entrar')).toBeInTheDocument();
+    third.unmount();
+    view!.report!.parts!.sirtap.users!['j.perez'].keycloak = 'ok';
+    const f = files!.parts.cistest.file as ProgrammeFile;
+    f.channels!.exchange.keep_hours = 1;
+    f.archive!.keep_days = 1;
+    view!.report!.parts!.cistest.users!.trial.keycloak = 'missing';
+    await show('nato/landing', { lang: 'es' });
+    expect((await lane('sirtap')).getByText('1 de ellos no puede entrar')).toBeInTheDocument();
+    const l = await lane('cistest');
+    expect(l.getByText('no puede entrar')).toBeInTheDocument();
+    expect(l.getByText('los ficheros se van en 1 hora como mucho')).toBeInTheDocument();
+    expect(l.getByText('copias cifradas, 1 día')).toBeInTheDocument();
+  });
   it('has all of them in both languages', () => {
     for (const [k, m] of Object.entries(MAILBOX)) {
       expect([k, m.es]).toEqual([k, expect.stringMatching(/./)]);
@@ -286,7 +419,7 @@ describe('the texts', () => {
   });
   it('is in Spanish when the console is', async () => {
     await show('nato/landing', { lang: 'es' });
-    expect(await screen.findByText('El camino de un archivo')).toBeInTheDocument();
+    expect(await screen.findByText('El camino de un fichero')).toBeInTheDocument();
     expect(screen.getAllByText('Funciona').length).toBeGreaterThan(0);
     expect(text()).not.toMatch(/mbx\./);
   });

@@ -95,7 +95,7 @@ export const ALIASES: Record<string, string[]> = {
   vms: ['vm', 'servidor virtual', 'opennebula', 'instance', 'instancia'],
   clusters: ['k8s', 'oneke', 'rke2'],
   zones: ['vlan', 'vnet', 'firewall', 'segregation'],
-  interconnection: ['apisix', 'coraza', 'waf', 'gateway', 'pasarela', 'sftpgo', 'kafka', 'clamav', 'landing'],
+  interconnection: ['apisix', 'coraza', 'waf', 'gateway', 'pasarela', 'sftpgo', 'kafka', 'clamav', 'landing', 'mailbox', 'buzón'],
   'zone-storage': ['disk', 'disco', 'datastore', 'backup'],
   applications: ['argo cd', 'argocd', 'namespace', 'helm'],
   scaling: ['worker', 'master'],

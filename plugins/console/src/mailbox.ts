@@ -1,4 +1,4 @@
-import { room, type Parts, type ProgrammeFile, type ZoneFile } from '@internal/backstage-plugin-mailbox-common';
+import { type Problem, room, type Parts, type ProgrammeFile, type ZoneFile } from '@internal/backstage-plugin-mailbox-common';
 import { STALE_MIN } from './clusterServersAdmin';
 import type { ConsolePull } from './zone';
 
@@ -7,9 +7,16 @@ import type { ConsolePull } from './zone';
  * The report is data of a VM, so any field may be missing or wrong. What nobody knows is undefined here, never 0 nor
  * "nobody". Sizes are MB; times are milliseconds here, and seconds in the report.
  */
-export type MailboxFiles = { dir: string; zone: string; program: string; name?: string; parts: Record<string, { file?: ZoneFile | ProgrammeFile; rev?: string; unread?: boolean | string }>; view?: MailboxView };
-/** GET /api/cluster/infra/mailboxes. known false: git could not be read. */
-export type MailboxesAnswer = { mailboxes: MailboxFiles[]; known: boolean; writable: boolean; pulls?: ConsolePull[] };
+export type MailboxPart = {
+  /** missing when it cannot be used (unread). Who may not change it gets the fingerprint of each key in its place */
+  file?: ZoneFile | ProgrammeFile; rev?: string; unread?: true;
+  /** why it is unread, or what is wrong with it beside the other files */
+  problems?: Problem[]; fingerprints?: { users: Record<string, string[]>; collector?: string };
+};
+export type MailboxFiles = { dir: string; zone: string; program: string; name?: string; parts: Record<string, MailboxPart> };
+/** GET /api/cluster/infra/mailboxes. known false: git could not be read. allowed: this person may change; writable: the console can. */
+export type MailboxesAnswer = { mailboxes: MailboxFiles[]; known: boolean; writable: boolean; allowed?: boolean; pulls?: ConsolePull[] };
+export const mayChange = (a: MailboxesAnswer | undefined) => !!a?.allowed && !!a.writable;
 
 export type KeycloakState = 'ok' | 'unreachable' | 'refused' | 'unknown';
 export type UserState = 'ok' | 'disabled' | 'not_in_group' | 'missing' | 'unknown';
@@ -18,7 +25,7 @@ export type ArchiveReport = { files?: number; used_mb?: number; outbox_files?: n
 export type PartReport = { result: 'ok' | 'refused' | 'removed'; problems?: string[]; keycloak?: KeycloakState; /** last_login in seconds: 0 is never, null not known */ users?: Record<string, { keycloak?: UserState; last_login?: number | null }>; archive?: ArchiveReport | null };
 /** at: ISO text, when the host received it. applied: the digest of the document the VM works with, or "none". */
 export type MailboxReport = { vm: string; at?: string; applied?: string; result: 'ok' | 'refused' | 'failed'; public_key?: string; disk_mb?: number; used_mb?: number; parts?: Record<string, PartReport> };
-export type MailboxProgramme = { connected: boolean; why: string; backup: boolean; /** false: nobody could ask */ backup_known?: boolean; address?: string; sources: string[]; sources_known?: boolean; realm?: string };
+export type MailboxProgramme = { connected?: boolean; why?: string; backup?: boolean; /** false: nobody could ask */ backup_known?: boolean; address?: string; sources?: string[]; sources_known?: boolean; realm?: string };
 /** A mailbox in topology.json (mailboxes.view of the host). */
 export type MailboxView = {
   zone: string; program: string; name?: string | null; published?: string | null; served_m2m?: string | null;
@@ -30,7 +37,7 @@ export type MailboxView = {
   cut?: boolean;
 };
 
-export type Issue = { tone: 'neg' | 'warn'; key: string; /** what the host or the mailbox said, as it came */ texts?: string[]; at?: number };
+export type Issue = { tone: 'neg' | 'warn'; key: string; /** what the host or the mailbox said, as it came */ texts?: string[]; /** what the rules say of the file in git */ problems?: Problem[]; at?: number };
 export type Level = 'bad' | 'warn' | 'unknown' | 'ok';
 /** ok: read; missing: git does not have it; unread: it is there and could not be read; unknown: git does not answer. */
 export type GitState = 'ok' | 'missing' | 'unread' | 'unknown';
@@ -45,6 +52,8 @@ export type UserRow = {
 export type Room = { limit: number; channels: number; outbox: number; free: number };
 export type ProgrammeState = {
   name: string; git: GitState; limit?: number; room?: Room;
+  /** what its file gives out, also without a limit */
+  given: { channels?: number; outbox?: number };
   channels: ChannelRow[]; users: UserRow[];
   /** what the file asks of the archive */
   kept?: { days: number; limitGb?: number; outbox?: number };
@@ -55,7 +64,7 @@ export type ProgrammeState = {
 };
 /** none: the host says nothing of this mailbox; silent: the host has no report of it; old: the last one is over STALE_MIN. */
 export type News = { state: 'none' | 'silent' | 'old' | 'fresh'; at?: number };
-export type ConfigState = { state: 'applied' | 'held' | 'waiting' | 'failed' | 'unknown'; /** held: whose last file is not in use */ parts: string[] };
+export type ConfigState = { state: 'applied' | 'held' | 'waiting' | 'failed' | 'unknown'; /** held: whose last file is not in use; none when the mailbox does not say it */ parts: string[] };
 export type MailboxState = {
   name?: string; news: News; /** since when the host publishes nothing, when that is long ago */ hostOld?: number; cut: boolean;
   zoneFile: GitState; config: ConfigState;
@@ -117,13 +126,14 @@ function userRows(file: unknown, channels: ChannelRow[], reported: unknown, fres
   }).sort(byName);
 }
 
-/** The space of a programme; undefined while a figure of it is missing. */
-function roomOf(parts: MailboxFiles['parts'], name: string, limit: number | undefined, channels: ChannelRow[]): Room | undefined {
-  const file = obj(own(parts, name)?.file);
-  if (limit === undefined || channels.some(c => c.quota === undefined) || (file.archive !== undefined && num(obj(file.archive).outbox_mb) === undefined)) return undefined;
-  const files: Parts = { zone: parts.zone.file!, [name]: own(parts, name).file };
-  const r = room(files, name);
-  return r.limit === null || r.free === null ? undefined : { ...r, limit: r.limit, free: r.free };
+/** What a file gives out, and the space of its programme; without a figure while one of its numbers is missing. */
+function roomOf(file: ZoneFile | ProgrammeFile | undefined, name: string, limit: number | undefined, channels: ChannelRow[]): Pick<ProgrammeState, 'given' | 'room'> {
+  if (!file) return { given: {} };
+  const archive = obj(file).archive;
+  const r = room({ [name]: file } as Parts, name);
+  const given = { channels: channels.some(c => c.quota === undefined) ? undefined : r.channels, outbox: archive !== undefined && num(obj(archive).outbox_mb) === undefined ? undefined : r.outbox };
+  if (limit === undefined || given.channels === undefined || given.outbox === undefined) return { given };
+  return { given, room: { limit, channels: given.channels, outbox: given.outbox, free: limit - given.channels - given.outbox } };
 }
 
 function gitState(parts: MailboxFiles['parts'] | undefined, name: string): GitState {
@@ -133,17 +143,38 @@ function gitState(parts: MailboxFiles['parts'] | undefined, name: string): GitSt
   return p.file ? 'ok' : 'unread';
 }
 
-/** What the host and the mailbox say of the file of one part. */
-function fileIssues(hosted: Obj, reported: Obj | undefined): Issue[] {
+/**
+ * Why the host does not use the last file of a part; undefined when it does. A git of null is a file that it could not
+ * use, or a removal that it does not follow; with nothing published, only a problem tells it from a part without a file.
+ */
+function unusedBy(hosted: Obj, git: GitState): string | undefined {
+  if (hosted.git && hosted.git === hosted.published) return undefined;
+  if (hosted.git) return hosted.published ? 'mbx.i.hostRefused' : 'mbx.i.hostLeftOut';
+  if (hosted.git !== null) return undefined;
+  if (hosted.published) return 'mbx.i.hostUnusable';
+  return git !== 'missing' && texts(hosted.problems).length ? 'mbx.i.hostNone' : undefined;
+}
+
+/** What git, the host and the mailbox say of the file of one part. */
+function fileIssues(hosted: Obj, reported: Obj | undefined, git: GitState): Issue[] {
   const out: Issue[] = [];
   const said = texts(hosted.problems);
-  const refused = !!hosted.git && hosted.git !== hosted.published;
-  if (refused && said.length) out.push({ tone: 'neg', key: hosted.published ? 'mbx.i.hostRefused' : 'mbx.i.hostLeftOut', texts: said });
+  const unused = unusedBy(hosted, git);
+  if (unused) out.push({ tone: 'neg', key: unused, texts: said });
   else if (said.length) out.push({ tone: 'warn', key: 'mbx.i.hostSays', texts: said });
   const told = texts(reported?.problems);
   if (reported?.result === 'refused') out.push({ tone: 'neg', key: 'mbx.i.vmRefused', texts: told });
   else if (told.length) out.push({ tone: 'warn', key: 'mbx.i.vmSays', texts: told });
   return out;
+}
+
+/** What the console sees in the file of git; not what the host refused already for the same. */
+function gitIssues(part: MailboxPart | undefined, zone: boolean, refused: boolean): Issue[] {
+  if (!part) return [];
+  if (!part.file) return [{ tone: 'warn', key: zone ? 'mbx.i.gitZoneUnread' : 'mbx.i.gitUnread', problems: part.problems }];
+  // without a space it is told apart
+  const found = (part.problems ?? []).filter(p => p.key !== 'limits.noLimit');
+  return found.length && !refused ? [{ tone: 'warn', key: 'mbx.i.gitProblems', problems: found }] : [];
 }
 
 function outboxIssue(a: ArchiveReport | undefined, limit: number | undefined, now: Date): Issue[] {
@@ -172,25 +203,27 @@ function programmeState(name: string, files: MailboxFiles | undefined, view: Mai
   const p = obj(own(view?.programmes, name));
   // a field that is false because nobody could ask is not an answer
   const connected = hostOld || p.sources_known === false || typeof p.connected !== 'boolean' ? undefined : p.connected;
-  const backup = p.backup_known === false || typeof p.backup !== 'boolean' ? undefined : p.backup;
+  const backup = hostOld || p.backup_known === false || typeof p.backup !== 'boolean' ? undefined : p.backup;
   const keycloak = now_?.keycloak === 'unknown' ? undefined : now_?.keycloak;
 
-  const issues = hostOld ? [] : fileIssues(obj(own(view?.parts, name)), now_);
+  const issues = hostOld ? [] : fileIssues(obj(own(view?.parts, name)), now_, git);
+  issues.push(...gitIssues(own(files?.parts, name), false, issues.some(i => i.key === 'mbx.i.hostRefused' || i.key === 'mbx.i.hostLeftOut')));
   const noFile = git === 'missing' && limit !== undefined;
   const noSpace = git === 'ok' && zoneFile !== 'unread' && limit === undefined;
   if (noFile) issues.push({ tone: 'warn', key: 'mbx.i.noFile' });
   if (noSpace) issues.push({ tone: 'warn', key: 'mbx.i.noSpace' });
   if (keycloak === 'unreachable' || keycloak === 'refused') issues.push({ tone: 'neg', key: `mbx.i.kc.${keycloak}` });
+  else if (users.length && users.every(u => u.keycloak && u.keycloak !== 'ok')) issues.push({ tone: 'warn', key: 'mbx.i.nobody' });
   const collector = now_ && own(now_.users, COLLECTOR)?.keycloak !== 'unknown' ? own(now_.users, COLLECTOR)?.keycloak : undefined;
   if (collector && collector !== 'ok') issues.push({ tone: 'neg', key: 'mbx.i.collector' });
   issues.push(...outboxIssue(now_?.archive ?? undefined, num(archive?.outbox_mb), now));
   if (connected === false && !noFile && !noSpace) issues.push({ tone: 'warn', key: 'mbx.i.notConnected', texts: typeof p.why === 'string' && p.why ? [p.why] : [] });
-  if (backup === false && !hostOld && archive) issues.push({ tone: 'warn', key: 'mbx.i.noBackup' });
+  if (backup === false && archive) issues.push({ tone: 'warn', key: 'mbx.i.noBackup' });
 
   const known = git === 'ok' && zoneFile === 'ok' && !!now_ && connected !== undefined && (keycloak !== undefined || !users.length) && (!archive || !!now_.archive);
   return {
     name, git, limit, channels, users, connected, backup, keycloak, issues,
-    room: git === 'ok' ? roomOf(files!.parts, name, limit, channels) : undefined,
+    ...roomOf(file, name, limit, channels),
     kept: archive && { days: num(archive.keep_days) ?? KEEP_DAYS, limitGb: num(archive.limit_gb), outbox: num(archive.outbox_mb) },
     sources: p.sources_known === false || !Array.isArray(p.sources) ? undefined : texts(p.sources),
     archive: reported?.archive ?? undefined,
@@ -207,16 +240,14 @@ function newsOf(view: MailboxView | undefined, now: Date): News {
 }
 
 /** Applied only when the mailbox says that it works with the digest that the host published. */
-function configOf(view: MailboxView | undefined, fresh: boolean): ConfigState {
+function configOf(view: MailboxView | undefined, fresh: boolean, files: MailboxFiles | undefined, names: string[]): ConfigState {
   const report = view?.report;
   if (!fresh || !report) return { state: 'unknown', parts: [] };
   if (report.result === 'failed') return { state: 'failed', parts: [] };
   if (!view.published || !report.applied) return { state: 'unknown', parts: [] };
   if (report.applied !== view.published) return { state: 'waiting', parts: [] };
-  const behind = Object.entries(obj(view.parts)).filter(([, p]) => p?.git && p.git !== p.published).map(([n]) => n);
-  const refused = Object.entries(obj(report.parts)).filter(([, p]) => p?.result === 'refused').map(([n]) => n);
-  const parts = [...new Set([...behind, ...refused])].sort();
-  return { state: parts.length ? 'held' : 'applied', parts };
+  const parts = names.filter(n => own(report.parts, n)?.result === 'refused' || unusedBy(obj(own(view.parts, n)), gitState(files?.parts, n))).sort();
+  return { state: parts.length || report.result === 'refused' ? 'held' : 'applied', parts };
 }
 
 /**
@@ -230,22 +261,31 @@ export function mailboxState(files: MailboxFiles | undefined, view: MailboxView 
   const fresh = news.state === 'fresh' && hostOld === undefined;
   const report = view?.report;
   // the host also notes problems of the whole mailbox, under the name of its folder
-  const whole = ['zone', `${view?.zone}-${view?.program}`];
-  const names = new Set([
-    ...Object.keys(obj(files?.parts)), ...Object.keys(obj(obj(files?.parts.zone?.file).limits_mb)), ...Object.keys(obj(view?.parts)), ...Object.keys(obj(report?.parts)),
-  ].filter(n => !whole.includes(n)));
-  const programmes = [...names].map(n => programmeState(n, files, view, fresh, hostOld !== undefined, now)).sort(byName);
+  const folder = `${view?.zone}-${view?.program}`;
+  const named = new Set([...Object.keys(obj(files?.parts)), ...Object.keys(obj(obj(files?.parts.zone?.file).limits_mb)), ...Object.keys(obj(report?.parts))]);
+  // and those of what is no part of a mailbox, as notes.txt, under its own name
+  const hosted = Object.keys(obj(view?.parts));
+  const strays = hosted.filter(n => n !== 'zone' && (n === folder || (!named.has(n) && !own(view?.parts, n)?.git && !own(view?.parts, n)?.published)));
+  const names = [...new Set([...named, ...hosted])].filter(n => n !== 'zone' && n !== folder && !strays.includes(n));
+  const programmes = names.map(n => programmeState(n, files, view, fresh, hostOld !== undefined, now)).sort(byName);
 
-  const issues = hostOld !== undefined ? [] : whole.flatMap(n => fileIssues(obj(own(view?.parts, n)), fresh ? own(report?.parts, n) : undefined));
+  const zoneFile = gitState(files?.parts, 'zone');
+  // a stray has no file that anybody could use: what is said of it is only told
+  const issues = hostOld !== undefined ? [] : [
+    ...fileIssues(obj(own(view?.parts, 'zone')), fresh ? own(report?.parts, 'zone') : undefined, zoneFile),
+    ...strays.flatMap(n => fileIssues(obj(own(view?.parts, n)), fresh ? own(report?.parts, n) : undefined, 'missing')),
+  ];
+  issues.push(...gitIssues(own(files?.parts, 'zone'), true, issues.some(i => i.key === 'mbx.i.hostRefused' || i.key === 'mbx.i.hostLeftOut')));
   if (fresh && report?.result === 'failed') issues.push({ tone: 'neg', key: 'mbx.i.failed' });
-  const config = configOf(view, fresh);
+  if (fresh && report?.result === 'refused' && !Object.values(obj(report.parts)).some(p => p?.result === 'refused')) issues.push({ tone: 'neg', key: 'mbx.i.refused' });
+  const config = configOf(view, fresh, files, ['zone', ...names]);
   const waiting = programmes.filter(p => p.archive || p.kept).map(p => num(p.archive?.queue_files));
   const queued = fresh && waiting.length && waiting.every(n => n !== undefined) ? waiting.reduce<number>((a, n) => a + n!, 0) : undefined;
   const levels = programmes.map(p => p.level);
   let level = levelOf(issues, fresh && config.state !== 'unknown');
   for (const l of ['unknown', 'warn', 'bad'] as const) if (levels.includes(l) && !(l === 'unknown' && level === 'warn') && level !== 'bad') level = l;
   return {
-    name: files?.name ?? view?.name ?? undefined, news, hostOld, cut: !!view?.cut, zoneFile: gitState(files?.parts, 'zone'), config,
+    name: files?.name ?? view?.name ?? undefined, news, hostOld, cut: !!view?.cut, zoneFile, config,
     // 0 is what a mailbox says when it cannot measure its disk
     disk: num(report?.disk_mb) ? { total: num(report?.disk_mb), used: num(report?.used_mb) } : {},
     queued, issues, programmes, level,

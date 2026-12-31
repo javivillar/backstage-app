@@ -1,5 +1,6 @@
 import type { ProgrammeFile, ZoneFile } from '@internal/backstage-plugin-mailbox-common';
 import type { MailboxFiles, MailboxView } from './mailbox';
+import host from './mailboxHost.json';
 
 /** The mailbox of nato/landing for the tests: two programmes, as the files of git and as the host publishes it. The time of all of it is NOW. */
 export const NOW = Date.parse('2026-12-31T10:00:00Z');
@@ -53,6 +54,10 @@ export const mailboxView = (): MailboxView => copyOf({
     },
   },
 });
+
+/** The same mailbox as the code of the host makes it (the note of mailboxHost.json says how), with the files it read. */
+export const hostView = () => copyOf(host.view) as unknown as MailboxView;
+export const hostFiles = (): MailboxFiles => copyOf({ dir: 'nato-landing', ...box, parts: Object.fromEntries(Object.entries(host.git).map(([part, file]) => [part, { file, rev: part }])) }) as unknown as MailboxFiles;
 
 function copyOf<T>(x: T): T {
   return JSON.parse(JSON.stringify(x));

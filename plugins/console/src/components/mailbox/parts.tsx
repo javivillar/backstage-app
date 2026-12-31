@@ -3,6 +3,7 @@ import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import { type ReactNode } from 'react';
 import { type Lang, useI18n } from '../../i18n';
+import type { Problem } from '@internal/backstage-plugin-mailbox-common';
 import type { ArchiveReport, Issue, MailboxState, ProgrammeState } from '../../mailbox';
 import { MONO, useRq } from '../../theme/consoleTheme';
 import type { ConsolePull } from '../../zone';
@@ -41,6 +42,8 @@ export function useFormat() {
     count: (n: number) => count(n, lang),
     date: (at: number) => dateText(at, lang),
     ago: (at: number, now: Date) => agoText(at, now, lang),
+    /** A text with a number: the key with a 1 at its end is the singular. */
+    many: (key: string, n: number) => t(n === 1 ? `${key}1` : key, { n: count(n, lang) }),
     known: <T,>(x: T | undefined | null, text: (x: T) => string) => (x === undefined || x === null ? t('mbx.unknown') : text(x)),
   };
 }
@@ -67,6 +70,19 @@ export const Notice = ({ tone = 'info', title, children, texts = [] }: { tone?: 
   );
 };
 
+/** What the rules say of a file: the texts of the forms (mbf.p.*); without one, the place in the file and the name of the rule. */
+function useProblemText() {
+  const { t, has } = useI18n();
+  const f = useFormat();
+  const sizes = ['total', 'limit', 'least'];
+  return ({ key, vars = {} }: Problem) => {
+    const where = vars.where ? `${vars.where}: ` : '';
+    if (!has(`mbf.p.${key}`)) return where + key;
+    const mb = /^(limits|quota|outbox)\./.test(key);
+    return where + t(`mbf.p.${key}`, Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, mb && sizes.includes(k) && typeof v === 'number' ? f.size(v) : v])));
+  };
+}
+
 const LOOK = 'jssh backup\nsudo refresquito-backup mailbox status';
 
 /** What is wrong with a programme, or with the whole mailbox. */
@@ -74,9 +90,10 @@ export const IssueNotice = ({ issue, name, archive, outbox }: { issue: Issue; na
   const { t } = useI18n();
   const f = useFormat();
   const rq = useRq();
+  const problem = useProblemText();
   const waits = issue.key.startsWith('mbx.i.outbox');
   return (
-    <Notice tone={issue.tone} title={t(issue.key, { p: name, time: issue.at === undefined ? '' : f.date(issue.at) })} texts={issue.texts}>
+    <Notice tone={issue.tone} title={t(issue.key, { p: name, time: issue.at === undefined ? '' : f.date(issue.at) })} texts={[...(issue.texts ?? []), ...(issue.problems ?? []).map(problem)]}>
       {waits && (
         <>
           <span>{t('mbx.i.outboxWhy', { p: name, used: f.known(archive?.outbox_mb, f.size), limit: f.known(outbox, f.size) })}</span>

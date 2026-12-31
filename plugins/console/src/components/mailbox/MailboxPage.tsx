@@ -5,7 +5,7 @@ import { type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useI18n } from '../../i18n';
 import { kindOf } from '../../interconnection';
-import { type MailboxesAnswer, mailboxPath, mailboxPulls, type MailboxState, mailboxState } from '../../mailbox';
+import { type MailboxesAnswer, mailboxPath, mailboxPulls, type MailboxState, mailboxState, mayChange } from '../../mailbox';
 import { useClusterGet } from '../../namespace';
 import { useRq } from '../../theme/consoleTheme';
 import { useZone } from '../../zone';
@@ -56,6 +56,7 @@ const News = ({ state, zoneError, gitDown }: { state: MailboxState; zoneError?: 
       {gitDown !== undefined && <Notice tone="warn" title={t('mbx.n.git')} texts={gitDown ? [gitDown] : []}>{t('mbx.n.gitWhy')}</Notice>}
       {zoneError && <Notice tone="warn" title={t('mbx.n.zone')} texts={[zoneError]} />}
       {host()}
+      {state.config.state === 'waiting' && <Notice title={t('mbx.n.waiting')}>{t('mbx.n.waitingWhy')}</Notice>}
       {state.cut && <Notice title={t('mbx.n.cut')}>{t('mbx.n.cutWhy')}</Notice>}
     </>
   );
@@ -71,9 +72,10 @@ const StatePill = ({ state }: { state: MailboxState }) => {
 
 /**
  * Platform › Interconnection › Administer: the pages of an SFTP mailbox (design 2026-12-31), from the files of git and
- * the last report of its VM. Everybody of the platform reads them; actions fills the places of the changes.
+ * the last report of its VM. Everybody of the platform reads them; actions fills the places of the changes, only for
+ * who may ask for one.
  */
-export const MailboxPage = ({ actions }: { actions?: Actions }) => {
+export const MailboxPage = ({ actions: given }: { actions?: Actions }) => {
   const { t } = useI18n();
   const { zone = '', program = '', tab: asked = '' } = useParams();
   const [params] = useSearchParams();
@@ -92,12 +94,13 @@ export const MailboxPage = ({ actions }: { actions?: Actions }) => {
   }
 
   const now = new Date();
+  const actions = mayChange(git.data) ? given : undefined;
   const mine = (m: { zone: string; program: string }) => m.zone === zone && m.program === program;
   const found = git.data?.mailboxes?.find(mine);
   const inGit = !!git.data && git.data.known !== false;
   // read, and nothing there: git has no file of it
   const files = found ?? (inGit ? { dir: `${zone}-${program}`, zone, program, parts: {} } : undefined);
-  const view = found?.view ?? host.data?.mailboxes?.find(mine);
+  const view = host.data?.mailboxes?.find(mine);
   const state = mailboxState(files, view, now, host.data?.generated);
   const gitError = git.error ?? (inGit ? undefined : '');
 
@@ -123,7 +126,8 @@ export const MailboxPage = ({ actions }: { actions?: Actions }) => {
     const search = q.toString();
     return `${mailboxPath(zone, program, to)}${search ? `?${search}` : ''}`;
   };
-  const empty = inGit && !state.programmes.length;
+  // a file of the zone that cannot be read may give space to anybody
+  const empty = inGit && !state.programmes.length && state.zoneFile !== 'unread';
   const whole = tab === 'overview' || !p;
   const Page = tab === 'overview' ? undefined : PAGES[tab];
   const pulls = mailboxPulls(git.data?.pulls, zone, program).filter(x => whole || x.part === p.name || x.part === 'zone');

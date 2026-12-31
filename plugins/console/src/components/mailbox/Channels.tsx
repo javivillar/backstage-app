@@ -49,7 +49,7 @@ const ChannelCard = ({ c, programme, actions }: { c: ChannelRow; programme: stri
         <Box sx={{ flex: '1 1 0', minWidth: 0, bgcolor: rq.primary, color: rq.onPrimary, borderRadius: '8px', p: 1.25, display: 'grid', gap: 0.25 }}>
           <b>{f.known(c.quota, f.size)}</b>
           <Typography variant="caption">{t('mbx.ch.file', { size: f.size(c.maxFile) })}</Typography>
-          <Typography variant="caption">{t('mbx.ch.hours', { n: c.keepHours })}</Typography>
+          <Typography variant="caption">{f.many('mbx.ch.hours', c.keepHours)}</Typography>
         </Box>
         <Arrow />
         <Members title={t('mbx.ch.take')} names={c.take} {...people} />
@@ -68,8 +68,8 @@ export const Channels = ({ state, p, actions }: ProgrammeProps) => {
       <Kpis
         items={[
           { label: t('mbx.k.space', { p: p.name }), value: none ? t('mbx.k.none') : f.known(p.limit, f.size) },
-          { label: t('mbx.k.channels'), value: f.known(p.room?.channels, f.size) },
-          { label: t('mbx.k.outbox'), value: f.known(p.room?.outbox ?? p.kept?.outbox, f.size) },
+          { label: t('mbx.k.channels'), value: f.known(p.given.channels, f.size) },
+          { label: t('mbx.k.outbox'), value: p.git === 'ok' && !p.kept ? t('mbx.k.noArchive') : f.known(p.given.outbox, f.size) },
           { label: t('mbx.k.free'), value: f.known(p.room?.free, f.size), tone: p.room && p.room.free < 0 ? 'bad' : undefined },
         ]}
       />

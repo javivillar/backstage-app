@@ -1,0 +1,193 @@
+{
+  "note": "Made by the real code of the host, not by hand: mailboxes.view() of configuration/mailboxes.py (repository opennebula, commit f6d9585), run with the fakes of test_mailboxes.py in a temporary folder: two good files published, then a file of cistest over its limit and a notes.txt. git: the files as they are in that folder; the keys are of the tests, nobody has their private half. The report is of the test, read by the host.",
+  "git": {
+    "cistest": {
+      "part": "cistest",
+      "zone": "nato",
+      "program": "landing",
+      "name": "sftpgo-0",
+      "users": {
+        "app": {
+          "keys": [
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIISKh2J0kuYbKDMItkSU/rUGSC7W3BadcuEnGQvssVaK"
+          ]
+        }
+      },
+      "channels": {
+        "orders": {
+          "quota_mb": 5000,
+          "members": {
+            "app": "rw"
+          }
+        }
+      },
+      "archive": {
+        "public_key": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDMEaVAAAA\n-----END PGP PUBLIC KEY BLOCK-----\n",
+        "collector_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPPJ1p70/KtNLj1a/MmE8+KyJQmc69P4iq3IGJ4FQyWD",
+        "outbox_mb": 200,
+        "limit_gb": 10
+      }
+    },
+    "sirtap": {
+      "part": "sirtap",
+      "zone": "nato",
+      "program": "landing",
+      "name": "sftpgo-0",
+      "users": {
+        "app": {
+          "keys": [
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEIcTZF6O070oQo/m4wN6EHRVzrptTgMifpSzx1dsNM7"
+          ]
+        }
+      },
+      "channels": {
+        "orders": {
+          "quota_mb": 500,
+          "members": {
+            "app": "rw"
+          }
+        }
+      },
+      "archive": {
+        "public_key": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nmDMEaVAAAA\n-----END PGP PUBLIC KEY BLOCK-----\n",
+        "collector_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOPnoKkXHCL86bR0UNJQjwR8M9TtY8qdeFilOfBTjwML",
+        "outbox_mb": 200,
+        "limit_gb": 10
+      }
+    },
+    "zone": {
+      "part": "zone",
+      "zone": "nato",
+      "program": "landing",
+      "name": "sftpgo-0",
+      "limits_mb": {
+        "sirtap": 1000,
+        "cistest": 1000
+      }
+    }
+  },
+  "view": {
+    "zone": "nato",
+    "program": "landing",
+    "name": "sftpgo-0",
+    "published": "50c577589794393324222cb3a6a8655a88582481266e65229d6e53f8a60ab08b",
+    "served_m2m": "ff11ca0885cfdefd538b13c9ede121df0ecee6ae81f3a19087d487d8b3f23c2c",
+    "parts": {
+      "cistest": {
+        "git": "e85ba137d6d76c8f30ebe3e5aabb50a124ecc091905866875217846087a51e6c",
+        "published": "6d1e83512be221349b00f5a345968de0f8cec557d01cd30550e3b6feef9d87bb",
+        "problems": [
+          "nato-landing/cistest.json: cistest is over its limit: its channels and its outbox add up to 5200 MB of 1000"
+        ]
+      },
+      "sirtap": {
+        "git": "21e2bc38152a883e6f072cc26ca9fdfc5345b3f56fa02f8a4b86bb32c12d8a44",
+        "published": "21e2bc38152a883e6f072cc26ca9fdfc5345b3f56fa02f8a4b86bb32c12d8a44",
+        "problems": []
+      },
+      "zone": {
+        "git": "05b41e2fa7e3e98bc97dafe9f851717f744cda5b4ec9cfe021803c78f26566c7",
+        "published": "05b41e2fa7e3e98bc97dafe9f851717f744cda5b4ec9cfe021803c78f26566c7",
+        "problems": []
+      },
+      "notes.txt": {
+        "git": null,
+        "published": null,
+        "problems": [
+          "nato-landing/notes.txt: the name is not <programme>.json or zone.json"
+        ]
+      }
+    },
+    "programmes": {
+      "cistest": {
+        "connected": true,
+        "why": "",
+        "backup": true,
+        "address": "10.102.52.6",
+        "sources": [
+          "198.51.100.0/24"
+        ],
+        "realm": "RefresquitoTime"
+      },
+      "sirtap": {
+        "connected": true,
+        "why": "",
+        "backup": true,
+        "address": "10.102.51.6",
+        "sources": [
+          "192.0.2.0/24"
+        ],
+        "realm": "RefresquitoTime"
+      }
+    },
+    "report": {
+      "vm": "sftpgo-0",
+      "applied": "50c577589794393324222cb3a6a8655a88582481266e65229d6e53f8a60ab08b",
+      "result": "ok",
+      "disk_mb": 100000,
+      "used_mb": 3,
+      "parts": {
+        "cistest": {
+          "result": "ok",
+          "problems": [],
+          "keycloak": "ok",
+          "users": {
+            "app": {
+              "keycloak": "ok",
+              "last_login": 1798700000
+            },
+            "archive-collector": {
+              "keycloak": "ok",
+              "last_login": 1798710000
+            }
+          },
+          "archive": {
+            "files": 2,
+            "used_mb": 3,
+            "outbox_files": 0,
+            "outbox_mb": 0,
+            "oldest": null,
+            "last_collected": 1798710000,
+            "seq": 7,
+            "queue_files": 0,
+            "queue_oldest": null,
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "sirtap": {
+          "result": "ok",
+          "problems": [],
+          "keycloak": "ok",
+          "users": {
+            "app": {
+              "keycloak": "ok",
+              "last_login": 1798700000
+            },
+            "archive-collector": {
+              "keycloak": "ok",
+              "last_login": 1798710000
+            }
+          },
+          "archive": {
+            "files": 2,
+            "used_mb": 3,
+            "outbox_files": 0,
+            "outbox_mb": 0,
+            "oldest": null,
+            "last_collected": 1798710000,
+            "seq": 7,
+            "queue_files": 0,
+            "queue_oldest": null,
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "zone": {
+          "result": "ok",
+          "problems": []
+        }
+      },
+      "at": "2026-12-31T09:57:00+00:00"
+    },
+    "cut": false
+  }
+}

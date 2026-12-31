@@ -1,6 +1,6 @@
 import type { ProgrammeFile, ZoneFile } from '@internal/backstage-plugin-mailbox-common';
-import { type MailboxFiles, mailboxState, type MailboxView, mailboxPulls } from './mailbox';
-import { mailboxFiles, mailboxView, NOW } from './mailboxFixture';
+import { type MailboxFiles, mailboxState, type MailboxView, mailboxPulls, mayChange } from './mailbox';
+import { hostFiles, hostView, mailboxFiles, mailboxView, NOW } from './mailboxFixture';
 
 const now = new Date(NOW);
 const state = (files: MailboxFiles | undefined, view: MailboxView | undefined, generated?: string) => mailboxState(files, view, now, generated);
@@ -157,15 +157,18 @@ describe('the files of git', () => {
     delete (f.parts.zone.file as ZoneFile).limits_mb.cistest;
     const p = of(state(f, mailboxView()), 'cistest');
     expect([p.git, p.limit, p.room, p.level]).toEqual(['ok', undefined, undefined, 'warn']);
+    expect(p.given).toEqual({ channels: 4000, outbox: 5000 });
     expect(keys(p)).toEqual(['mbx.i.noSpace']);
     expect(p.channels).toHaveLength(1);
   });
   it('does not say that a file is missing when it could not be read', () => {
     const f = mailboxFiles();
-    f.parts.cistest = { unread: true };
-    f.parts.zone = { unread: true };
+    const why = [{ key: 'file.notJson' as const }];
+    f.parts.cistest = { unread: true, problems: why, rev: 'c2' };
+    f.parts.zone = { unread: true, problems: why, rev: 'z2' };
     const s = state(f, mailboxView());
-    expect([of(s, 'cistest').git, keys(of(s, 'cistest')), of(s, 'cistest').level]).toEqual(['unread', [], 'unknown']);
+    expect([of(s, 'cistest').git, of(s, 'cistest').issues, of(s, 'cistest').level]).toEqual(['unread', [{ tone: 'warn', key: 'mbx.i.gitUnread', problems: why }], 'warn']);
+    expect(s.issues).toEqual([{ tone: 'warn', key: 'mbx.i.gitZoneUnread', problems: why }]);
     expect([s.zoneFile, of(s, 'sirtap').limit, keys(of(s, 'sirtap'))]).toEqual(['unread', undefined, []]);
   });
   it('shows what the host has when git does not answer', () => {
@@ -222,6 +225,117 @@ describe('a problem of one programme is of that one', () => {
     const p = of(state(mailboxFiles(), v), 'old');
     expect([p.git, p.level, p.issues]).toEqual(['missing', 'warn', [{ tone: 'warn', key: 'mbx.i.vmSays', texts: ['it is not in git and 3 files wait'] }]]);
   });
+});
+
+describe('a file that the host does not use', () => {
+  const part = (p: unknown, name = 'cistest') => {
+    const v = mailboxView();
+    v.parts![name] = p as NonNullable<MailboxView['parts']>[string];
+    return state(mailboxFiles(), v);
+  };
+  it.each([
+    ['refused without a text', { git: '9', published: '3', problems: [] }, 'mbx.i.hostRefused', []],
+    ['left out without a text', { git: '9', published: null, problems: [] }, 'mbx.i.hostLeftOut', []],
+    ['not usable, with one before', { git: null, published: '3', problems: ['a symbolic link'] }, 'mbx.i.hostUnusable', ['a symbolic link']],
+    ['not usable, with one before and no text', { git: null, published: '3', problems: [] }, 'mbx.i.hostUnusable', []],
+    ['not usable, with none before', { git: null, published: null, problems: ['a symbolic link'] }, 'mbx.i.hostNone', ['a symbolic link']],
+  ])('%s: a problem, and never applied', (_, p, key, texts) => {
+    const s = part(p);
+    expect(of(s, 'cistest').issues).toEqual([{ tone: 'neg', key, texts }]);
+    expect([of(s, 'cistest').level, of(s, 'sirtap').level, s.level]).toEqual(['bad', 'ok', 'bad']);
+    expect(s.config).toEqual({ state: 'held', parts: ['cistest'] });
+  });
+  it('is the same for the file of the zone', () => {
+    const s = part({ git: null, published: '1', problems: [] }, 'zone');
+    expect([keys(s), s.level, s.config]).toEqual([['mbx.i.hostUnusable'], 'bad', { state: 'held', parts: ['zone'] }]);
+  });
+  it('is not a bad file when git has none and the host only says something of the programme', () => {
+    const f = mailboxFiles();
+    delete f.parts.cistest;
+    const v = mailboxView();
+    v.parts!.cistest = { git: null, published: null, problems: ['cistest has no core server'] };
+    const s = state(f, v);
+    expect([of(s, 'cistest').issues[0], s.config.state]).toEqual([{ tone: 'warn', key: 'mbx.i.hostSays', texts: ['cistest has no core server'] }, 'applied']);
+  });
+  it('does not say applied when the mailbox refused something and does not name it', () => {
+    const v = mailboxView();
+    v.report!.result = 'refused';
+    for (const parts of [{}, mailboxView().report!.parts]) {
+      v.report!.parts = parts;
+      const s = state(mailboxFiles(), v);
+      expect([s.config, keys(s), s.level]).toEqual([{ state: 'held', parts: [] }, ['mbx.i.refused'], 'bad']);
+    }
+  });
+  it.each(['notes.txt', '(odd name)', 'README', 'constructor'])('does not make a programme of a stray file: %s', name => {
+    const s = part({ git: null, published: null, problems: ['the name is not <programme>.json or zone.json'] }, name);
+    expect(s.programmes.map(p => p.name)).toEqual(['cistest', 'sirtap']);
+    expect(s.issues).toEqual([{ tone: 'warn', key: 'mbx.i.hostSays', texts: ['the name is not <programme>.json or zone.json'] }]);
+    expect([s.config, s.level]).toEqual([{ state: 'applied', parts: [] }, 'warn']);
+  });
+  it('keeps a programme that only the host still has', () => {
+    const f = mailboxFiles();
+    const v = mailboxView();
+    v.parts!.old = { git: null, published: '7', problems: ['a removal is not followed'] };
+    expect(keys(of(state(f, v), 'old'))).toEqual(['mbx.i.hostUnusable']);
+  });
+});
+
+describe('the contract of the backend', () => {
+  it('shows the rules that a file breaks with the others, once', () => {
+    const f = mailboxFiles();
+    const over = [{ key: 'limits.over' as const, vars: { programme: 'cistest', total: 95000, limit: 20000 } }];
+    f.parts.cistest.problems = over;
+    expect(of(state(f, mailboxView()), 'cistest').issues).toEqual([{ tone: 'warn', key: 'mbx.i.gitProblems', problems: over }]);
+    // the programme without space is told already
+    f.parts.cistest.problems = [{ key: 'limits.noLimit' }];
+    delete (f.parts.zone.file as ZoneFile).limits_mb.cistest;
+    expect(keys(of(state(f, mailboxView()), 'cistest'))).toEqual(['mbx.i.noSpace']);
+  });
+  it('counts the keys of who only reads, that are fingerprints', () => {
+    const f = mailboxFiles();
+    (f.parts.sirtap.file as ProgrammeFile).users!['j.perez'].keys = ['SHA256:a', 'SHA256:b'];
+    f.parts.sirtap.fingerprints = { users: { 'j.perez': ['SHA256:a', 'SHA256:b'] }, collector: 'SHA256:c' };
+    expect(of(state(f, mailboxView()), 'sirtap').users[1].keys).toBe(2);
+  });
+  it('lets change only whom it allows, where it can be written', () => {
+    const a = { mailboxes: [], known: true, pulls: [] };
+    expect([[true, true], [true, false], [false, true]].map(([allowed, writable]) => mayChange({ ...a, allowed, writable }))).toEqual([true, false, false]);
+    expect(mayChange(undefined)).toBe(false);
+  });
+});
+
+describe('who can enter, and the space', () => {
+  it('warns when Keycloak lets in no user of a programme, and only when it is known of all', () => {
+    const v = mailboxView();
+    v.report!.parts!.cistest!.users!.trial.keycloak = 'disabled';
+    let p = of(state(mailboxFiles(), v), 'cistest');
+    expect([keys(p), p.level]).toEqual([['mbx.i.nobody'], 'warn']);
+    // when it does not answer, that says it all
+    v.report!.parts!.cistest!.keycloak = 'unreachable';
+    expect(keys(of(state(mailboxFiles(), v), 'cistest'))).toEqual(['mbx.i.kc.unreachable']);
+    v.report!.parts!.cistest!.keycloak = 'ok';
+    v.report!.parts!.cistest!.users!.trial.keycloak = 'unknown';
+    p = of(state(mailboxFiles(), v), 'cistest');
+    expect(keys(p)).toEqual([]);
+  });
+  it('does not repeat a backup server of a host that stopped publishing', () => {
+    expect(of(state(mailboxFiles(), mailboxView(), ago(40)), 'sirtap').backup).toBeUndefined();
+  });
+  it('knows what a programme without archive gives out', () => {
+    const f = mailboxFiles();
+    delete (f.parts.sirtap.file as ProgrammeFile).archive;
+    expect(of(state(f, mailboxView()), 'sirtap').given).toEqual({ channels: 18000, outbox: 0 });
+  });
+});
+
+// mailboxHost.json: made by the code of the host, see its note
+it('reads what the real host makes', () => {
+  const s = state(hostFiles(), hostView());
+  expect(s.programmes.map(p => [p.name, p.level, p.connected, keys(p)])).toEqual([['cistest', 'bad', true, ['mbx.i.hostRefused']], ['sirtap', 'ok', true, []]]);
+  expect(s.config).toEqual({ state: 'held', parts: ['cistest'] });
+  expect(s.issues).toEqual([{ tone: 'warn', key: 'mbx.i.hostSays', texts: ['nato-landing/notes.txt: the name is not <programme>.json or zone.json'] }]);
+  expect([s.news.state, s.queued, s.cut, s.disk]).toEqual(['fresh', 0, false, { total: 100000, used: 3 }]);
+  expect(of(s, 'sirtap').room).toEqual({ limit: 1000, channels: 500, outbox: 200, free: 300 });
 });
 
 describe('the pull requests of a mailbox', () => {

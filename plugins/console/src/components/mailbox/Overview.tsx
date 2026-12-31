@@ -35,7 +35,7 @@ const StepBox = ({ s }: { s: Step }) => {
 const SOURCES = 3;
 
 /** The five steps of a file of one programme, with what is known of each. */
-function useSteps(p: ProgrammeState, now: Date, fresh: boolean): Step[] {
+function useSteps(p: ProgrammeState, now: Date, fresh: boolean, cut: boolean): Step[] {
   const { t } = useI18n();
   const f = useFormat();
   const vars = { p: p.name };
@@ -43,10 +43,11 @@ function useSteps(p: ProgrammeState, now: Date, fresh: boolean): Step[] {
 
   const networks = (): Step => {
     const title = t('mbx.w.networks', vars);
-    if (!p.sources) return { title, lines: [t('mbx.w.networksUnknown')], ...unknown };
+    // of a list that was cut, nobody knows whether it was empty
+    if (!p.sources || (cut && !p.sources.length)) return { title, lines: [t('mbx.w.networksUnknown')], ...unknown };
     if (!p.sources.length) return { title, lines: [], word: t('mbx.w.noNetwork'), tone: 'warn' };
     const more = p.sources.length - SOURCES;
-    return { title, lines: [...p.sources.slice(0, SOURCES), ...(more > 0 ? [t('mbx.w.more', { n: more })] : []), t('mbx.w.networksSub')] };
+    return { title, lines: [...p.sources.slice(0, SOURCES), ...(more > 0 ? [t('mbx.w.more', { n: more })] : []), ...(cut ? [t('mbx.w.maybeMore')] : []), t('mbx.w.networksSub')] };
   };
   const gateway = (): Step => ({
     title: t('mbx.w.gateway'), lines: [t('mbx.w.gatewaySub')],
@@ -55,16 +56,15 @@ function useSteps(p: ProgrammeState, now: Date, fresh: boolean): Step[] {
   const keycloak = (): Step => {
     const out = p.users.filter(u => u.keycloak && u.keycloak !== 'ok').length;
     const lines = [t('mbx.w.keycloakSub')];
-    if (p.git === 'ok') lines.push(p.users.length === 1 ? t('mbx.w.user') : t('mbx.w.users', { n: p.users.length }));
-    if (out) lines.push(t('mbx.w.out', { n: out }));
+    if (p.git === 'ok') lines.push(f.many('mbx.w.users', p.users.length));
+    if (out) lines.push(p.users.length === 1 ? t('mbx.w.outOnly') : f.many('mbx.w.out', out));
     return { title: t('mbx.w.keycloak', vars), lines, ...(p.keycloak ? { word: t(`mbx.w.kc.${p.keycloak}`), tone: p.keycloak === 'ok' ? ('pos' as const) : ('neg' as const) } : unknown) };
   };
   const folders = (): Step => {
     const title = t('mbx.w.folders', vars);
     if (p.git !== 'ok') return { title, dark: true, lines: [], word: p.git === 'missing' ? t('mbx.g.missing', vars) : t('mbx.unknown') };
     if (!p.channels.length) return { title, dark: true, lines: [t('mbx.w.noChannels')] };
-    const n = p.channels.length;
-    return { title, dark: true, lines: [n === 1 ? t('mbx.w.channel') : t('mbx.w.channels', { n }), t('mbx.w.hours', { n: Math.max(...p.channels.map(c => c.keepHours)) })] };
+    return { title, dark: true, lines: [f.many('mbx.w.channels', p.channels.length), f.many('mbx.w.hours', Math.max(...p.channels.map(c => c.keepHours)))] };
   };
   const backup = (): Step => {
     const has = (k: string) => p.issues.some(i => i.key.startsWith(k));
@@ -78,16 +78,16 @@ function useSteps(p: ProgrammeState, now: Date, fresh: boolean): Step[] {
       ],
       unknown,
     );
-    const lines = p.kept ? [t('mbx.w.days', { n: f.count(p.kept.days) })] : [];
+    const lines = p.kept ? [f.many('mbx.w.days', p.kept.days)] : [];
     if (p.git === 'ok' && !p.kept) return { title: t('mbx.w.backup', vars), lines: [t('mbx.w.noArchive')] };
     return { title: t('mbx.w.backup', vars), lines, ...state };
   };
   return [networks(), gateway(), keycloak(), folders(), backup()];
 }
 
-const Lane = ({ p, now, fresh }: { p: ProgrammeState; now: Date; fresh: boolean }) => {
+const Lane = ({ p, now, fresh, cut }: { p: ProgrammeState; now: Date; fresh: boolean; cut: boolean }) => {
   const { t } = useI18n();
-  const steps = useSteps(p, now, fresh);
+  const steps = useSteps(p, now, fresh, cut);
   return (
     <Box data-testid={`mbx-lane-${p.name}`} sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1 }}>
       <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -161,6 +161,11 @@ const Space = ({ state, actions }: { state: MailboxState; actions?: Actions }) =
               {t('mbx.space.over', { p: p.name, size: f.size(-p.room!.free) })}
             </Typography>
           ))}
+          {state.disk.total !== undefined && sum > state.disk.total && (
+            <Typography variant="body2" sx={{ color: rq.negative }}>
+              {t('mbx.space.tooMuch', { given: f.size(sum), disk: f.size(state.disk.total) })}
+            </Typography>
+          )}
           <Typography variant="caption" color="text.secondary">
             {[state.disk.total ? t('mbx.space.disk', { size: f.size(state.disk.total) }) : t('mbx.space.noDisk'), t('mbx.space.given'), used()].join(' ')}
           </Typography>
@@ -183,7 +188,7 @@ export const Overview = ({ state, address, image, now, actions }: { state: Mailb
       <Section title={t('mbx.way')} meta={t('mbx.wayMeta')}>
         <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 3 }}>
           {state.programmes.map(p => (
-            <Lane key={p.name} p={p} now={now} fresh={fresh} />
+            <Lane key={p.name} p={p} now={now} fresh={fresh} cut={state.cut} />
           ))}
           {!state.programmes.length && <EmptyState title={t('mbx.noProgramme')}>{t('mbx.noProgrammeWhy')}</EmptyState>}
         </Box>
@@ -195,7 +200,7 @@ export const Overview = ({ state, address, image, now, actions }: { state: Mailb
             items={[
               [t('mbx.s.address'), id(address)],
               [t('mbx.s.image'), id(image)],
-              [t('mbx.s.config'), t(`mbx.c.${state.config.state}`, { parts: names })],
+              [t('mbx.s.config'), t(state.config.state === 'held' && !names ? 'mbx.c.heldSome' : `mbx.c.${state.config.state}`, { parts: names })],
               [t('mbx.s.large'), large],
               [t('mbx.s.report'), f.known(state.news.at, at => f.ago(at, now))],
             ]}
