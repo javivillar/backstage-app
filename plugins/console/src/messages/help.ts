@@ -142,6 +142,14 @@ const TEXTS: Record<string, Texts> = {
     how: [['Look at the ones at 80 % or more: an application stops when its volume is full.', 'Mira los que están al 80 % o más: una aplicación se para cuando su volumen se llena.']],
     words: [['Volume: the disk where an application keeps its data.', 'Volumen: el disco donde una aplicación guarda sus datos.']],
   },
+  'cluster-servers': {
+    what: ['The servers of this cluster outside Kubernetes: jump, backup and core. A cluster may have none of them.', 'Los servidores de este clúster fuera de Kubernetes: el de salto, el de backup y el core. Un clúster puede no tener ninguno.'],
+    how: [['Changes are asked for in the platform portal, in Servers administration, and each one is a pull request.', 'Los cambios se piden en el portal de plataforma, en Administración de servidores, y cada uno es un pull request.']],
+    words: [
+      ['Jump server: the only way in by SSH to the nodes and the other servers.', 'Servidor de salto: la única entrada por SSH a los nodos y a los otros servidores.'],
+      ['Core server: keeps the identity, the certificates and the secrets outside the cluster.', 'Servidor core: guarda la identidad, los certificados y los secretos fuera del clúster.'],
+    ],
+  },
   cis: {
     what: ['The CIS checks of Kubernetes and of the operating system of its nodes, and how to fix what fails.', 'Los controles CIS de Kubernetes y del sistema operativo de sus nodos, y cómo arreglar lo que falla.'],
     how: [['Open a failing check to see where it fails and its remediation.', 'Abre un control que falla para ver dónde falla y cómo se arregla.']],

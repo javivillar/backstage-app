@@ -43,6 +43,8 @@ export type ClusterServer = {
   addresses: { public?: string; common?: string; backup?: string; admin?: string }; aliases: string[]; checks: ServerCheck[];
   /** jump: the administrator networks that reach its port 22, its operators by name, the fingerprint of its key towards the cluster */
   adminCidrs?: string[]; operators?: string[]; keyFingerprint?: string;
+  /** the operators with the fingerprint of the key the VM carries; missing from an older host */
+  operatorKeys?: Array<{ name: string; fingerprint: string }>;
 };
 /** The portal of a cluster, installed by the host from its list of services in git (backend clusterZone.ts). */
 export type PortalState = 'none' | 'waiting' | 'installing' | 'installed' | 'failed';
@@ -90,6 +92,8 @@ export type DriftItem = { zone: string; program?: string; kind: string; name: st
 export type ConsoleVmStatus = { zone: string; program: string; name: string; size?: string; image?: string; component?: string; traffic?: string; wanted?: string; state: string; detail?: string; id?: string; requested_by?: string };
 export type ZoneView = {
   generated?: string;
+  /** false: OpenNebula did not answer the host this time, so what is missing may exist */
+  opennebula?: boolean;
   domain?: string;
   /** what this OpenNebula installation is: a core site (landing zones) or an edge site (an integration zone); missing = core */
   site?: { role: 'core' | 'edge' };
@@ -214,11 +218,13 @@ export type ClusterFile = { zone: string; program: string; profile?: string; mas
 export type ServerFile = {
   zone: string; program: string; kind: ServerKind; cpu?: number; memory_mb?: number; data_gb?: number; vault?: string;
   /** jump only: who may reach its port 22, and who logs in */
-  admin_cidrs?: string[]; operators?: Array<{ name: string; ssh_key: string }>;
+  admin_cidrs?: string[]; operators?: Array<{ name: string; ssh_key: string; /** of the key, added by the backend; not in the file */ fingerprint?: string }>;
   delete?: boolean; requested_by?: string; requested_at?: string;
+  /** the version of the file in git, added by the backend: a change says which one it was made over */
+  rev?: string;
 };
 /** GET /api/cluster/infra: open pull requests of segregations, clusters and cluster servers, and the cluster and server files in git. */
-export const useInfra = () => useClusterGet<{ allowed: boolean; admins?: string[]; repo: string; pulls: ConsolePull[]; merged?: ConsolePull[]; clusters: ClusterFile[]; /** missing from a backend older than the cluster servers */ servers?: ServerFile[] }>('/infra', 60_000);
+export const useInfra = () => useClusterGet<{ allowed: boolean; admins?: string[]; repo: string; pulls: ConsolePull[]; merged?: ConsolePull[]; clusters: ClusterFile[]; /** missing from a backend older than the cluster servers */ servers?: ServerFile[]; /** this portal may write to the repository of the host; missing from an older backend */ writable?: boolean; /** false: the server files could not be read */ serversKnown?: boolean }>('/infra', 60_000);
 /** A service a portal may have: base ones always, optional ones when chosen; needs: the services it does not work without. */
 export type PortalService = { name: string; mode: 'base' | 'optional'; needs: string[] };
 /** files: the list of services in git of each cluster, by "<zone>-<programme>"; [] when it cannot be read as a list. */
@@ -237,6 +243,7 @@ export function pullKind(p: ConsolePull): string {
   if (b.startsWith('seg-')) return 'New segregation';
   if (b.startsWith('segdel-')) return 'Remove segregation';
   if (b.startsWith('server-')) return 'New cluster server';
+  if (b.startsWith('serverset-')) return 'Change cluster server';
   if (b.startsWith('serverdel-')) return 'Delete cluster server';
   if (b.startsWith('portal-')) return 'Cluster portal';
   if (b.startsWith('cluster-')) return 'New cluster';
@@ -280,7 +287,7 @@ export function lifecycle(p: ConsolePull, r?: ReconcileStatus): Lifecycle {
   }
   const t = pullTarget(p);
   // a cluster server: the step of its own file (zone, programme and kind) in what the host did with the servers
-  const server = kind === 'New cluster server' || kind === 'Delete cluster server';
+  const server = / cluster server$/.test(kind);
   const step = server ? r?.servers?.find(c => c.zone === t.zone && c.program === t.program && c.kind === t.kind) : r?.clusters.find(c => c.zone === t.zone && c.program === t.program);
   const settled = !!step && (step.state === 'ok' || step.state === 'deleted' || (server && step.state === 'done'));
   if (step?.last && after(step.last.at)) {

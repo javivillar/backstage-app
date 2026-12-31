@@ -38,7 +38,7 @@ type Def = { id: string; console: Layer; category: string; icon: string; items: 
 
 const DEFS: Def[] = [
   { id: 'vms', console: 'infra', category: 'cat.compute', icon: 'infrastructure/vms', items: [['infrastructure/vms', 'nav.vms'], ['infrastructure/templates', 'nav.templates']], also: ['infrastructure/vm'] },
-  { id: 'clusters', console: 'infra', category: 'cat.compute', icon: 'clusters', items: [['clusters', 'nav.k8sClusters'], ['infrastructure/servers', 'nav.clusterServers']], also: ['infrastructure/clusters'] },
+  { id: 'clusters', console: 'infra', category: 'cat.compute', icon: 'clusters', items: [['clusters', 'nav.k8sClusters'], ['infrastructure/servers', 'nav.clusterServers'], ['infrastructure/servers-admin', 'nav.serversAdmin']], also: ['infrastructure/clusters'] },
   { id: 'zones', console: 'infra', category: 'cat.network', icon: 'infrastructure/platform', items: [['infrastructure/platform', 'nav.zonesSegregations'], ['infrastructure/networks', 'nav.networks'], ['infrastructure/security-groups', 'nav.securityGroups']] },
   { id: 'interconnection', console: 'infra', category: 'cat.network', icon: 'infrastructure/interconnection', items: [['infrastructure/interconnection', 'nav.interconnection']] },
   { id: 'zone-storage', console: 'infra', category: 'cat.storage', icon: 'infrastructure/storage', items: [['infrastructure/storage', 'nav.zoneStorage']] },
@@ -53,6 +53,7 @@ const DEFS: Def[] = [
   { id: 'cluster-network', console: 'cluster', category: 'cat.netData', icon: 'network', items: [['network', 'nav.network']] },
   { id: 'volumes', console: 'cluster', category: 'cat.netData', icon: 'storage', items: [['storage', 'nav.storage']] },
   { id: 'cis', console: 'cluster', category: 'cat.security', icon: 'cis-cluster', items: [['cis-cluster', 'nav.cisCluster'], { page: 'cis-nodes' }] },
+  { id: 'cluster-servers', console: 'cluster', category: 'cat.security', icon: 'cluster/servers', items: [['cluster/servers', 'nav.clusterOwnServers']] },
   { id: 'images', console: 'cluster', category: 'cat.security', icon: 'images', items: [{ page: 'images' }] },
   { id: 'cluster-changes', console: 'cluster', category: 'cat.governance', icon: 'cluster/changes', items: [['cluster/changes', 'nav.changeRegister']] },
 
@@ -100,6 +101,7 @@ export const ALIASES: Record<string, string[]> = {
   scaling: ['worker', 'master'],
   'cluster-network': ['ingress', 'traefik', 'calico', 'certificate', 'certificado', 'tls'],
   volumes: ['longhorn', 'pvc', 'disk', 'disco'],
+  'cluster-servers': ['jump', 'salto', 'bastion', 'backup', 'core', 'operator', 'operador'],
   cis: ['kube-bench', 'hardening', 'bastionado'],
   images: ['harbor', 'registry', 'registro'],
   development: ['template', 'plantilla', 'scaffolder', 'daas'],

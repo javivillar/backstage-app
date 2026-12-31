@@ -131,6 +131,8 @@ export const FRAME: Messages = {
   'svc.cluster-network.what': { en: 'Published addresses, segments and policies', es: 'Direcciones publicadas, segmentos y políticas' },
   'svc.volumes': { en: 'Volumes', es: 'Volúmenes' },
   'svc.volumes.what': { en: 'The volumes of the cluster and how full they are', es: 'Los volúmenes del clúster y lo llenos que están' },
+  'svc.cluster-servers': { en: 'Servers', es: 'Servidores' },
+  'svc.cluster-servers.what': { en: 'Jump, backup and core servers of this cluster', es: 'Servidores de salto, de backup y core de este clúster' },
   'svc.cis': { en: 'CIS compliance', es: 'Cumplimiento CIS' },
   'svc.cis.what': { en: 'CIS checks of Kubernetes and of its nodes', es: 'Controles CIS de Kubernetes y de sus nodos' },
   'svc.images': { en: 'Images', es: 'Imágenes' },

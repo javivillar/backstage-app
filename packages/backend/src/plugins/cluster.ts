@@ -11,6 +11,7 @@ import { cancelHandler, PullReader, pullsHandler } from './consolePulls';
 import { type ComponentRequest, componentName, type ConsolePull, GitHubFiles, ReadOnlyError, platformRefusal, refuse, refuseComponent, type VmPolicy, type VmRequest, vmFileName, workspaceState } from './clusterVms';
 import { actionRequest, addSegregation, type ClusterFile, clusterFileName, deleteCluster, refuseCluster, removeSegregation, scaleCluster, segregationNetworks, segregationPullText } from './clusterInfra';
 import { askPortal, portalListsIn, readPortals } from './clusterPortal';
+import { changeJump, jumpFields, jumpMessage, jumpPullText, jumpSetSlug, withFingerprints } from './jumpLists';
 import { deleteServer, jumpListsOf, refuseServer, serverDeleteMessage, type ServerFile, serverDeletePullText, serverFileName, serverMessage, serverPullText, serverSlug } from './clusterServers';
 import { type ClusterOverview, prometheusQuery, type Query, readOverview } from './clusterOverview';
 import { NAMESPACE_NAME, type NamespaceLive, readNamespace } from './clusterNamespace';
@@ -119,13 +120,15 @@ async function readNetwork(kc: KubeConfig, query?: Query): Promise<ClusterNetwor
  *   POST /api/cluster/zone/vms/delete  { zone, program, name }               pull request that deletes it
  *        One file per VM in console.vms.chart/vms of console.vms.repo: merged, Argo CD syncs console-vms-oneke and
  *        Crossplane (provider-terraform) creates the VM in OpenNebula; its Workspace says how it goes.
- *   GET  /api/cluster/infra            { allowed, pulls, clusters, servers }: open PRs of segregations/clusters/servers, cluster and server files
+ *   GET  /api/cluster/infra            { allowed, writable, serversKnown, pulls, clusters, servers }: open PRs of segregations/clusters/servers, cluster and
+ *                                      server files (writable: this portal may write them; serversKnown: the server files could be read)
  *   POST /api/cluster/infra/segregations    { zone, program, kind?, test? }         PR adding the programme to network.toml (test: a laboratory programme)
  *   POST /api/cluster/infra/clusters        { zone, program, profile, workers?, masters? }  PR adding clusters/<zone>-<program>.json
  *   POST /api/cluster/infra/clusters/scale  { zone, program, workers, storage, masters? }  committed directly to main
  *   POST /api/cluster/infra/segregations/delete  { zone, program }                  PR removing the programme (host: destroy)
  *   POST /api/cluster/infra/clusters/delete      { zone, program }                  PR with delete: true (host: cluster-destroy)
  *   POST /api/cluster/infra/servers         { zone, program, kind, cpu, memory_mb, data_gb, vault? }  PR adding servers/<zone>-<program>-<kind>.json
+ *   POST /api/cluster/infra/servers/jump    { zone, program, admin_cidrs, operators, base }  PR changing who logs in to a jump server and from where (jumpLists.ts)
  *   POST /api/cluster/infra/servers/delete  { zone, program, kind }                 PR with delete: true (host: server-destroy, the data disk is kept; ids has none)
  *   GET  /api/cluster/infra/portal          { services, files, pulls }: what a portal may have, the list of each cluster
  *        ("<zone>-<program>": names) in bootstrap/app-of-apps/clusters of console.vms.repo, and its open PRs
@@ -584,8 +587,8 @@ export default createBackendPlugin({
         router.get('/infra', async (req, res) => {
           try {
             const { admin } = await actor(req);
-            const [pulls, merged, clusters, servers] = await Promise.all([pullsOf(infraRepo), mergedOf(infraRepo), readClusterFiles().catch(() => []), readServerFiles().catch(() => [])]);
-            res.json({ allowed: admin, admins, repo: config.getOptionalString('console.infra.repo') ?? 'javivillar/opennebula', pulls, merged, clusters: clusters.map(({ sha: _s, file: _f, ...c }) => c), servers: servers.map(({ sha: _s, file: _f, ...c }) => c) });
+            const [pulls, merged, clusters, servers] = await Promise.all([pullsOf(infraRepo), mergedOf(infraRepo), readClusterFiles().catch(() => []), readServerFiles().catch(() => undefined)]);
+            res.json({ allowed: admin, writable: !refusal, serversKnown: !!servers, admins, repo: config.getOptionalString('console.infra.repo') ?? 'javivillar/opennebula', pulls, merged, clusters: clusters.map(({ sha: _s, file: _f, ...c }) => c), servers: withFingerprints((servers ?? []).map(({ sha, file: _f, ...c }) => ({ ...c, rev: sha }))) });
           } catch (e) {
             res.status(502).json({ error: (e as Error).message });
           }
@@ -760,6 +763,21 @@ export default createBackendPlugin({
           const message = serverMessage(file);
           const pull = await infraRepo.pullRequest(serverSlug(file.zone, file.program, file.kind), message, `${body(file, user)}\n${serverPullText(view, file)}`,
             [{ path: `${infraDir}/servers/${serverFileName(file.zone, file.program, file.kind)}`, text: `${JSON.stringify(file, null, 2)}\n` }]);
+          return { message, pull };
+        });
+
+        adminAction('/infra/servers/jump', 'change jump servers', async (b, user) => {
+          const view = await readZone();
+          if (!view) return 'The host has not published the topology yet.';
+          const lists = jumpListsOf(b);
+          if (typeof lists === 'string') return lists;
+          const [files, pulls] = await Promise.all([readServerFiles(), pullsOf(infraRepo)]);
+          const current = files.find(f => f.zone === b.zone && f.program === b.program && f.kind === 'jump');
+          const out = changeJump(view, files, pulls, { zone: b.zone, program: b.program, ...lists, base: b.base ?? '' }, user);
+          if (typeof out === 'string') return out;
+          const message = jumpMessage(out);
+          const pull = await infraRepo.pullRequest(jumpSetSlug(b.zone, b.program), message, `${body(jumpFields(out), user)}\n${jumpPullText(current, out)}`,
+            [{ path: `${infraDir}/servers/${serverFileName(b.zone, b.program, 'jump')}`, text: `${JSON.stringify(out, null, 2)}\n` }]);
           return { message, pull };
         });
 

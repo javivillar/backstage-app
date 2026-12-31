@@ -77,8 +77,9 @@ const LINK: Record<ChangePull['state'], string> = { ready: 'pc.link.accept', che
  * - applies: what has to happen after accepting for the change to take effect
  * - always: draw the card even with nothing to show (the page whose job is to ask for the change), so the state can
  *   be refreshed right after asking
+ * - onCancelled: after a change is cancelled here (a page that waits for it reads its own state again)
  */
-export const PendingChanges = ({ plugin, path, refresh, match, applies, always }: { plugin: string; path: string; refresh?: unknown; match?: string; applies?: ReactNode; always?: boolean }) => {
+export const PendingChanges = ({ plugin, path, refresh, match, applies, always, onCancelled }: { plugin: string; path: string; refresh?: unknown; match?: string; applies?: ReactNode; always?: boolean; onCancelled?: () => void }) => {
   const { t, lang } = useI18n();
   const { pulls, loading, readAt, reload, cancel } = usePulls(plugin, path, refresh);
   const shown = orderPulls(pulls, match);
@@ -120,7 +121,7 @@ export const PendingChanges = ({ plugin, path, refresh, match, applies, always }
           </Box>,
           <Box key="l" sx={{ display: 'grid', gap: 0.5, justifyItems: 'start' }}>
             <Link to={p.url}>{t(LINK[p.state])}</Link>
-            <CancelChange pull={p} onCancel={cancel} />
+            <CancelChange pull={p} onCancel={n => cancel(n).then(() => onCancelled?.())} />
           </Box>,
         ])}
       />
