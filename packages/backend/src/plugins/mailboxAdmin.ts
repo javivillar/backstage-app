@@ -7,7 +7,7 @@
  */
 import { createHash } from 'node:crypto';
 import {
-  applyEdits, type Edit, hostText, isMailbox, LIMITS, type MailboxFile, marksBetween, NOT_SHOWN, oversize, parseFile, type Problem, problems, type ProgrammeFile, shown, sizeOf, titleOf, titleStart, type ZoneFile,
+  applyEdits, type Edit, hostText, isMailbox, LIMITS, type MailboxFile, marksBetween, NOT_SHOWN, otherKeys, oversize, parseFile, type Problem, problems, type ProgrammeFile, shown, sizeOf, titleOf, titleStart, type ZoneFile,
 } from '@internal/backstage-plugin-mailbox-common';
 import { hasPull } from './clusterServers';
 import { ChangedError, type ConsolePull, type GitHubFiles, PR_PREFIX, type VmRequest } from './clusterVms';
@@ -299,7 +299,7 @@ const marksOf = (title: string) => [...(/^(?:\[[a-z ]+\] )*/.exec(title)?.[0] ??
 
 /** The title of a file that comes back, with the marks of titleOf: what somebody can do again. */
 function restoreTitle(commit: string, before: MailboxFile | undefined, after: MailboxFile): string {
-  return `${titleStart(marksBetween(before, after), after.part, after)}Restore the file of ${commit.slice(0, 7)}`;
+  return `${titleStart(marksBetween(before, after, otherKeys(before, after)), after.part, after)}Restore the file of ${commit.slice(0, 7)}`;
 }
 
 /** The other open pull requests of the mailbox: each one was checked without them. */

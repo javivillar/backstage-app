@@ -259,10 +259,29 @@ export type Marks = {
   archiveKey: boolean;
 };
 
-/** What the new file lets somebody do that the one before did not. `before` is undefined when there was none that could be read. */
+/** The users of both files who have none of the keys that they had: the name may be of another person now. */
+export function otherKeys(
+  before: MailboxFile | undefined,
+  after: MailboxFile,
+): string[] {
+  const was = ((before ?? {}) as Partial<ProgrammeFile>).users;
+  return Object.entries((after as ProgrammeFile).users ?? {})
+    .filter(([name, { keys }]) => {
+      if (!own(was, name)) return false;
+      const old = new Set(was![name].keys.map(idOf));
+      return !keys.some(key => old.has(idOf(key)));
+    })
+    .map(([name]) => name);
+}
+
+/**
+ * What the new file lets somebody do that the one before did not. `before` is undefined when there was none that could be
+ * read. `others`: users who may not be who had the name, so all that they can do is new.
+ */
 export function marksBetween(
   before: MailboxFile | undefined,
   after: MailboxFile,
+  others: string[] = [],
 ): Marks {
   const was = (before ?? {}) as Partial<ProgrammeFile & ZoneFile>;
   const is = after as Partial<ProgrammeFile & ZoneFile>;
@@ -274,7 +293,8 @@ export function marksBetween(
       return Object.entries(members).some(
         ([name, may]) =>
           may.includes(letter) &&
-          !(own(old, name) && old[name].includes(letter)),
+          (others.includes(name) ||
+            !(own(old, name) && old[name].includes(letter))),
       );
     });
   const keys = newKeys(before, after);
@@ -328,8 +348,9 @@ export function titleStart(
 
 /**
  * The title of the pull request, in English. The marks say what a reviewer must not miss: a programme that gets space, a new
- * user, a new key of one who was there, who may now send or take, and another key of the archive. `file` is the file before the edits, or a new one with only its
- * identity: with it the title names the mailbox, and a key that was there already has no mark.
+ * user, a new key of one who was there, who may now send or take, and another key of the archive. `file` is the file before
+ * the edits, or a new one with only its identity: with it the title names the mailbox, and a key that was there already has
+ * no mark.
  */
 export function titleOf(
   part: string,
@@ -337,10 +358,15 @@ export function titleOf(
   file?: MailboxFile,
 ): string {
   const done = file && applyEdits(file, edits);
+  // also one who was there, and is taken out and added again: it may be another person
+  const added = edits.flatMap(edit =>
+    edit.kind === 'user.add' ? [edit.name] : [],
+  );
   const marks =
-    done && 'file' in done ? marksBetween(file, done.file) : marksGiven(edits);
-  // also one who was there, and is taken out and added again
-  marks.newUser ||= edits.some(edit => edit.kind === 'user.add');
+    done && 'file' in done
+      ? marksBetween(file, done.file, added)
+      : marksGiven(edits);
+  marks.newUser ||= added.length > 0;
   const what =
     edits.length === 1 ? sentence(edits[0]) : `${edits.length} changes`;
   return `${titleStart(marks, part, file)}${what}`;

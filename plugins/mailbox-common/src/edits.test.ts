@@ -473,6 +473,36 @@ describe('the marks of a title', () => {
     ).toEqual([]);
   });
 
+  it('a user who is taken out and added again, who may be another person', () => {
+    const other = sirtap().users!['app-orders'].keys[0];
+    const before = file({ ana: 'rw' });
+    const out: Edit = { kind: 'user.remove', name: 'ana' };
+    const add = (more: object): Edit =>
+      ({ kind: 'user.add', name: 'ana', keys: [other], ...more }) as Edit;
+    const of = (...edits: Edit[]) => marks(titleOf('sirtap', edits, before));
+    const all = ['[new user]', '[new key]', '[can send]', '[can take]'];
+    expect(of(out, add({ channels: { c: 'rw' } }))).toEqual(all);
+    expect(of(out, add({}), set('rw'))).toEqual(all);
+    expect(of(out, add({ channels: { c: 'r' } }))).toEqual([
+      '[new user]',
+      '[new key]',
+      '[can take]',
+    ]);
+    expect(of(out, add({}))).toEqual(['[new user]', '[new key]']);
+  });
+
+  it('nobody, for a channel that is made again with the same members', () => {
+    const again = (members: Record<string, 'r' | 'rw'>): Edit[] => [
+      { kind: 'channel.remove', name: 'c' },
+      { kind: 'channel.add', name: 'c', quota_mb: 1, members },
+    ];
+    const of = (edits: Edit[]) =>
+      marks(titleOf('sirtap', edits, file({ ana: 'r' })));
+    expect(of(again({ ana: 'r' }))).toEqual([]);
+    expect(of(again({ ana: 'rw' }))).toEqual(['[can send]']);
+    expect(of(again({ ana: 'r', eva: 'r' }))).toEqual(['[can take]']);
+  });
+
   it('a programme that had no space, because its users can sign in with it', () => {
     const space = (limits_mb: Record<string, number>): Edit => ({
       kind: 'space.set',

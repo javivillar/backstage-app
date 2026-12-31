@@ -906,7 +906,8 @@ describe('POST /api/cluster/infra/mailboxes/restore', () => {
       f.archive.collector_key = keyOf('e');
     });
     const { restore } = await start();
-    expect((await restore('sirtap', commitOf(1))).body.message).toBe('[new key] [archive key] nato/landing sirtap: Restore the file of 0000000');
+    // with none of the keys of now: whoever has the old one can send again
+    expect((await restore('sirtap', commitOf(1))).body.message).toBe('[new key] [can send] [archive key] nato/landing sirtap: Restore the file of 0000000');
   });
   it('finds a commit that is not in the first page', async () => {
     for (let i = 0; i < 120; i++) later(f => {
@@ -1166,6 +1167,18 @@ describe('GET /api/cluster/infra/mailboxes/:zone/:program/history', () => {
       const { history, restore } = await start();
       expect((await history(of(old))).body.marks).toEqual(['can take']);
       expect((await restore('sirtap', old)).body.message).toMatch(/^\[can take\] nato\/landing sirtap: Restore/);
+    });
+
+    it('marks what a user can do when the name comes back with other keys: it may be another person', async () => {
+      const other = sirtap();
+      other.users.jperez.keys = [keyOf('d')];
+      other.channels.invoices.members.jperez = 'rw';
+      const same = sirtap();
+      same.channels.invoices.members.jperez = 'rw';
+      const old = hub.commit({ [`${BOX}/sirtap.json`]: text(other) });
+      hub.commit({ [`${BOX}/sirtap.json`]: text(same) });
+      const { history } = await start();
+      expect((await history(of(old))).body.marks).toEqual(['new key', 'can send', 'can take']);
     });
 
     it('marks a programme that gets its space back, because its users can sign in again', async () => {

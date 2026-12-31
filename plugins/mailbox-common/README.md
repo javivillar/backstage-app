@@ -14,7 +14,8 @@ repository), for the backend and the pages of the console. Pure TypeScript with 
   before the edits: give it always, or the title does not name the mailbox and marks a key that was there already.
   The marks say what somebody can do and could not do before: `[new programme]` (it had no space, so its users could not
   sign in), `[new user]`, `[new key]` (of a user who was there), `[can send]`, `[can take]` and `[archive key]`.
-  `marksBetween` and `titleStart` make the same title for a file that comes back.
+  A user who is taken out and added again counts as another person. `marksBetween`, `otherKeys` and `titleStart` make the
+  same title for a file that comes back.
 
 ```ts
 const read = parseFile(bytes); // { file } or { problem }
