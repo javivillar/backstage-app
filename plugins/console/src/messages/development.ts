@@ -18,7 +18,7 @@ export const DEVELOPMENT: Messages = {
     es: 'Nuevo framework: añadir un framework propio a la plataforma (sus líneas, su plantilla, sus aplicaciones). Próximamente.',
   },
   // common
-  'dev.development': { en: 'Development', es: 'Desarrollo' },
+  'dev.development': { en: 'Development as a Service', es: 'Desarrollo como servicio' },
   'dev.loading': { en: 'Reading the catalog and Tech Insights…', es: 'Leyendo el catálogo y Tech Insights…' },
   'dev.noCatalog': { en: 'The catalog could not be read', es: 'No se pudo leer el catálogo' },
   'dev.newApp': { en: 'New application', es: 'Nueva aplicación' },

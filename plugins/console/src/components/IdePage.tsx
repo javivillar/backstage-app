@@ -103,7 +103,7 @@ const Applications = ({ apps, base }: { apps: IdeApp[]; base: string }) => {
   );
 };
 
-/** Portal › Development › IDE: a blank space with the tools of a language, or the code of an application. */
+/** Portal › IDE as a Service: a blank space with the tools of a language, or the code of an application. */
 export const IdePage = () => {
   const { t } = useI18n();
   const rq = useRq();
@@ -131,7 +131,7 @@ export const IdePage = () => {
 
   return (
     <>
-      <TitleRow crumbs={[[t('nav.portal'), '/console'], [t('nav.development')], [t('nav.ide')]]} title={t('nav.ide')} sub={t('ide.page.sub')} actions={spaces} />
+      <TitleRow crumbs={[[t('nav.portal'), '/console'], [t('svc.ide')], [t('nav.ide')]]} title={t('nav.ide')} sub={t('ide.page.sub')} actions={spaces} />
       {state.loading && <Progress />}
       {state.error && <EmptyState tone="neg" title={t('ide.error')}>{state.error}</EmptyState>}
       {!state.loading && !state.error && !base && <EmptyState title={t('ide.none')}>{t('ide.none.text')}</EmptyState>}

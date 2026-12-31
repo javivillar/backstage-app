@@ -299,7 +299,7 @@ const PaasForm = ({ view, before, version }: { view: PaasView; before?: Form; ve
   );
 };
 
-/** Portal › Development › New managed namespace, and the change of one (/console/paas/app/:name/change). */
+/** Portal › Platform as a Service › New managed namespace, and the change of one (/console/paas/app/:name/change). */
 export const PaasFormPage = () => {
   const { t } = useI18n();
   const { name } = useParams();
@@ -319,7 +319,7 @@ export const PaasFormPage = () => {
   return (
     <>
       <TitleRow
-        crumbs={[[t('nav.portal'), '/console'], [t('nav.development')], [t('nav.paas'), '/console/paas'], ...(name ? [[name, `/console/paas/app/${name}`] as [string, string]] : []), [title]]}
+        crumbs={[[t('nav.portal'), '/console'], [t('nav.paas'), '/console/paas'], ...(name ? [[name, `/console/paas/app/${name}`] as [string, string]] : []), [title]]}
         title={title}
         sub={name ? t('paas.change.sub') : t('paas.new.sub')}
         finding={file.data ? <Link to={file.data.url}>{`apps/${name}.yaml`}</Link> : undefined}

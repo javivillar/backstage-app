@@ -39,7 +39,7 @@ access-administration access-requests control-evidence roles-permissions`
   .map(p => `/console/${p}`)
   .concat('/console');
 /** the pages that came after the old menu */
-const NEW = ['/console/ide', '/console/paas', '/console/paas/new'];
+const NEW = ['/console/paas', '/console/paas/new', '/console/ide'];
 
 describe('the services of the console', () => {
   it.each(OLD_MENU)('keeps %s, once', path => {
@@ -62,8 +62,9 @@ describe('the services of the console', () => {
     ['/console/clusters/x', 'cluster-status'],
     ['/console/cluster/scale', 'scaling'],
     ['/console/create/templates/default/x', 'development'],
-    ['/console/ide', 'development'],
-    ['/console/paas/app/x/change', 'development'],
+    ['/console/ide', 'ide'],
+    ['/console/paas/app/x/change', 'paas'],
+    ['/console/paas/new', 'paas'],
     ['/console/manage/keycloak', 'service-management'],
   ])('%s belongs to %s', (path, id) => {
     expect(serviceOf(path, all)?.id).toBe(id);

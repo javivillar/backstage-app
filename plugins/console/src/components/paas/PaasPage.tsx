@@ -21,7 +21,7 @@ export const entityPath = (ref: string) => {
   return `/console/entity/${namespace}/${kind}/${name}`;
 };
 
-/** Portal › Development › Platform as a Service: what it is, what every managed namespace has, and who uses it. */
+/** Portal › Platform as a Service: what it is, what every managed namespace has, and who uses it. */
 export const PaasPage = () => {
   const { t } = useI18n();
   const { canOpen } = usePortalPermissions();
@@ -35,7 +35,7 @@ export const PaasPage = () => {
       {t('nav.paasNew')}
     </Button>
   );
-  const head = <TitleRow crumbs={[[t('nav.portal'), '/console'], [t('nav.development')], [t('nav.paas')]]} title={t('nav.paas')} sub={t('paas.sub')} actions={ask} />;
+  const head = <TitleRow crumbs={[[t('nav.portal'), '/console'], [t('nav.paas')]]} title={t('nav.paas')} sub={t('paas.sub')} actions={ask} />;
 
   const unread = (n: number): ReactNode => (n ? t('paas.unknown', { n }) : undefined);
   /** n of m: red when one is missing, green only when all are known and good */

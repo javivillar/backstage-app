@@ -1,5 +1,5 @@
 /**
- * The file of a managed namespace (Portal › Development › Platform as a Service): what the form sends, the file
+ * The file of a managed namespace (Portal › Platform as a Service): what the form sends, the file
  * bootstrap/app-of-apps/apps/<name>.yaml of the services repository, and the text of its pull request.
  *
  * The rules are the ones of the template that reads the file (rq.managedChecks and rq.pythonApps in

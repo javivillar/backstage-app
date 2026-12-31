@@ -61,6 +61,7 @@ import { FrameworkLinePage } from './frameworks/FrameworkLinePage';
 import { IdePage } from './IdePage';
 import { PaasFormPage } from './paas/PaasFormPage';
 import { PaasPage } from './paas/PaasPage';
+import { PaasImagesPage } from './paas/PaasImagesPage';
 import { PaasStatePage } from './paas/PaasStatePage';
 import { HeatmapPage } from './frameworks/HeatmapPage';
 import { NewFrameworkPage } from './frameworks/NewFrameworkPage';
@@ -159,6 +160,7 @@ export const ConsoleRouter = ({ entityContent, pages = [], apiDefinition }: { en
         <Route path="/paas" element={<PaasPage />} />
         <Route path="/paas/new" element={<PaasFormPage key="new" />} />
         <Route path="/paas/app/:name" element={<PaasStatePage />} />
+        <Route path="/paas/app/:name/images" element={<PaasImagesPage />} />
         <Route path="/paas/app/:name/change" element={<PaasFormPage key="change" />} />
         <Route path="/images" element={<ImageCatalogPage />} />
         <Route path="/continuity" element={<ContinuityPage />} />

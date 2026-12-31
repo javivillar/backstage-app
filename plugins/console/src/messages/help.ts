@@ -174,7 +174,23 @@ const TEXTS: Record<string, Texts> = {
       ['One application with its web: Python. Several services: Spring.', 'Una sola aplicación con su web: Python. Varios servicios: Spring.'],
       ['The form creates the repository and opens what is needed to deploy it.', 'El formulario crea el repositorio y abre lo necesario para desplegarla.'],
     ],
-    words: [['Managed namespace: a place for an application already in containers, without a framework.', 'Namespace gestionado: un sitio para una aplicación que ya está en contenedores, sin framework.'], ['Line: a version of the framework that is maintained until a date.', 'Línea: una versión del framework que se mantiene hasta una fecha.']],
+    words: [['Line: a version of the framework that is maintained until a date.', 'Línea: una versión del framework que se mantiene hasta una fecha.']],
+  },
+  paas: {
+    what: ['Run an application that is already in containers, or a product of somebody else, without a framework.', 'Ejecuta una aplicación que ya está en contenedores, o un producto de terceros, sin framework.'],
+    how: [
+      ['Ask for a managed namespace. The platform team approves it.', 'Pide un namespace gestionado. Lo aprueba el equipo de plataforma.'],
+      ['Push your images to Harbor, and keep the manifests in your repository: Helm, Kustomize or YAML. Argo CD deploys them.', 'Sube tus imágenes a Harbor y guarda los manifiestos en tu repositorio: Helm, Kustomize o YAML. Argo CD los despliega.'],
+      ['Choose the version of each stage in the page Images of your application.', 'Elige la versión de cada entorno en la página Imágenes de tu aplicación.'],
+    ],
+    words: [
+      ['Managed namespace: a place for an application already in containers, without a framework.', 'Namespace gestionado: un sitio para una aplicación que ya está en contenedores, sin framework.'],
+      ['Digest: the name of one exact image. A tag can move to another one; a digest cannot.', 'Digest: el nombre de una imagen exacta. Una etiqueta puede pasar a otra; un digest no.'],
+    ],
+  },
+  ide: {
+    what: ['Write code in the browser, with the tools of the platform already installed.', 'Programa en el navegador, con las herramientas de la plataforma ya instaladas.'],
+    how: [['Start with a blank space, or with the code of an application.', 'Empieza con un espacio en blanco o con el código de una aplicación.']],
   },
   assistants: {
     what: ['Assistants that know Refresquito. Each one has a job and sees only what it needs for it.', 'Asistentes que conocen Refresquito. Cada uno tiene un trabajo y solo ve lo que necesita para hacerlo.'],
