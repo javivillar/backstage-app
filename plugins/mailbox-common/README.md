@@ -7,7 +7,10 @@ repository), for the backend and the pages of the console. Pure TypeScript with 
   a sentence: the pages have the texts.
 - `rules.ts`: `problemsOfTexts(texts)` for files as git has them, `problems(parts)` for objects, `parseFile`, `sshKey`,
   `publicKeyProblem`, and `room(parts, programme)`: the space of a programme, in MB.
-- `edits.ts`: `applyEdits(file, edits)` and `titleOf(part, edits)`, the title of the pull request.
+- `edits.ts`: `applyEdits(file, edits)` and `titleOf(part, edits, file)`, the title of the pull request. `file` is the one
+  before the edits: give it always, or the title does not name the mailbox and marks a key that was there already.
+  The marks are `[new user]`, `[new key]` (of a user who was there), `[can send]` and `[archive key]`. `newKeys` and
+  `titleStart` make the same title for a file that comes back.
 
 ```ts
 const read = parseFile(bytes); // { file } or { problem }
@@ -47,6 +50,8 @@ What the library may refuse and this package does not see:
   a field that is there twice. Read the files of git with `parseFile`.
 - **The names of the host.** That the zone and the programme are in `network.toml`, and that `zone`, `program` and `part` are those
   of the folder and the file. `problems` compares `part` with the key that it is given, and the files with each other.
+
+`file.tooLarge` (over 1 MB) is a limit of the host, not of the library, so it is not in the cases.
 
 What this package refuses and the host may accept:
 

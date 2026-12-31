@@ -1,4 +1,4 @@
-import { isName, NOT_SHOWN, shown } from './rules';
+import { isName, NOT_SHOWN, shown, sshKey } from './rules';
 import {
   Channel,
   Edit,
@@ -226,14 +226,84 @@ function sentence(edit: Edit): string {
   }
 }
 
-/** The title of the pull request, in English. The marks say what a reviewer must not miss: a new user, and who may send. */
-export function titleOf(part: string, edits: Edit[]): string {
-  const marks = [
-    edits.some(edit => edit.kind === 'user.add') && '[new user] ',
-    edits.flatMap(given).some(permission => permission !== 'r') &&
-      '[can send] ',
-  ].filter(Boolean);
+/** The same for two texts of one key: its comment does not count. */
+const idOf = (key: string) => {
+  const read = sshKey(key);
+  return 'blob' in read ? read.blob : key;
+};
+
+/** Whether a user who stays has a key that was not there, and whether a key of the archive is another one, or the first. */
+export function newKeys(before: MailboxFile | undefined, after: MailboxFile) {
+  const was = (before ?? {}) as Partial<ProgrammeFile>;
+  const is = after as ProgrammeFile;
+  const user = Object.entries(is.users ?? {}).some(([name, { keys }]) => {
+    if (!own(was.users, name)) return false;
+    const old = new Set(was.users![name].keys.map(idOf));
+    return keys.some(key => !old.has(idOf(key)));
+  });
+  const archive =
+    is.archive !== undefined &&
+    (was.archive?.public_key !== is.archive.public_key ||
+      idOf(was.archive.collector_key) !== idOf(is.archive.collector_key));
+  return { user, archive };
+}
+
+/** newKeys when the file is not known: what the edits say. */
+const keysGiven = (edits: Edit[]) => ({
+  user: edits.some(edit => edit.kind === 'user.key.add'),
+  archive: edits.some(
+    edit =>
+      edit.kind === 'archive.set' &&
+      (edit.public_key !== undefined || edit.collector_key !== undefined),
+  ),
+});
+
+/** What a reviewer must not miss, in the order of the title. */
+export type Marks = {
+  newUser: boolean;
+  newKey: boolean;
+  canSend: boolean;
+  archiveKey: boolean;
+};
+
+/** The start of a title: the marks, the mailbox when it is known, and the part. */
+export function titleStart(
+  marks: Marks,
+  part: string,
+  mailbox?: { zone: string; program: string },
+): string {
+  return [
+    marks.newUser && '[new user] ',
+    marks.newKey && '[new key] ',
+    marks.canSend && '[can send] ',
+    marks.archiveKey && '[archive key] ',
+    mailbox && `${named(mailbox.zone)}/${named(mailbox.program)} `,
+    `${named(part)}: `,
+  ]
+    .filter(Boolean)
+    .join('');
+}
+
+/**
+ * The title of the pull request, in English. The marks say what a reviewer must not miss: a new user, a new key of one who
+ * was there, who may send, and another key of the archive. `file` is the file before the edits, or a new one with only its
+ * identity: with it the title names the mailbox, and a key that was there already has no mark.
+ */
+export function titleOf(
+  part: string,
+  edits: Edit[],
+  file?: MailboxFile,
+): string {
+  const done = file && applyEdits(file, edits);
+  const keys =
+    done && 'file' in done ? newKeys(file, done.file) : keysGiven(edits);
+  const marks = {
+    newUser: edits.some(edit => edit.kind === 'user.add'),
+    newKey: keys.user,
+    canSend: edits.flatMap(given).some(permission => permission !== 'r'),
+    archiveKey: keys.archive,
+  };
   const what =
     edits.length === 1 ? sentence(edits[0]) : `${edits.length} changes`;
-  return `${marks.join('')}${named(part)}: ${what}`;
+  return `${titleStart(marks, part, file)}${what}`;
 }

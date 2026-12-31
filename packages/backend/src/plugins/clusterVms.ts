@@ -201,13 +201,22 @@ export class GitHubFiles {
     return { text: Buffer.from(body.content, 'base64').toString('utf8'), sha: body.sha };
   }
 
-  /** A file byte by byte, at the branch or at a commit; undefined when it is not there. GitHub gives one over 1 MB as empty. */
-  async read(path: string, ref = this.branch): Promise<{ raw: Buffer; sha: string } | undefined> {
+  /** Whether a file or a folder is in the branch. GitHub also says 404 of a repository that the token cannot see. */
+  async exists(path: string): Promise<boolean> {
+    const res = await this.fetchFn(`${this.url(path)}?ref=${encodeURIComponent(this.branch)}`, { headers: this.headers() });
+    if (res.status === 404) return false;
+    await this.check(res, path);
+    return true;
+  }
+
+  /** A file byte by byte, at the branch or at a commit; undefined when it is not there. cut: over 1 MB GitHub gives no content. */
+  async read(path: string, ref = this.branch): Promise<{ raw: Buffer; sha: string; cut: boolean } | undefined> {
     const res = await this.fetchFn(`${this.url(path)}?ref=${encodeURIComponent(ref)}`, { headers: this.headers() });
     if (res.status === 404) return undefined;
     await this.check(res, path);
-    const body = (await res.json()) as { content: string; sha: string };
-    return { raw: Buffer.from(body.content, 'base64'), sha: body.sha };
+    const body = (await res.json()) as { content: string; sha: string; size?: number };
+    const raw = Buffer.from(body.content, 'base64');
+    return { raw, sha: body.sha, cut: (body.size ?? 0) > raw.length };
   }
 
   /** Whether a commit of the branch changed that file (looked for in its last 1000 changes). */
@@ -222,9 +231,9 @@ export class GitHubFiles {
     return false;
   }
 
-  /** The files of a folder (name, path, sha), or its folders; [] when the folder does not exist. */
-  async list(dir: string, type: 'file' | 'dir' = 'file'): Promise<Array<{ name: string; path: string; sha: string }>> {
-    const res = await this.fetchFn(`${this.url(dir)}?ref=${encodeURIComponent(this.branch)}`, { headers: this.headers() });
+  /** The files of a folder (name, path, sha), or its folders, at the branch or at a commit; [] when the folder does not exist. */
+  async list(dir: string, type: 'file' | 'dir' = 'file', ref = this.branch): Promise<Array<{ name: string; path: string; sha: string }>> {
+    const res = await this.fetchFn(`${this.url(dir)}?ref=${encodeURIComponent(ref)}`, { headers: this.headers() });
     if (res.status === 404) return [];
     await this.check(res, dir);
     return ((await res.json()) as Array<{ name: string; path: string; sha: string; type: string }>).filter(f => f.type === type);
@@ -280,30 +289,39 @@ export class GitHubFiles {
 
   /**
    * A pull request against the branch with these changes: a new branch console/<slug>-<time> from it, one commit per
-   * file, then the pull request. Returns its number and address. `seen`: the files the change was checked with and their
-   * sha ('' for one that was not there); when the commit the branch starts from has another one, ChangedError and nothing
-   * is written.
+   * file, then the pull request. Returns its number and address. `seen`: a folder and all its files, with their
+   * sha, that the change was checked with; when the commit the branch starts from has another list, ChangedError and
+   * nothing is written. When a later step fails, the branch made here is deleted.
    */
-  async pullRequest(slug: string, title: string, body: string, changes: FileChange[], seen: Array<{ path: string; sha: string }> = []): Promise<{ number: number; url: string }> {
+  async pullRequest(slug: string, title: string, body: string, changes: FileChange[], seen?: { dir: string; files: Array<{ path: string; sha: string }> }): Promise<{ number: number; url: string }> {
     this.assertWritable();
     const ref = await this.fetchFn(this.api(`git/ref/heads/${encodeURIComponent(this.branch)}`), { headers: this.headers() });
     await this.check(ref, `branch ${this.branch}`);
     const base = ((await ref.json()) as { object: { sha: string } }).object.sha;
-    for (const s of seen) if (((await this.sha(s.path, base)) ?? '') !== s.sha) throw new ChangedError(s.path);
+    if (seen) {
+      const lineOf = (files: Array<{ path: string; sha: string }>) => files.map(f => `${f.path} ${f.sha}`).sort().join('\n');
+      if (lineOf(await this.list(seen.dir, 'file', base)) !== lineOf(seen.files)) throw new ChangedError(seen.dir);
+    }
     const branch = `${PR_PREFIX}${slug}-${Date.now().toString(36)}`;
     await this.check(await this.send(this.api('git/refs'), 'POST', { ref: `refs/heads/${branch}`, sha: base }), `branch ${branch}`);
-    for (const c of changes) {
-      const sha = await this.sha(c.path, branch);
-      if (c.text === null) {
-        if (sha) await this.remove(c.path, sha, title, branch);
-      } else {
-        await this.put(c.path, c.text, title, sha, branch);
+    try {
+      for (const c of changes) {
+        const sha = await this.sha(c.path, branch);
+        if (c.text === null) {
+          if (sha) await this.remove(c.path, sha, title, branch);
+        } else {
+          await this.put(c.path, c.text, title, sha, branch);
+        }
       }
+      const pr = await this.send(this.api('pulls'), 'POST', { title, head: branch, base: this.branch, body });
+      await this.check(pr, 'pull request');
+      const made = (await pr.json()) as { number: number; html_url: string };
+      return { number: made.number, url: made.html_url };
+    } catch (e) {
+      // a courtesy: what is told is why it failed
+      await this.fetchFn(this.api(`git/refs/heads/${branch}`), { method: 'DELETE', headers: this.headers() }).catch(() => undefined);
+      throw e;
     }
-    const pr = await this.send(this.api('pulls'), 'POST', { title, head: branch, base: this.branch, body });
-    await this.check(pr, 'pull request');
-    const made = (await pr.json()) as { number: number; html_url: string };
-    return { number: made.number, url: made.html_url };
   }
 
   /**

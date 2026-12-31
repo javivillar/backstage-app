@@ -45,6 +45,7 @@ export type Parts = Record<string, MailboxFile>;
 export const PROBLEM_KEYS = [
   // the file
   'file.notJson',
+  'file.tooLarge',
   'file.notObject',
   'file.wrongPart',
   'identity.badName',

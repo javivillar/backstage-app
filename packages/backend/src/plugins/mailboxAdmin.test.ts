@@ -38,6 +38,10 @@ const base = (): Files => ({ [`${BOX}/zone.json`]: text(zoneFile()), [`${BOX}/si
 const shaOf = (raw: string | Buffer) => createHash('sha1').update(raw).digest('hex');
 const commitOf = (n: number) => String(n).padStart(40, '0');
 
+const pageOf = (url: URL) => {
+  const [page, size] = [Number(url.searchParams.get('page') ?? 1), Number(url.searchParams.get('per_page'))];
+  return [(page - 1) * size, page * size];
+};
 /** GitHub with a history: the last commit of `main` is what git has now. */
 class Hub {
   main: Array<{ sha: string; files: Files }> = [];
@@ -46,7 +50,10 @@ class Hub {
   pulls: Array<{ title: string; head: string; body: string }> = [];
   branches: string[] = [];
   asked: string[] = [];
+  /** a path, or a method and a path, that GitHub answers with `status` */
   fails = '';
+  status = 500;
+  deleted: string[] = [];
   /** the wait before the open pull requests are given (ms) */
   slow = 0;
   vms: Files = {};
@@ -69,7 +76,7 @@ class Hub {
     const infra = url.pathname.startsWith('/repos/o/infra/');
     const path = url.pathname.replace(/^\/repos\/o\/(infra|vms)\//, '');
     this.asked.push(`${init?.method ?? 'GET'} ${path}${url.search}`);
-    if (this.fails && path.startsWith(this.fails)) return answer({}, 500);
+    if (this.fails && (path.startsWith(this.fails) || `${init?.method ?? 'GET'} ${path}`.startsWith(this.fails))) return answer({}, this.status);
     const sent = init?.body ? JSON.parse(String(init.body)) : undefined;
     if (path.startsWith('contents/')) {
       const file = path.slice('contents/'.length);
@@ -80,7 +87,11 @@ class Hub {
       const ref = url.searchParams.get('ref');
       const at = this.main.find(c => c.sha === ref) ?? this.main.at(-1)!;
       const files = infra ? at.files : this.vms;
-      if (file in files) return answer({ content: Buffer.from(files[file]).toString('base64'), sha: shaOf(files[file]) });
+      if (file in files) {
+        const raw = Buffer.from(files[file]);
+        // as GitHub: over 1 MB the content does not come
+        return answer({ size: raw.length, content: raw.length > 1024 * 1024 ? '' : raw.toString('base64'), sha: shaOf(files[file]) });
+      }
       const inside = Object.keys(files).filter(f => f.startsWith(`${file}/`)).map(f => f.slice(file.length + 1));
       if (!inside.length) return answer({}, 404);
       return answer([...new Set(inside.map(f => f.split('/')[0]))].map(name => {
@@ -91,11 +102,16 @@ class Hub {
     if (path === 'commits') {
       const file = url.searchParams.get('path')!;
       const touched = this.main.filter((c, i) => String(c.files[file]) !== String(this.main[i - 1]?.files[file]));
-      return answer(url.searchParams.get('page') === '1' ? touched.reverse().map(c => ({ sha: c.sha })) : []);
+      const page = Number(url.searchParams.get('page'));
+      return answer(touched.reverse().slice((page - 1) * 100, page * 100).map(c => ({ sha: c.sha })));
     }
     if (path === 'git/ref/heads/main') {
       this.meanwhile?.();
       return answer({ object: { sha: this.main.at(-1)!.sha } });
+    }
+    if (init?.method === 'DELETE') {
+      this.deleted.push(path);
+      return answer({});
     }
     if (path === 'git/refs') {
       this.branches.push(sent.ref);
@@ -106,7 +122,7 @@ class Hub {
       return answer({ number: 7, html_url: 'https://github.com/o/infra/pull/7' });
     }
     if (this.slow) await new Promise(done => setTimeout(done, this.slow));
-    if (path === 'pulls') return answer(this.open.map((ref, i) => ({ number: i + 1, title: ref, html_url: 'u', created_at: 'c', state: 'open', head: { ref, sha: 's' } })));
+    if (path === 'pulls') return answer(this.open.map((ref, i) => ({ number: i + 1, title: ref, html_url: 'u', created_at: 'c', state: 'open', head: { ref, sha: 's' } })).slice(...pageOf(url)));
     return answer({}, 404);
   };
 }
@@ -136,6 +152,7 @@ beforeEach(() => {
   global.fetch = hub.fetch as unknown as typeof fetch;
 });
 afterEach(() => {
+  jest.restoreAllMocks();
   global.fetch = realFetch;
 });
 
@@ -158,6 +175,11 @@ async function start({ admin = true, readOnly = false } = {}) {
   return { server, get: () => request(server).get(api), change: (part: string, edits: unknown, more = {}) => send('')(part, { edits, ...more }), restore: (part: string, commit: unknown, more = {}) => send('/restore')(part, { commit, ...more }) };
 }
 const quota = (quota_mb: unknown) => [{ kind: 'channel.change', name: 'invoices', quota_mb }];
+/** The clock of the backend goes on. */
+const wait = (ms: number) => {
+  const now = Date.now();
+  jest.spyOn(Date, 'now').mockImplementation(() => now + ms);
+};
 const nothingWritten = () => expect([hub.written, hub.pulls, hub.branches]).toEqual([[], [], []]);
 
 describe('GET /api/cluster/infra/mailboxes', () => {
@@ -166,7 +188,7 @@ describe('GET /api/cluster/infra/mailboxes', () => {
     const { get } = await start();
     const res = await get();
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ known: true, writable: true, allowed: true });
+    expect(res.body).toMatchObject({ known: true, writable: true, allowed: true, pullsKnown: true });
     expect(res.body.pulls.map((p: { branch: string }) => p.branch)).toEqual(['console/mailbox-nato-landing-sirtap-abc123']);
     expect(res.body.mailboxes).toEqual([{
       dir: 'nato-landing', ...id,
@@ -238,8 +260,71 @@ describe('GET /api/cluster/infra/mailboxes', () => {
     await get();
     expect(hub.asked.some(a => a.includes('.json'))).toBe(true);
     hub.asked = [];
+    wait(61_000);
     await get();
+    expect(hub.asked.length).toBeGreaterThan(0);
     expect(hub.asked.filter(a => a.includes('.json'))).toEqual([]);
+  });
+
+  it('takes a 404 of the whole folder for a repository that cannot be seen', async () => {
+    hub.fails = 'contents/configuration';
+    hub.status = 404;
+    const { get } = await start();
+    expect((await get()).body).toMatchObject({ mailboxes: [], known: false });
+  });
+
+  it('knows that there are no mailboxes when the rest of the repository is there', async () => {
+    hub.main = [];
+    hub.commit({ 'configuration/network.toml': 'x' });
+    const { get } = await start();
+    expect((await get()).body).toMatchObject({ mailboxes: [], known: true });
+  });
+
+  it('looks at all the open pull requests, and says when they are not known', async () => {
+    hub.open = [...Array.from({ length: 50 }, (_, i) => `console/seg-nato-x${i}-abc123`), 'console/mailbox-nato-landing-sirtap-abc123'];
+    const one = await start();
+    expect((await one.get()).body).toMatchObject({ pulls: [{ number: 51 }], pullsKnown: true });
+    hub.fails = 'pulls';
+    const two = await start();
+    expect((await two.get()).body).toMatchObject({ known: true, pulls: [], pullsKnown: false });
+  });
+
+  it('keeps the lists a minute for all, and a change empties them', async () => {
+    const { get, change } = await start();
+    await Promise.all([get(), get()]);
+    expect(hub.asked.filter(a => a.startsWith('GET contents/configuration/mailboxes?'))).toHaveLength(1);
+    hub.commit({ [`${BOX}/sirtap.json`]: '{' });
+    expect((await get()).body.mailboxes[0].parts.sirtap.unread).toBeUndefined();
+    // a change never looks at what was kept
+    expect((await change('sirtap', quota(9000))).body.code).toBe('unread');
+    expect((await get()).body.mailboxes[0].parts.sirtap.unread).toBeUndefined();
+    expect((await change('zone', [{ kind: 'space.set', limits_mb: { sirtap: 41000, cistest: 20000 } }])).status).toBe(200);
+    expect((await get()).body.mailboxes[0].parts.sirtap.unread).toBe(true);
+  });
+
+  it('forgets them when a pull request is cancelled', async () => {
+    hub.open = ['console/mailbox-nato-landing-sirtap-abc123'];
+    const { get, server } = await start();
+    expect((await get()).body.pulls).toHaveLength(1);
+    hub.open = [];
+    await request(server).post('/api/cluster/pulls/1/cancel?repo=infra');
+    expect((await get()).body.pulls).toEqual([]);
+  });
+
+  it('does not keep an answer that failed', async () => {
+    hub.fails = 'contents/configuration/mailboxes';
+    const { get } = await start();
+    await get();
+    hub.fails = '';
+    expect((await get()).body.known).toBe(true);
+  });
+
+  it('says that a file is too large, which is not that it is not JSON', async () => {
+    const large = sirtap();
+    large.users.jperez.keys = [keyOf('a', 'x'.repeat(1024 * 1024))];
+    hub.commit({ [`${BOX}/sirtap.json`]: text(large) });
+    const { get } = await start();
+    expect((await get()).body.mailboxes[0].parts.sirtap).toMatchObject({ unread: true, problems: [{ key: 'file.tooLarge', vars: { most: 1 } }] });
   });
 });
 
@@ -247,7 +332,7 @@ describe('POST /api/cluster/infra/mailboxes', () => {
   it('opens a pull request with the file, its fields in their order', async () => {
     const { change } = await start();
     const res = await change('sirtap', [{ kind: 'user.key.add', name: 'jperez', key: keyOf('d') }, { kind: 'user.key.remove', name: 'jperez', index: 0, key: keyOf('a') }]);
-    expect(res.body).toEqual({ ok: true, message: 'sirtap: 2 changes', pull: { number: 7, url: 'https://github.com/o/infra/pull/7' } });
+    expect(res.body).toEqual({ ok: true, message: '[new key] nato/landing sirtap: 2 changes', pull: { number: 7, url: 'https://github.com/o/infra/pull/7' } });
     const wanted = sirtap();
     wanted.users.jperez.keys = [keyOf('d')];
     expect(hub.written).toEqual([{ path: `${BOX}/sirtap.json`, text: text(wanted), branch: hub.pulls[0].head, sha: shaOf(text(sirtap())) }]);
@@ -262,7 +347,7 @@ describe('POST /api/cluster/infra/mailboxes', () => {
   it('says in the title who is new and who may send', async () => {
     const { change } = await start();
     const res = await change('sirtap', [{ kind: 'user.add', name: 'ana', keys: [keyOf('d')], channels: { invoices: 'w' } }]);
-    expect(res.body.message).toBe('[new user] [can send] sirtap: Add ana: sends in invoices');
+    expect(res.body.message).toBe('[new user] [can send] nato/landing sirtap: Add ana: sends in invoices');
     expect(hub.pulls[0].title).toBe(res.body.message);
     expect(hub.pulls[0].body).toContain(`- New user \`ana\`: ${printOf('d')}`);
     expect(hub.pulls[0].body).toContain('- `ana` sends in `invoices`');
@@ -429,12 +514,99 @@ describe('POST /api/cluster/infra/mailboxes', () => {
   });
 });
 
+describe('the pull request', () => {
+  it('names the others of the same mailbox', async () => {
+    hub.open = ['console/mailbox-nato-landing-cistest-abc123', 'console/mailbox-nato-landing-zone-abc123', 'console/seg-nato-x-abc123', 'console/mailbox-occar-landing-a400m-abc123'];
+    const { change } = await start();
+    await change('sirtap', quota(9000));
+    expect(hub.pulls[0].body).toContain('Other changes of this mailbox are open: #1 (cistest), #2 (zone). Each one is good alone, and together the host may refuse them.');
+  });
+
+  it('is refused when a file of another part came between the check and the write', async () => {
+    hub.meanwhile = () => {
+      hub.meanwhile = undefined;
+      hub.commit({ [`${BOX}/cistest.json`]: text({ part: 'cistest', ...id, users: { eva: { keys: [keyOf('d')] } } }) });
+    };
+    const { change } = await start();
+    const res = await change('sirtap', [{ kind: 'user.key.add', name: 'jperez', key: keyOf('d') }]);
+    expect([res.status, res.body.code]).toEqual([409, 'changed']);
+    nothingWritten();
+  });
+
+  it('does not mind a file of the folder that is of no part', async () => {
+    hub.commit({ [`${BOX}/README.md`]: '# x' });
+    const { change } = await start();
+    expect((await change('sirtap', quota(9000))).status).toBe(200);
+  });
+
+  it('cuts a long list of changes, the keys and the users first', async () => {
+    // a version with many channels comes back
+    const many = sirtap();
+    for (let i = 0; i < 99; i++) many.channels[`${'c'.repeat(50)}${i}`] = { quota_mb: 1, members: Object.fromEntries(['jperez', 'orders'].map(u => [u, 'rw'])) };
+    for (let i = 0; i < 700; i++) many.users[`${'u'.repeat(50)}${i}`] = { keys: [`${keyOf('z').split(' ')[0]} ${Buffer.concat([field(Buffer.from('ssh-ed25519')), field(createHash('sha256').update(String(i)).digest())]).toString('base64')}`] };
+    const long = hub.commit({ [`${BOX}/sirtap.json`]: text(many) });
+    hub.commit({ [`${BOX}/sirtap.json`]: text(sirtap()) });
+    const { restore } = await start();
+    expect((await restore('sirtap', long)).status).toBe(200);
+    const { body } = hub.pulls[0];
+    expect(body.length).toBeLessThan(60_000);
+    expect(body).toMatch(/This list is cut: \d+ more changes are in the file of this pull request\./);
+    expect(body).toContain('- New user `');
+    expect(body).not.toContain('- New channel `');
+    expect(body).toContain('Once merged,');
+  });
+
+  it('deletes its own branch when a later step fails, and tells that failure', async () => {
+    hub.fails = 'POST pulls';
+    const { change } = await start();
+    const res = await change('sirtap', quota(9000));
+    expect([res.status, res.body.error]).toEqual([502, 'GitHub answered 500 for o/infra/pull request']);
+    expect(hub.branches).toHaveLength(1);
+    expect(hub.deleted).toEqual([`git/${hub.branches[0]}`]);
+  });
+
+  it('is refused when the files would not fit together in what the host serves', async () => {
+    hub.commit({ [`${BOX}/cistest.json`]: text({ part: 'cistest', ...id, users: { eva: { keys: [keyOf('e', 'x'.repeat(950_000))] } } }) });
+    const { change } = await start();
+    const large = PGP.replace('example', 'x'.repeat(60_000));
+    const res = await change('sirtap', [{ kind: 'archive.set', public_key: large }]);
+    expect([res.status, res.body.code]).toEqual([400, 'tooLarge']);
+    nothingWritten();
+    expect((await change('sirtap', quota(9000))).status).toBe(200);
+  });
+
+  it('can make smaller a mailbox that was too large', async () => {
+    const huge = sirtap();
+    huge.users.jperez.keys.push(keyOf('d', 'x'.repeat(500_000)));
+    hub.commit({
+      [`${BOX}/sirtap.json`]: text(huge),
+      [`${BOX}/cistest.json`]: text({ part: 'cistest', ...id, users: { eva: { keys: [keyOf('e', 'é'.repeat(100_000))] } } }),
+    });
+    const { change } = await start();
+    // é takes 6 bytes where the host writes it
+    expect((await change('sirtap', [{ kind: 'user.key.add', name: 'jperez', key: keyOf('f') }])).body.code).toBe('tooLarge');
+    // smaller, and still too large
+    expect((await change('sirtap', [{ kind: 'user.key.remove', name: 'jperez', index: 0, key: huge.users.jperez.keys[0] }])).status).toBe(200);
+    expect((await change('sirtap', [{ kind: 'user.remove', name: 'jperez' }])).status).toBe(200);
+  });
+
+  it('gives the SHA256 of an OpenPGP key that changes, and marks the keys of the archive', async () => {
+    const { change } = await start();
+    const other = PGP.replace('example', 'another');
+    const sha = (t: string) => createHash('sha256').update(t).digest('hex');
+    const res = await change('sirtap', [{ kind: 'archive.set', public_key: other }]);
+    expect(res.body.message).toBe('[archive key] nato/landing sirtap: Change the archive');
+    expect(hub.pulls[0].body).toContain(`- Archive, SHA256 of the text of the OpenPGP key: ${sha(PGP)} → ${sha(other)}`);
+    expect((await change('sirtap', [{ kind: 'archive.set', public_key: PGP, outbox_mb: 6000 }])).body.message).toBe('nato/landing sirtap: Change the archive');
+  });
+});
+
 describe('the first file of a programme', () => {
   const first = [{ kind: 'user.add', name: 'eva', keys: [keyOf('e')] }];
   it('is made from its edits, with the names of zone.json', async () => {
     const { change } = await start();
     const res = await change('cistest', first);
-    expect(res.body.message).toBe('[new user] cistest: Add eva');
+    expect(res.body.message).toBe('[new user] nato/landing cistest: Add eva');
     expect(hub.written).toEqual([{ path: `${BOX}/cistest.json`, text: text({ part: 'cistest', ...id, users: { eva: { keys: [keyOf('e')] } } }), branch: hub.pulls[0].head, sha: undefined }]);
   });
   it('waits until the programme has space', async () => {
@@ -450,7 +622,7 @@ describe('the space of the programmes', () => {
   it('goes to zone.json, with a new programme of the zone', async () => {
     const { change } = await start();
     const res = await change('zone', space({ sirtap: 40000, cistest: 20000, nuevo: 1000 }));
-    expect(res.body.message).toBe('zone: Change the space of the programmes');
+    expect(res.body.message).toBe('nato/landing zone: Change the space of the programmes');
     expect(hub.written[0]).toMatchObject({ path: `${BOX}/zone.json`, text: text(zoneFile({ sirtap: 40000, cistest: 20000, nuevo: 1000 })) });
     expect(hub.pulls[0].body).toContain('- Space of `nuevo`: 1000 MB (new)');
   });
@@ -504,6 +676,24 @@ describe('the space of the programmes', () => {
       expect((await change('zone', space({ sirtap: 40000 }))).status).toBe(200);
       expect(JSON.parse(hub.written[0].text).name).toBe('sftpgo-0');
     });
+    it('does not say that there is none while one of the two cannot be asked', async () => {
+      const { change } = await start();
+      hub.fails = 'contents/charts';
+      const res = await change('zone', space({ sirtap: 40000 }));
+      expect([res.status, res.body.error]).toEqual([502, 'It cannot be known now which VM is the mailbox of nato/landing: try again later.']);
+      const seen = JSON.parse(topology());
+      seen.zones[0].programs[0].vms = [{ id: '9', name: 'vm-nato-landing-sftpgo-0', component: 'sftpgo' }];
+      mockHost.topology = JSON.stringify(seen);
+      expect((await (await start()).change('zone', space({ sirtap: 40000 }))).status).toBe(200);
+    });
+    it('nor while the host, or its OpenNebula, does not answer', async () => {
+      for (const silent of ['', JSON.stringify({ ...JSON.parse(topology()), opennebula: false })]) {
+        mockHost.topology = silent;
+        expect((await (await start()).change('zone', space({ sirtap: 40000 }))).status).toBe(502);
+      }
+      hub.vms = { ...hub.vms, ...vm('sftpgo-0', 'sftpgo') };
+      expect((await (await start()).change('zone', space({ sirtap: 40000 }))).status).toBe(200);
+    });
     it('is refused without that VM, or with two', async () => {
       const { change } = await start();
       expect((await change('zone', space({ sirtap: 40000 }))).body.code).toBe('noMailbox');
@@ -528,10 +718,26 @@ describe('POST /api/cluster/infra/mailboxes/restore', () => {
     });
     const { restore } = await start();
     const res = await restore('sirtap', commitOf(1));
-    expect(res.body.message).toBe('[new user] [can send] sirtap: Restore the file of 0000000');
+    expect(res.body.message).toBe('[new user] [can send] nato/landing sirtap: Restore the file of 0000000');
     expect(hub.written[0].text).toBe(text(sirtap()));
     expect(hub.pulls[0].body).toContain(`- New user \`jperez\`: ${printOf('a')}`);
     expect(hub.pulls[0].body).toContain(commitOf(1));
+  });
+  it('marks a key that comes back to a user who stays, and one of the archive', async () => {
+    later(f => {
+      f.users.jperez.keys = [keyOf('d')];
+      f.archive.collector_key = keyOf('e');
+    });
+    const { restore } = await start();
+    expect((await restore('sirtap', commitOf(1))).body.message).toBe('[new key] [archive key] nato/landing sirtap: Restore the file of 0000000');
+  });
+  it('finds a commit that is not in the first page', async () => {
+    for (let i = 0; i < 120; i++) later(f => {
+      f.channels.invoices.quota_mb = 1000 + i;
+    });
+    const { restore } = await start();
+    expect((await restore('sirtap', commitOf(1))).status).toBe(200);
+    expect(hub.asked.filter(a => a.startsWith('GET commits'))).toHaveLength(2);
   });
   it('cures a file that cannot be read', async () => {
     hub.commit({ [`${BOX}/sirtap.json`]: '{' });
@@ -587,5 +793,9 @@ describe('the register of changes', () => {
     const done = pull('console/mailbox-nato-landing-sirtap-abc123', { state: 'MERGED', mergedAt: '2026-12-31T10:00:00Z', mergeCommit: { oid: 'abc' } });
     expect(hostAppliedOf(done, { commit: 'abc', clusters: [] })).toBeUndefined();
     expect(hostAppliedOf(done, { commit: 'old', clusters: [] })?.state).toBe('pending');
+    // a failure of what goes with it is still told, and other files of the folder are as any other
+    const of = (...paths: string[]) => ({ ...done, files: { nodes: paths.map(path => ({ path, additions: 1, deletions: 0 })) } }) as RawPull;
+    expect(hostAppliedOf(of(`${BOX}/zone.json`, 'configuration/network.toml'), { commit: 'abc', clusters: [], segregation: { state: 'failed' } })).toMatchObject({ state: 'unapplied', reason: 'segregation' });
+    expect(hostAppliedOf(of('configuration/mailboxes/README.md'), { commit: 'abc', clusters: [] })?.state).toBe('applied');
   });
 });

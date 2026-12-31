@@ -147,6 +147,8 @@ export type HostStatus = { commit?: string; at?: string; error?: string | null; 
 export type HostReason = 'behind' | 'error' | 'segregation' | 'cluster' | 'clusterPending';
 
 const DOC = /(\.(md|html|png|svg|drawio)$)|(^|\/)docs\/|^\.github\/|^evidence\/|(^|\/)(LICENSE|CODEOWNERS)$/i;
+/** A file of an SFTP mailbox; the host has them only in the landing segregation of a zone (configuration/mailboxes.py). */
+const MAILBOX_FILE = /^configuration\/mailboxes\/([a-z][a-z0-9]{1,5})-(landing)\/[^/]+\.json$/;
 const unique = <T,>(xs: T[]) => [...new Set(xs)];
 const paths = (p: RawPull) => (p.files?.nodes ?? []).map(f => f.path);
 /** Every file of the pull request is known (GitHub is asked for the first ones only). */
@@ -210,7 +212,7 @@ export function classify(role: RepoRole, p: RawPull, own?: string): Classified |
     if (files.some(f => /programmes\.(toml|py)$/.test(f))) return { scopes: ['platform'], kind: 'programme', affects: [] };
     if (files.some(f => /network\.toml$/.test(f))) return { scopes: ['platform'], kind: 'network', via: branch.startsWith('console/') ? 'console' : undefined, affects: [] };
     // the files of an SFTP mailbox: a component, as the virtual machine it runs in
-    const mailboxes = unique(files.flatMap(f => /^configuration\/mailboxes\/([a-z0-9]+)-([a-z0-9]+)\/[^/]+$/.exec(f)?.slice(1).join('/') ?? []));
+    const mailboxes = unique(files.flatMap(f => MAILBOX_FILE.exec(f)?.slice(1).join('/') ?? []));
     if (mailboxes.length) return { scopes: ['platform'], kind: 'vm', via: branch.startsWith('console/') ? 'console' : undefined, affects: mailboxes };
     if (under('harbor/')) return { scopes: ['platform'], kind: 'registry', affects: [] };
     if (under('configuration/')) return { scopes: ['platform'], kind: 'tooling', affects: [] };
@@ -293,13 +295,13 @@ export function hostAppliedOf(p: RawPull, host: HostStatus): { state: 'applied' 
   const has = p.mergeCommit?.oid === commit || (!!host.at && Date.parse(host.at) >= Date.parse(p.mergedAt) - SLACK_MS);
   if (!has) return { state: 'pending', commit, reason: host.error ? 'error' : 'behind' };
   const files = paths(p);
-  // the host having the files of a mailbox is not the mailbox working with them: only its own report says that
-  if (files.some(f => f.startsWith('configuration/mailboxes/'))) return undefined;
   if (files.some(f => /(^|\/)network\.toml$/.test(f)) && host.segregation?.state === 'failed') return { state: 'unapplied', commit, reason: 'segregation' };
   const mine = files.flatMap(f => /^configuration\/clusters\/([^/]+\.json)$/.exec(f)?.[1] ?? []);
   const steps = host.clusters.filter(c => c.file && mine.includes(c.file));
   if (steps.some(c => c.state === 'failed' || c.state === 'refused')) return { state: 'unapplied', commit, reason: 'cluster' };
   if (steps.some(c => c.state === 'pending')) return { state: 'pending', commit, reason: 'clusterPending' };
+  // the host having the files of a mailbox is not the mailbox working with them: only its own report says that
+  if (files.some(f => MAILBOX_FILE.test(f))) return undefined;
   return { state: 'applied', commit };
 }
 

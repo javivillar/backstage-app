@@ -275,7 +275,10 @@ describe('titleOf', () => {
       },
     ],
     ['[new user] sirtap: Add ana', { kind: 'user.add', name: 'ana', keys: [] }],
-    ['sirtap: Add a key to ana', { kind: 'user.key.add', name: 'ana', key }],
+    [
+      '[new key] sirtap: Add a key to ana',
+      { kind: 'user.key.add', name: 'ana', key },
+    ],
     [
       'sirtap: Remove a key of ana',
       { kind: 'user.key.remove', name: 'ana', index: 0 },
@@ -328,6 +331,71 @@ describe('titleOf', () => {
         add('b'),
       ]),
     ).toBe('[new user] [can send] sirtap: 3 changes');
+  });
+
+  describe('with the file of now', () => {
+    const [other] = sirtap().users!['app-orders'].keys;
+    const [mine] = sirtap().users!.jperez.keys;
+    const title = (...edits: Edit[]) => titleOf('sirtap', edits, sirtap());
+
+    it('names the mailbox, after the marks', () => {
+      expect(title({ kind: 'user.key.add', name: 'jperez', key })).toBe(
+        '[new key] nato/landing sirtap: Add a key to jperez',
+      );
+      expect(
+        titleOf('zone', [{ kind: 'space.set', limits_mb: {} }], zone()),
+      ).toBe('nato/landing zone: Change the space of the programmes');
+    });
+
+    it('marks a new key among several edits, of who stays', () => {
+      const add: Edit = { kind: 'user.key.add', name: 'jperez', key };
+      const remove: Edit = { kind: 'user.remove', name: 'app-orders' };
+      expect(title(remove, add)).toBe(
+        '[new key] nato/landing sirtap: 2 changes',
+      );
+      const ana: Edit = { kind: 'user.add', name: 'ana', keys: [key] };
+      expect(
+        title(ana, { kind: 'user.key.add', name: 'ana', key: other }),
+      ).toBe('[new user] nato/landing sirtap: 2 changes');
+    });
+
+    it('does not mark a key that was there, also with another comment', () => {
+      expect(
+        title(
+          { kind: 'user.key.remove', name: 'jperez', index: 0 },
+          {
+            kind: 'user.key.add',
+            name: 'jperez',
+            key: `${mine.split(' ').slice(0, 2).join(' ')} other`,
+          },
+        ),
+      ).toBe('nato/landing sirtap: 2 changes');
+    });
+
+    it('marks a key of the archive only when it is another', () => {
+      const { archive } = sirtap();
+      expect(title({ kind: 'archive.set', ...archive })).toBe(
+        'nato/landing sirtap: Change the archive',
+      );
+      const marked = '[archive key] nato/landing sirtap: Change the archive';
+      expect(title({ kind: 'archive.set', collector_key: other })).toBe(marked);
+      const public_key = archive!.public_key.replace(
+        'BLOCK-----\n',
+        'BLOCK-----\nComment: x\n',
+      );
+      expect(title({ kind: 'archive.set', public_key })).toBe(marked);
+    });
+
+    it('is never longer than GitHub takes', () => {
+      const long = 'a'.repeat(64);
+      const part = 'p'.repeat(32);
+      const file = { ...sirtap(), part, zone: 'z'.repeat(6) };
+      file.channels![long] = file.channels!.orders;
+      const edits: Edit[] = [
+        { kind: 'user.add', name: long, keys: [], channels: { [long]: 'rw' } },
+      ];
+      expect(titleOf(part, edits, file).length).toBeLessThanOrEqual(256);
+    });
   });
 
   it.each(['constructor', 'toString', '__proto__'])(

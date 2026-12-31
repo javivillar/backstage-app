@@ -1,4 +1,4 @@
-import { TextDecoder } from 'util';
+import { TextDecoder, TextEncoder } from 'util';
 import cases from './cases.json';
 import {
   DEFAULTS,
@@ -57,8 +57,23 @@ describe('the same answer as mailboxlib.py', () => {
     );
     expect(
       PROBLEM_KEYS.filter(key => !key.startsWith('edit.') && !seen.has(key)),
-    ).toEqual([]);
+      // the size is a limit of the host, not of the library
+    ).toEqual(['file.tooLarge']);
     expect(new Set(PROBLEM_KEYS).size).toBe(PROBLEM_KEYS.length);
+  });
+});
+
+describe('a file that is too large', () => {
+  const most = 1024 * 1024;
+  it('is refused as that, and one of just that size is not', () => {
+    const file = JSON.stringify({ part: 'x' });
+    const large = file + ' '.repeat(most - file.length);
+    expect(parseFile(large)).toEqual({ file: { part: 'x' } });
+    const problem = { key: 'file.tooLarge', vars: { most: 1 } };
+    expect(parseFile(`${large} `)).toEqual({ problem });
+    expect(parseFile(new TextEncoder().encode(`${large} `))).toEqual({
+      problem,
+    });
   });
 });
 

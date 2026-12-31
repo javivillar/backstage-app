@@ -15,6 +15,8 @@ const ZONE = 'zone';
 export const COLLECTOR = 'archive-collector';
 /** The limits of the numbers of a file, for the forms. */
 export const LIMITS = {
+  /** The bytes of a file: the host does not read a larger one. */
+  fileBytes: 1024 * 1024,
   mb: 2 ** 43 - 1,
   gb: 2 ** 33 - 1,
   keepHours: 168,
@@ -145,6 +147,13 @@ function build(text: string): unknown {
 export function parseFile(
   raw: string | Uint8Array,
 ): { file: MailboxFile } | { problem: Problem } {
+  if (raw.length > LIMITS.fileBytes)
+    return {
+      problem: {
+        key: 'file.tooLarge',
+        vars: { most: LIMITS.fileBytes / 2 ** 20 },
+      },
+    };
   // outside the try: a place without TextDecoder must not look like a bad file
   const decoder =
     typeof raw === 'string'

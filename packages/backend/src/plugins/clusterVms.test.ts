@@ -57,6 +57,29 @@ describe('VMs of the console as code', () => {
     expect(calls.find(c => c.method === 'DELETE')?.body).toMatchObject({ branch, sha: 'o1' });
     expect(calls.at(-1)?.body).toMatchObject({ head: branch, base: 'main' });
     expect((await gh.openPulls()).map(p => p.number)).toEqual([7]);
+    expect(calls.filter(c => c.method === 'DELETE').map(c => c.url)).toEqual([expect.stringContaining('/contents/configuration/old.json')]);
+  });
+
+  it.each([
+    ['the branch', '/git/refs', []],
+    ['a file', '/contents/', ['made']],
+    ['the pull request', '/pulls', ['made']],
+  ])('leaves no branch of its own when %s cannot be made, and says why', async (_what, step, wanted) => {
+    let made = '';
+    const deleted: string[] = [];
+    const fake = (async (url: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE') {
+        deleted.push(url.endsWith(`/git/${made}`) ? 'made' : url);
+        throw new Error('the delete fails too');
+      }
+      if (init?.method && url.includes(step)) return new Response('{}', { status: 500 });
+      if (url.endsWith('/git/refs')) made = JSON.parse(String(init!.body)).ref;
+      if (url.includes('/git/ref/')) return new Response(JSON.stringify({ object: { sha: 'base' } }));
+      return new Response('{}', { status: init?.method ? 200 : 404 });
+    }) as unknown as typeof fetch;
+    const gh = new GitHubFiles('javivillar/opennebula', 'main', 't', fake);
+    await expect(gh.pullRequest('x', 't', 'b', [{ path: 'a.json', text: '{}' }])).rejects.toThrow('GitHub answered 500');
+    expect(deleted).toEqual(wanted);
   });
 
   it('looks for the open pull requests in as many pages as it is told', async () => {

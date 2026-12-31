@@ -136,7 +136,7 @@ async function readNetwork(kc: KubeConfig, query?: Query): Promise<ClusterNetwor
  *        ("<zone>-<program>": names) in bootstrap/app-of-apps/clusters of console.vms.repo, and its open PRs
  *   POST /api/cluster/infra/portal          { zone, program, apps }  PR adding that list, or services to it (apps: names
  *        separated by spaces; the base and what they need are added). The host installs it (configuration/portal.py).
- *   GET  /api/cluster/infra/mailboxes          { mailboxes, known, writable, allowed, pulls }: the files of each SFTP mailbox in git (mailboxAdmin.ts)
+ *   GET  /api/cluster/infra/mailboxes          { mailboxes, known, writable, allowed, pulls, pullsKnown }: the files of each SFTP mailbox in git, at most a minute old (mailboxAdmin.ts)
  *   POST /api/cluster/infra/mailboxes          { zone, program, part, base, edits }   PR changing one file of a mailbox
  *   POST /api/cluster/infra/mailboxes/restore  { zone, program, part, base, commit }  PR with that file as a commit of main left it
  *   POST /api/cluster/infra/actions  { kind, zone, program, vm? }  one-off: vm-poweroff|resume|reboot, cluster-stop|start|restart
@@ -279,6 +279,10 @@ export default createBackendPlugin({
         const portalListOf = portalListsIn(vmRepo);
         const zonePrograms = async (): Promise<string[]> => ((await readZone())?.zones ?? []).flatMap(z => z.programs.map(p => `${z.name}/${p.name}`));
 
+        const askedText = (fields: Record<string, unknown>, user: string) =>
+          `Asked from the Refresquito console by \`${user}\`.\n\n\`\`\`json\n${JSON.stringify(fields, null, 2)}\n\`\`\`\n`;
+        const mailboxes = new MailboxAdmin(infraRepo, `${infraDir}/mailboxes`, readZone, async () => (await readRequests()).vms, askedText);
+
         const router = Router();
         // where the requests of the console stand (the checks of each open pull request), for the lists of requests:
         // repo=infra (segregations, clusters, interconnection) | repo=vms (virtual machines and components) | repo=portal |
@@ -298,9 +302,10 @@ export default createBackendPlugin({
           const of = requestPulls[String(req.query.repo)];
           return pullsHandler(of?.reader ?? requestPulls.infra.reader, () => of?.prefixes, requester, m => logger.warn(`cluster: requests: ${m}`))(req, res);
         });
-        router.post('/pulls/:number/cancel', (req, res) => {
+        router.post('/pulls/:number/cancel', async (req, res) => {
           const of = requestPulls[String(req.query.repo)];
-          return cancelHandler(of?.reader ?? requestPulls.infra.reader, () => of?.prefixes, requester, m => logger.info(`cluster: requests: ${m}`))(req, res);
+          await cancelHandler(of?.reader ?? requestPulls.infra.reader, () => of?.prefixes, requester, m => logger.info(`cluster: requests: ${m}`))(req, res);
+          mailboxes.forget();
         });
         // before the parser of the rest: a file of a gateway is larger than what the other requests may send
         router.use('/infra/gateways', gatewaysRouter({
@@ -662,8 +667,7 @@ export default createBackendPlugin({
               res.status(e instanceof ReadOnlyError ? e.status : 502).json({ error: (e as Error).message });
             }
           });
-        const body = (fields: Record<string, unknown>, user: string) =>
-          `Asked from the Refresquito console by \`${user}\`.\n\n\`\`\`json\n${JSON.stringify(fields, null, 2)}\n\`\`\`\n`;
+        const body = askedText;
 
         adminAction('/zone/vms', 'create or delete VMs', async (b, user) => {
           const [{ policy, vms }, pulls] = await Promise.all([readRequests(), pullsOf(vmRepo)]);
@@ -826,7 +830,6 @@ export default createBackendPlugin({
           return { message, pull };
         });
 
-        const mailboxes = new MailboxAdmin(infraRepo, `${infraDir}/mailboxes`, readZone, async () => (await readRequests()).vms, body);
         router.get('/infra/mailboxes', async (req, res) => {
           let admin: boolean;
           try {
@@ -835,14 +838,12 @@ export default createBackendPlugin({
             res.status(401).json({ error: 'Sign in to read the mailboxes' });
             return;
           }
-          const [read, pulls] = await Promise.all([
-            mailboxes.read(admin).catch(e => {
-              logger.warn(`cluster: mailboxes: ${(e as Error).message}`);
-              return undefined;
-            }),
-            pullsOf(infraRepo),
-          ]);
-          res.json({ mailboxes: read ?? [], known: !!read, writable: !refusal, allowed: admin, pulls: pulls.filter(p => p.branch.startsWith('console/mailbox-')) });
+          const notKnown = (e: Error) => {
+            logger.warn(`cluster: mailboxes: ${e.message}`);
+            return undefined;
+          };
+          const [read, pulls] = await Promise.all([mailboxes.read(admin).catch(notKnown), mailboxes.pulls().catch(notKnown)]);
+          res.json({ mailboxes: read ?? [], known: !!read, writable: !refusal, allowed: admin, pulls: pulls ?? [], pullsKnown: !!pulls });
         });
         adminAction('/infra/mailboxes', 'change SFTP mailboxes', (_b, user, raw) => mailboxes.change(raw, user));
         adminAction('/infra/mailboxes/restore', 'change SFTP mailboxes', (_b, user, raw) => mailboxes.restore(raw, user));

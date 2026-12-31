@@ -5,11 +5,12 @@
  * answer as the library of the host; the host and the VM check again. What comes from the browser is only the edits: the
  * identity of a file, the title and the text of the pull request are made here, and no key is ever in them, only its fingerprint.
  */
+import { createHash } from 'node:crypto';
 import {
-  applyEdits, type Edit, type MailboxFile, NOT_SHOWN, parseFile, type Problem, problems, type ProgrammeFile, shown, titleOf, type ZoneFile,
+  applyEdits, type Edit, LIMITS, type MailboxFile, newKeys, NOT_SHOWN, parseFile, type Problem, problems, type ProgrammeFile, shown, titleOf, titleStart, type ZoneFile,
 } from '@internal/backstage-plugin-mailbox-common';
 import { hasPull } from './clusterServers';
-import { ChangedError, type GitHubFiles, type VmRequest } from './clusterVms';
+import { ChangedError, type ConsolePull, type GitHubFiles, PR_PREFIX, type VmRequest } from './clusterVms';
 import type { ZoneView } from './clusterZone';
 import { keyFingerprint } from './jumpLists';
 
@@ -20,9 +21,10 @@ export type MailboxRefusal = {
    * request: not a request of the page · changed: the file is not the one the page read · pending: a pull request of that
    * file is open · unread: a file that cannot be read · edit: one edit cannot be done (`index`, `problem`) · problems: the
    * result breaks the rules (`problems`, by part) · noSpace: the programme is not in zone.json · noProgramme: it is not of
-   * the zone · noMailbox: there is no such VM · noCommit: the commit does not have the file · same: nothing changes
+   * the zone · noMailbox: there is no such VM · noCommit: the commit does not have the file · tooLarge: the files of the
+   * mailbox do not fit together in what the host serves · same: nothing changes
    */
-  code: 'request' | 'changed' | 'pending' | 'unread' | 'edit' | 'problems' | 'noSpace' | 'noProgramme' | 'noMailbox' | 'noCommit' | 'same';
+  code: 'request' | 'changed' | 'pending' | 'unread' | 'edit' | 'problems' | 'noSpace' | 'noProgramme' | 'noMailbox' | 'noCommit' | 'tooLarge' | 'same';
   status?: number;
   problems?: Record<string, Problem[]>;
   problem?: Problem;
@@ -37,6 +39,8 @@ export type MailboxFolder = { dir: string; zone: string; program: string; name?:
 /** parsed: also of a file that is refused, for the rules that look at all of them; file: only of one that is good by itself. */
 type Part = { path: string; raw: Buffer; sha: string; parsed?: MailboxFile; file?: MailboxFile; own: Problem[] };
 type Folder = Map<string, Part>;
+/** The files of a mailbox, and the list of all that its folder has. */
+type Look = { folder: Folder; list: Array<{ path: string; sha: string }> };
 type Id = { zone: string; program: string; part: string };
 
 const ZONE = 'zone';
@@ -44,6 +48,14 @@ const ZONE = 'zone';
 const FOLDER = /^([a-z][a-z0-9]{1,5})-(landing)$/;
 const FILE = /^([a-z0-9]+(?:-[a-z0-9]+)*)\.json$/;
 const MAX_EDITS = 100;
+/** Of 50 open pull requests. */
+const PAGES = 10;
+/** The host serves the files of a mailbox in one document of 1 MB at most. The rest is for what it adds: the sources and the Keycloak of each programme. */
+const MAX_TOGETHER = 1024 * 1024 - 64 * 1024;
+/** GitHub refuses a text over 65,536 characters. */
+const MAX_LINES = 50_000;
+/** How long the lists of git and of the pull requests are kept for those who read. */
+const KEEP_MS = 60_000;
 
 class Refused extends Error {
   constructor(readonly refusal: MailboxRefusal) {
@@ -113,7 +125,8 @@ function requestOf(raw: Record<string, unknown>): Id & { base: string } {
 // ---- the files
 
 /** A file judged alone, with the names that its folder and its own name say. */
-function judge(id: Id, raw: Buffer): Pick<Part, 'parsed' | 'file' | 'own'> {
+function judge(id: Id, raw: Buffer, cut = false): Pick<Part, 'parsed' | 'file' | 'own'> {
+  if (cut) return { own: [{ key: 'file.tooLarge', vars: { most: LIMITS.fileBytes / 2 ** 20 } }] };
   const read = parseFile(raw);
   if ('problem' in read) return { own: [read.problem] };
   const parsed = read.file;
@@ -127,6 +140,9 @@ function judge(id: Id, raw: Buffer): Pick<Part, 'parsed' | 'file' | 'own'> {
 function together(files: Iterable<[string, MailboxFile | undefined]>): Record<string, Problem[]> {
   return problems(Object.fromEntries([...files].flatMap(([part, file]) => (file ? [[part, file]] : []))));
 }
+
+/** The bytes of a file as the host writes it: with no spaces, and in ASCII. */
+const weight = (file: MailboxFile) => JSON.stringify(file).replace(/[\u007f-\uffff]/g, '\\u0000').length;
 
 const own = <T>(obj: Record<string, T> | undefined, k: string): T | undefined => (obj && Object.prototype.hasOwnProperty.call(obj, k) ? obj[k] : undefined);
 const limitsOf = (file: MailboxFile | undefined) => (file as ZoneFile | undefined)?.limits_mb ?? {};
@@ -181,6 +197,7 @@ const numbers = (what: string, before: object | undefined, after: object) =>
     return was === is ? [] : [`- ${what}, ${label}: ${was ?? 'not set'} → ${is ?? 'not set'}`];
   });
 
+/** What changes, line by line: first who can enter, the users and all the keys. */
 function changesOf(before: MailboxFile | undefined, after: MailboxFile): string[] {
   const lines: string[] = [];
   if (after.part === ZONE) {
@@ -202,6 +219,11 @@ function changesOf(before: MailboxFile | undefined, after: MailboxFile): string[
     }
   }
   for (const [u, { keys }] of Object.entries(was.users ?? {})) if (!own(is.users, u)) lines.push(`- User \`${u}\` removed: ${keys.map(keyFingerprint).join(', ')}`);
+  if (is.archive) {
+    const digest = (armored: string | undefined) => (armored === undefined ? 'none' : createHash('sha256').update(armored).digest('hex'));
+    if (was.archive?.public_key !== is.archive.public_key) lines.push(`- Archive, SHA256 of the text of the OpenPGP key: ${digest(was.archive?.public_key)} → ${digest(is.archive.public_key)}`);
+    if (was.archive?.collector_key !== is.archive.collector_key) lines.push(`- Archive, key of the backup server: ${was.archive ? keyFingerprint(was.archive.collector_key) : 'none'} → ${keyFingerprint(is.archive.collector_key)}`);
+  }
   for (const [c, channel] of Object.entries(is.channels ?? {})) {
     const old = own(was.channels, c);
     if (!old) lines.push(`- New channel \`${c}\``);
@@ -210,21 +232,41 @@ function changesOf(before: MailboxFile | undefined, after: MailboxFile): string[
     for (const m of Object.keys(old?.members ?? {})) if (!own(channel.members, m)) lines.push(`- \`${m}\` is not in \`${c}\` any more`);
   }
   for (const c of Object.keys(was.channels ?? {})) if (!own(is.channels, c)) lines.push(`- Channel \`${c}\` removed`);
-  if (is.archive) {
-    lines.push(...numbers('Archive', was.archive, is.archive));
-    if (was.archive?.public_key !== is.archive.public_key) lines.push(`- Archive: ${was.archive ? 'another' : 'the'} OpenPGP key of the programme`);
-    const [from, to] = [was.archive && keyFingerprint(was.archive.collector_key), keyFingerprint(is.archive.collector_key)];
-    if (was.archive?.collector_key !== is.archive.collector_key) lines.push(`- Archive, key of the backup server: ${from ? `${from} → ` : ''}${to}`);
-  } else if (was.archive) lines.push('- Archive removed');
+  if (is.archive) lines.push(...numbers('Archive', was.archive, is.archive));
+  else if (was.archive) lines.push('- Archive removed');
   return lines;
 }
 
+/** The lines that fit in the text of a pull request, and how many more there are. */
+function fitting(lines: string[]): string {
+  let size = 0;
+  const fit = lines.findIndex(l => (size += l.length + 1) > MAX_LINES);
+  if (fit < 0) return lines.join('\n');
+  return `${lines.slice(0, fit).join('\n')}\n\nThis list is cut: ${lines.length - fit} more changes are in the file of this pull request.`;
+}
+
 /** The title of a file that comes back, with the marks of titleOf: who was not a user, and who could not send. */
-function restoreTitle(part: string, commit: string, before: MailboxFile | undefined, after: MailboxFile): string {
+function restoreTitle(commit: string, before: MailboxFile | undefined, after: MailboxFile): string {
   const [was, is] = [(before ?? {}) as Partial<ProgrammeFile>, after as Partial<ProgrammeFile>];
-  const isNew = Object.keys(is.users ?? {}).some(u => !own(was.users, u));
-  const sends = Object.entries(is.channels ?? {}).some(([c, { members }]) => Object.entries(members).some(([m, may]) => may !== 'r' && !(own(own(was.channels, c)?.members, m) ?? 'r').includes('w')));
-  return `${isNew ? '[new user] ' : ''}${sends ? '[can send] ' : ''}${part}: Restore the file of ${commit.slice(0, 7)}`;
+  const keys = newKeys(before, after);
+  const marks = {
+    newUser: Object.keys(is.users ?? {}).some(u => !own(was.users, u)),
+    newKey: keys.user,
+    canSend: Object.entries(is.channels ?? {}).some(([c, { members }]) => Object.entries(members).some(([m, may]) => may !== 'r' && !(own(own(was.channels, c)?.members, m) ?? 'r').includes('w'))),
+    archiveKey: keys.archive,
+  };
+  return `${titleStart(marks, after.part, after)}Restore the file of ${commit.slice(0, 7)}`;
+}
+
+/** The other open pull requests of the mailbox: each one was checked without them. */
+function otherPulls(pulls: ConsolePull[], id: Id): string {
+  const prefix = `${PR_PREFIX}mailbox-${id.zone}-${id.program}-`;
+  const others = pulls.flatMap(p => {
+    const part = p.branch.startsWith(prefix) ? p.branch.slice(prefix.length).replace(/-[0-9a-z]+$/, '') : '';
+    return FILE.test(`${part}.json`) ? [`#${p.number} (${part})`] : [];
+  });
+  if (!others.length) return '';
+  return `\nOther changes of this mailbox are open: ${others.slice(0, 20).join(', ')}${others.length > 20 ? ` and ${others.length - 20} more` : ''}. Each one is good alone, and together the host may refuse them.\n`;
 }
 
 // ---- reading and changing
@@ -234,6 +276,8 @@ export class MailboxAdmin {
   private kept = new Map<string, Buffer>();
   /** The files with a request being answered now: two together would both see no pull request open. */
   private busy = new Set<string>();
+  /** What the readers share: the files and the open pull requests, each one with when it was asked. A failure is not kept. */
+  private shared = new Map<string, { at: number; value: Promise<unknown> }>();
 
   constructor(
     private readonly repo: GitHubFiles,
@@ -243,38 +287,70 @@ export class MailboxAdmin {
     private readonly body: (fields: Record<string, unknown>, user: string) => string,
   ) {}
 
-  private async folder(zone: string, program: string): Promise<Folder> {
-    const files = (await this.repo.list(`${this.dir}/${zone}-${program}`)).filter(f => FILE.test(f.name));
-    const read = await Promise.all(files.map(async (f): Promise<[string, Part] | undefined> => {
-      const kept = this.kept.get(f.sha);
-      const got = kept ? { raw: kept, sha: f.sha } : await this.repo.read(f.path);
-      if (!got) return undefined; // deleted since the list was read
-      this.kept.set(got.sha, got.raw);
-      const part = f.name.slice(0, -'.json'.length);
-      return [part, { path: f.path, ...got, ...judge({ zone, program, part }, got.raw) }];
-    }));
-    return new Map(read.filter((x): x is [string, Part] => !!x));
+  /** What is asked once a minute for all the readers. */
+  private once<T>(what: string, ask: () => Promise<T>): Promise<T> {
+    const hit = this.shared.get(what);
+    if (hit && Date.now() - hit.at < KEEP_MS) return hit.value as Promise<T>;
+    const mine = { at: Date.now(), value: ask() };
+    this.shared.set(what, mine);
+    mine.value.catch(() => {
+      if (this.shared.get(what) === mine) this.shared.delete(what);
+    });
+    return mine.value;
   }
 
-  /** Every mailbox with files in git. whole: with its keys, for who may change them. */
+  /** The next reader asks GitHub again: after a pull request is opened or cancelled. */
+  forget() {
+    this.shared.clear();
+  }
+
+  private async look(zone: string, program: string): Promise<Look> {
+    const list = await this.repo.list(`${this.dir}/${zone}-${program}`);
+    const files = list.filter(f => FILE.test(f.name));
+    const read = await Promise.all(files.map(async (f): Promise<[string, Part] | undefined> => {
+      const kept = this.kept.get(f.sha);
+      const got = kept ? { raw: kept, sha: f.sha, cut: false } : await this.repo.read(f.path);
+      if (!got) return undefined; // deleted since the list was read
+      if (!got.cut) this.kept.set(got.sha, got.raw);
+      const part = f.name.slice(0, -'.json'.length);
+      return [part, { path: f.path, raw: got.raw, sha: got.sha, ...judge({ zone, program, part }, got.raw, got.cut) }];
+    }));
+    // with the sha of what was read: when it is not the one of the list, it is the newer
+    return { folder: new Map(read.filter((x): x is [string, Part] => !!x)), list };
+  }
+
+  /** The open pull requests of the mailboxes, at most a minute old. */
+  async pulls(): Promise<ConsolePull[]> {
+    return (await this.once('pulls', () => this.repo.openPulls(PAGES))).filter(p => p.branch.startsWith(`${PR_PREFIX}mailbox-`));
+  }
+
+  /** Every mailbox with files in git, at most a minute old. whole: with its keys, for who may change them. */
   async read(whole: boolean): Promise<MailboxFolder[]> {
-    const names = (await this.repo.list(this.dir, 'dir')).flatMap(d => {
+    return (await this.once('folders', () => this.folders())).map(f => folderView(f.dir, f.zone, f.program, f.files, whole));
+  }
+
+  private async folders() {
+    const dirs = await this.repo.list(this.dir, 'dir');
+    // no folder at all: only with the one it goes in is it known that there are no mailboxes
+    if (!dirs.length && !(await this.repo.exists(this.dir.split('/').slice(0, -1).join('/')))) throw new Error('the repository of the host cannot be seen (is the token of Backstage still good?)');
+    const names = dirs.flatMap(d => {
       const m = FOLDER.exec(d.name);
       return m ? [{ dir: d.name, zone: m[1], program: m[2] }] : [];
     });
-    const folders = await Promise.all(names.map(async n => ({ ...n, files: await this.folder(n.zone, n.program) })));
+    const folders = await Promise.all(names.map(async n => ({ ...n, files: (await this.look(n.zone, n.program)).folder })));
     const now = new Set(folders.flatMap(f => [...f.files.values()].map(p => p.sha)));
     for (const sha of this.kept.keys()) if (!now.has(sha)) this.kept.delete(sha);
-    return folders.map(f => folderView(f.dir, f.zone, f.program, f.files, whole));
+    return folders;
   }
 
   change(raw: Record<string, unknown>, user: string) {
     return this.ask(raw, () => editsOf(raw.edits), async (id, edits, folder) => {
       const now = folder.get(id.part);
       if (now && !now.file) return refuse('unread', `The file of ${id.part} in git cannot be read, so it cannot be changed here: restore an earlier version, or correct it in git.`);
-      const done = applyEdits(now?.file ?? (await this.newFile(id, folder)), edits);
+      const from = now?.file ?? (await this.newFile(id, folder));
+      const done = applyEdits(from, edits);
       if ('problem' in done) return refuse('edit', `Edit ${done.index + 1} cannot be done on the file of ${id.part}: ${done.problem.key}.`, done);
-      return { text: `${JSON.stringify(done.file, null, 2)}\n`, title: () => titleOf(id.part, edits) };
+      return { text: `${JSON.stringify(done.file, null, 2)}\n`, title: () => titleOf(id.part, edits, from) };
     }, user);
   }
 
@@ -287,7 +363,7 @@ export class MailboxAdmin {
       const path = this.path(id);
       const then = (await this.repo.touched(path, commit)) ? await this.repo.read(path, commit) : undefined;
       if (!then) return refuse('noCommit', `That commit is not one of the main branch that left a file of ${id.part}.`);
-      return { text: then.raw.toString('utf8'), raw: then.raw, title: after => restoreTitle(id.part, commit, folder.get(id.part)?.file, after), fields: { commit } };
+      return { text: then.raw.toString('utf8'), raw: then.raw, cut: then.cut, title: after => restoreTitle(commit, folder.get(id.part)?.file, after), fields: { commit } };
     }, user);
   }
 
@@ -300,7 +376,7 @@ export class MailboxAdmin {
   private async ask<T>(
     raw: Record<string, unknown>,
     read: () => T,
-    make: (id: Id, asked: T, folder: Folder) => Promise<{ text: string; raw?: Buffer; title: (after: MailboxFile) => string; fields?: Record<string, unknown> }>,
+    make: (id: Id, asked: T, folder: Folder) => Promise<{ text: string; raw?: Buffer; cut?: boolean; title: (after: MailboxFile) => string; fields?: Record<string, unknown> }>,
     user: string,
   ): Promise<{ message: string; pull: { number: number; url: string } } | MailboxRefusal> {
     let lock: string | undefined;
@@ -313,26 +389,28 @@ export class MailboxAdmin {
       if (this.busy.has(slug)) return refuse('pending', waiting, { status: 409 });
       this.busy.add(slug);
       lock = slug;
-      if (hasPull(await this.repo.openPulls(10), slug)) return refuse('pending', waiting, { status: 409 });
-      const folder = await this.folder(id.zone, id.program);
+      const pulls = await this.repo.openPulls(PAGES);
+      if (hasPull(pulls, slug)) return refuse('pending', waiting, { status: 409 });
+      const { folder, list } = await this.look(id.zone, id.program);
       const now = folder.get(id.part);
       if ((now?.sha ?? '') !== base) return refuse('changed', `Somebody changed the file of ${id.part} meanwhile: reload the page.`, { status: 409 });
 
       if (id.part !== ZONE) this.needSpace(id, folder);
       const made = await make(id, asked, folder);
-      const after = await this.checked(id, folder, made.raw ?? Buffer.from(made.text, 'utf8'));
+      const after = await this.checked(id, folder, made.raw ?? Buffer.from(made.text, 'utf8'), made.cut);
       const title = made.title(after);
-      const lines = changesOf(now?.file, after);
       const why = now && !now.file ? 'The file of now cannot be read, so all of the new one is listed.\n\n' : '';
       const fields = { zone: id.zone, program: id.program, part: id.part, ...made.fields };
       const path = this.path(id);
-      const seen = [...folder.values()].map(p => ({ path: p.path, sha: p.sha }));
+      const shas = new Map([...folder.values()].map(p => [p.path, p.sha]));
+      const files = list.map(f => ({ path: f.path, sha: shas.get(f.path) ?? f.sha }));
       const pull = await this.repo.pullRequest(
         slug, title,
-        `${this.body(fields, user)}\n${why}${lines.join('\n')}\n\nOnce merged, the host checks it and publishes it, and the mailbox takes it from there. It is applied when the mailbox says so, in its page.\n`,
+        `${this.body(fields, user)}\n${why}${fitting(changesOf(now?.file, after))}\n${otherPulls(pulls, id)}\nOnce merged, the host checks it and publishes it, and the mailbox takes it from there. It is applied when the mailbox says so, in its page.\n`,
         [{ path, text: made.text }],
-        now ? seen : [...seen, { path, sha: '' }],
+        { dir: `${this.dir}/${id.zone}-${id.program}`, files },
       );
+      this.forget();
       return { message: title, pull };
     } catch (e) {
       if (e instanceof Refused) return e.refusal;
@@ -351,13 +429,13 @@ export class MailboxAdmin {
   }
 
   /** The new file, if the rules accept it with all the files of now. */
-  private async checked(id: Id, folder: Folder, raw: Buffer): Promise<MailboxFile> {
+  private async checked(id: Id, folder: Folder, raw: Buffer, cut?: boolean): Promise<MailboxFile> {
     const now = folder.get(id.part);
     const bad = (found: Record<string, Problem[]>) => {
       const list = Object.entries(found).flatMap(([part, ps]) => ps.map(p => `${part}: ${p.key}${p.vars?.where ? ` (${p.vars.where})` : ''}`));
       return refuse('problems', `The mailbox would not accept the file of ${id.part}: ${list.slice(0, 5).join('; ')}${list.length > 5 ? `; and ${list.length - 5} more` : ''}.`, { problems: found });
     };
-    const { file, own: alone } = judge(id, raw);
+    const { file, own: alone } = judge(id, raw, cut);
     if (!file) return bad({ [id.part]: alone });
     if (now?.file && JSON.stringify(now.file) === JSON.stringify(file)) return refuse('same', `Nothing changes in the file of ${id.part}.`);
     if (id.part === ZONE) this.nobodyOut(folder, file);
@@ -369,7 +447,13 @@ export class MailboxAdmin {
     const after = together([...files.filter(([part]) => part !== id.part), [id.part, file]]);
     const said = (part: string) => new Set((own(before, part) ?? []).map(p => JSON.stringify(p)));
     const worse = Object.entries(after).filter(([part, list]) => part === id.part || list.some(p => !said(part).has(JSON.stringify(p))));
-    return worse.length ? bad(Object.fromEntries(worse)) : file;
+    if (worse.length) return bad(Object.fromEntries(worse));
+
+    const size = (some: Array<[string, MailboxFile | undefined]>) => some.reduce((sum, [, f]) => sum + (f ? weight(f) : 0), 0);
+    const total = size([...files.filter(([part]) => part !== id.part), [id.part, file]]);
+    // one that is too large already can still be made smaller
+    if (total > MAX_TOGETHER && total > size(files)) refuse('tooLarge', `The files of the mailbox of ${id.zone}/${id.program} would be too large together: the host serves 1 MB at most.`);
+    return file;
   }
 
   /** zone.json never puts out a programme of today, and takes no space from one whose use of it is not known. */
@@ -405,16 +489,21 @@ export class MailboxAdmin {
     return { part, zone, program, name: await this.vmName(id), limits_mb: {} };
   }
 
-  /** The name of the only SFTPGo VM there: as it was asked in the console, or else as the host sees it. */
+  /**
+   * The name of the only SFTPGo VM there: as it was asked in the console, or else as the host sees it. That there is none,
+   * or more than one, is said only when both answered: who reads it would make another one.
+   */
   private async vmName({ zone, program }: Id): Promise<string> {
-    const asked = (await this.readVms().catch(() => [])).filter(v => v.component === 'sftpgo' && v.zone === zone && v.program === program).map(v => v.name);
-    let names = asked;
-    if (!names.length) {
-      const seen = (await this.readZone().catch(() => undefined))?.zones.find(z => z.name === zone)?.programs.find(p => p.name === program)?.vms ?? [];
-      const prefix = `vm-${zone}-${program}-`;
-      names = seen.filter(v => v.component === 'sftpgo').map(v => (v.name.startsWith(prefix) ? v.name.slice(prefix.length) : v.name));
-    }
+    const asked = await this.readVms().then(vms => vms.filter(v => v.component === 'sftpgo' && v.zone === zone && v.program === program).map(v => v.name)).catch(() => undefined);
+    const view = await this.readZone().catch(() => undefined);
+    const prefix = `vm-${zone}-${program}-`;
+    // while OpenNebula does not answer the host, what is missing may exist
+    const seen = view && view.opennebula !== false
+      ? (view.zones.find(z => z.name === zone)?.programs.find(p => p.name === program)?.vms ?? []).filter(v => v.component === 'sftpgo').map(v => (v.name.startsWith(prefix) ? v.name.slice(prefix.length) : v.name))
+      : undefined;
+    const names = asked?.length ? asked : seen ?? [];
     if (names.length === 1) return names[0];
+    if (!asked || !seen) throw new Error(`It cannot be known now which VM is the mailbox of ${zone}/${program}: try again later.`);
     return refuse('noMailbox', names.length ? `${zone}/${program} has more than one SFTPGo VM: write its first zone.json in git.` : `There is no SFTPGo VM in ${zone}/${program}: create it in Interconnection first.`);
   }
 }
