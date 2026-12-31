@@ -281,6 +281,7 @@ export const MAILBOX: Messages = {
   'mbx.b.room.by': { en: 'As it grows now, there is no more room on {day}. When it is full, the mailbox stops taking files', es: 'Como crece ahora, el {day} ya no queda sitio. Cuando se llena, el buzón deja de aceptar ficheros' },
   'mbx.b.room.past': { en: 'As it grew then, there was no more room from {day}. Whether it is full now is not known', es: 'Como crecía entonces, desde el {day} ya no quedaba sitio. No se sabe si está lleno ahora' },
   'mbx.b.room.full': { en: 'It is full: nothing more is collected. The copies wait in the mailbox, and when its outbox is full too, it stops taking files', es: 'Está lleno: ya no se recoge nada más. Las copias esperan en el buzón y, cuando su bandeja de salida también se llena, deja de aceptar ficheros' },
+  'mbx.b.room.disk': { en: 'The data disk of the backup server is full: nothing more is collected. The copies wait in the mailbox, and when its outbox is full too, it stops taking files', es: 'El disco de datos del servidor de backup está lleno: ya no se recoge nada más. Las copias esperan en el buzón y, cuando su bandeja de salida también se llena, deja de aceptar ficheros' },
   'mbx.b.room.notFull': { en: 'As it grows now, it does not fill', es: 'Como crece ahora, no se llena' },
   'mbx.b.applied': { en: 'Applied by the server', es: 'Aplicado por el servidor' },
   'mbx.b.allowed': { en: 'Allowed by the server', es: 'Permitido por el servidor' },

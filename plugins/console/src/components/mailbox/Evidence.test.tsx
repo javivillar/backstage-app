@@ -277,6 +277,12 @@ describe('the archive on the backup server', () => {
     await show(ARCHIVE);
     expect((await screen.findByText(/^[\d.]+ (of 100 GB|GB used)/)).parentElement).toHaveTextContent(words);
   });
+  it('says that it is the disk, and not the archive, that is full', async () => {
+    Object.assign(server!, { bytes: 10 * 2 ** 30, full_on: null, stopped: { reason: 'disk' }, alerts: ['ALERT archive-disk - the data disk is at 75 %: nothing more is stored'] });
+    await show(ARCHIVE);
+    expect((await screen.findByText('10 of 100 GB')).parentElement).toHaveTextContent(/The data disk of the backup server is full: nothing more is collected.*stops taking files$/);
+    expect(text()).not.toMatch(/It is full/);
+  });
   it('says that it is not here yet without the data', async () => {
     server = undefined;
     await show(ARCHIVE);

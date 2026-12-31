@@ -82,28 +82,30 @@ export function chainOf(a: ServerArchive): Chain {
   return { state: a.alerts && a.stopped === null ? 'clean' : 'checked', at };
 }
 
-/** What stops the collection because there is no more room: in its limit, or in the disk of all of them. */
-const NO_ROOM = ['limit', 'disk'];
 /**
  * Whether there is room for what comes. The server says null for its day also when it is full, when it is new and when what ends
- * its time makes the room, so it is "does not fill" only when nothing says another thing. undefined: nothing can be said.
+ * its time makes the room, so it is "does not fill" only when nothing says another thing. full: at its limit; disk: the disk that it shares is.
+ * undefined: nothing can be said.
  */
-export function roomOf(a: ServerArchive, now: Date): 'full' | 'by' | 'past' | 'notFull' | undefined {
+export function roomOf(a: ServerArchive, now: Date): 'full' | 'disk' | 'by' | 'past' | 'notFull' | undefined {
   if (a.collected === false) return undefined;
   const { used, percent } = spaceOf(a);
-  if ((percent !== undefined && percent >= 100) || NO_ROOM.includes(a.stopped?.reason ?? '')) return 'full';
+  const words = wordsOf(a);
+  if ((percent !== undefined && percent >= 100) || a.stopped?.reason === 'limit') return 'full';
+  if (a.stopped?.reason === 'disk' || words.includes('disk')) return 'disk';
   if (a.full_on) return a.full_on < now.toISOString().slice(0, 10) ? 'past' : 'by';
-  const tight = wordsOf(a).some(w => !w || [...NO_ROOM, 'limit-near', 'full-soon'].includes(w));
+  const tight = words.some(w => !w || ['limit', 'limit-near', 'full-soon'].includes(w));
   return a.full_on === null && a.stopped === null && a.alerts && !tight && used && percent !== undefined && percent < 80 ? 'notFull' : undefined;
 }
 
-/** A name with what it hides: the characters that are not seen or that turn the text around as their code, only spaces in quotes. */
+/** A name with what it hides: the characters that are not seen or that turn the text around as their code, only blanks in quotes. */
 export function visible(name: string): string {
   const said = name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, c => {
     const code = c.codePointAt(0)!.toString(16).toUpperCase();
     return code.length > 4 ? `\\u{${code}}` : `\\u${code.padStart(4, '0')}`;
   });
-  return /^\s+$/.test(said) ? `"${said}"` : said;
+  // the last ones are letters and signs that are drawn as nothing
+  return /^[\s\u115F\u1160\u2800\u3164\uFFA0]+$/.test(said) ? `"${said}"` : said;
 }
 
 /** The address of a record: <series>-<number>. */

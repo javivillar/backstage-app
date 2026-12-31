@@ -41,11 +41,11 @@ describe('the archive on the backup server', () => {
   });
   const calm: ServerArchive = { bytes: 31 * 2 ** 30, limit_gb: 100, full_on: null, stopped: null, alerts: [], collected: true };
   it.each<[string | undefined, ServerArchive]>([
-    ['notFull', calm], ['full', { ...calm, bytes: 100 * 2 ** 30 }], ['full', { ...calm, stopped: { reason: 'disk' } }], ['full', { ...calm, stopped: { reason: 'limit' }, full_on: '2027-05-01' }],
+    ['notFull', calm], ['full', { ...calm, bytes: 100 * 2 ** 30 }], ['disk', { ...calm, stopped: { reason: 'disk' } }], ['full', { ...calm, bytes: 100 * 2 ** 30, stopped: { reason: 'disk' } }], ['full', { ...calm, stopped: { reason: 'limit' }, full_on: '2027-05-01' }],
     ['by', { ...calm, full_on: '2026-12-31' }], ['past', { ...calm, full_on: '2026-12-30' }],
     [undefined, { ...calm, stopped: { reason: 'gap' } }], [undefined, { ...calm, bytes: 0 }], [undefined, { ...calm, bytes: 80 * 2 ** 30 }], [undefined, { ...calm, limit_gb: null }],
     [undefined, { ...calm, alerts: undefined }], [undefined, { ...calm, stopped: undefined }], [undefined, { ...calm, alerts: ['ALERT'] }], [undefined, { ...calm, full_on: undefined }],
-    [undefined, { ...calm, alerts: ['ALERT archive-disk - x'] }], [undefined, { ...calm, alerts: ['ALERT archive-full-soon'] }], ['notFull', { ...calm, alerts: ['ALERT archive-raised sirtap x'] }],
+    ['disk', { ...calm, alerts: ['ALERT archive-disk - x'] }], ['disk', { ...calm, alerts: ['ALERT archive-disk'], full_on: '2026-12-31' }], [undefined, { ...calm, alerts: ['ALERT archive-full-soon'] }], ['notFull', { ...calm, alerts: ['ALERT archive-raised sirtap x'] }],
     [undefined, { ...calm, collected: false, full_on: '2027-05-01' }],
   ])('the room is %s (%#)', (said, a) => expect(roomOf(a, now)).toBe(said));
   it('is old after 15 minutes, or without its time', () => {
@@ -65,6 +65,9 @@ describe('the records', () => {
   });
   it('show what a name hides', () => {
     expect([visible('a\u202Eb\n\u200B'), visible('  '), visible('señal 1.zip'), visible(visible(' \u2066'))]).toEqual(['a\\u202Eb\\u000A\\u200B', '"  "', 'señal 1.zip', ' \\u2066']);
+  });
+  it('put a name that looks empty in quotes', () => {
+    expect(['\u3164', '\u2800 \u2800', 'a\u3164'].map(visible)).toEqual(['"\u3164"', '"\u2800 \u2800"', 'a\u3164']);
   });
   it('have an address, and any other text is none', () => {
     expect([idParts('1-41'), idParts('41'), idParts('1-41;x'), idParts('')]).toEqual([{ series: 1, seq: 41 }, undefined, undefined, undefined]);
