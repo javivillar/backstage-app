@@ -62,6 +62,8 @@ function useCandidate(gw: Gw, edit: Edit | undefined, local: Check[]) {
   const moved = [...new Set([...Object.keys(opened), ...Object.keys(gw.g.parts)])].some(p => opened[p]?.rev !== gw.g.parts[p]?.rev);
   const stops: Check[] = [
     ...(moved ? [[false, t('gw.k.moved')] as Check] : []),
+    // over an outdated edit, a new one would carry its old values as if they were of today
+    ...(gw.old.length ? [[false, t('gw.k.old')] as Check] : []),
     ...(edit && gw.broken.includes(edit.part) ? [[false, t('gw.k.broken')] as Check] : []),
   ];
   const ok = !!edit && !stops.length && local.every(c => c[0] !== false);

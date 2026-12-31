@@ -323,8 +323,8 @@ const FileEditor = ({ gw, part, base }: P & { part: string; base: string }) => {
   const changed = file ? !same(file, parseFile(base)) : text !== base;
   // the text itself is checked: a repeated key would be lost in what JavaScript reads
   const verdict = useCheck(gw.g.id, changed && file ? { ...gw.texts, [part]: text } : {});
-  const checks: Check[] = [[!!file, t('gw.file.json')], ...verdictChecks(verdict, t)];
-  const ready = !!file && changed && verdict.state === 'done' && !Object.keys(verdict.answer?.problems ?? {}).length;
+  const checks: Check[] = [...(gw.old.length ? [[false, t('gw.k.old')] as Check] : []), [!!file, t('gw.file.json')], ...verdictChecks(verdict, t)];
+  const ready = !gw.old.length && !!file && changed && verdict.state === 'done' && !Object.keys(verdict.answer?.problems ?? {}).length;
   return (
     <Split
       side={

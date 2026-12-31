@@ -156,8 +156,9 @@ describe('/infra/gateways', () => {
     expect((await request(app()).get('/g')).body.gateways[0].latest.pull.number).toBe(2);
   });
   it('says that the last change is not known when it cannot be read', async () => {
-    infra.commits = async () => { throw new Error('down'); };
+    infra.pullOfCommit = async () => { throw new Error('down'); };
     expect((await request(app()).get('/g')).body.gateways[0].latest).toBeNull();
+    expect((await request(app()).get('/g/nato-landing-u2m/history')).status).toBe(502);
   });
   it('never says "none" when there is no Wazuh to ask', async () => {
     expect((await request(app()).get('/g/nato-landing-u2m/detections')).body).toEqual({ known: false, why: 'not-configured' });

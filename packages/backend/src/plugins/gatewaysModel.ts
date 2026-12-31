@@ -37,42 +37,53 @@ export const effectiveMode = (files: GatewayFiles, part: string, r: GatewayRoute
 export type Weakening = { kind: 'mode' | 'paranoia' | 'clamav' | 'exception' | 'auth' | 'file'; part: string; route?: string; rule?: number };
 
 const strings = (...v: unknown[]) => v.flat().filter((x): x is string => typeof x === 'string');
-const matchOf = (r: GatewayRoute) => ({ hosts: strings(r.host, r.hosts), paths: strings(r.uri, r.uris), priority: Number(r.priority) || 0 });
+const matchOf = (r: GatewayRoute) => ({ on: r.status !== 0, hosts: strings(r.host, r.hosts), paths: strings(r.uri, r.uris), methods: strings(r.methods), priority: Number(r.priority) || 0 });
+type Match = ReturnType<typeof matchOf>;
 const hostMeets = (a: string, b: string) => a === b || (a.startsWith('*.') && b.endsWith(a.slice(1))) || (b.startsWith('*.') && a.endsWith(b.slice(1)));
 /** every request of path b is of path a too; a path that ends in * is a prefix */
 const covers = (a: string, b: string) => (a.endsWith('*') ? b.replace(/\*$/, '').startsWith(a.slice(0, -1)) : a === b);
+/** no hosts or no methods are all of them */
+const meets = (a: Match, b: Match) =>
+  a.on && b.on &&
+  (!a.hosts.length || !b.hosts.length || a.hosts.some(x => b.hosts.some(y => hostMeets(x, y)))) &&
+  (!a.methods.length || !b.methods.length || a.methods.some(m => b.methods.includes(m)));
 /**
- * Whether `now` takes requests that git gives to `was`: any they share when `was` is no longer there with the same
- * hosts and paths; when it is, only the ones APISIX would prefer to give to `now` (more priority, or a path within its own).
+ * Whether `now` takes requests that git gives to `was`. When `was` is gone, any they share; when it stays, only the ones
+ * APISIX gives to `now` first: it tries the longer path, and the priority only orders the routes of one path.
  */
-function takesFrom(now: GatewayRoute, was: GatewayRoute, stays: boolean): boolean {
-  const [a, b] = [matchOf(now), matchOf(was)];
-  if (a.hosts.length && b.hosts.length && !a.hosts.some(x => b.hosts.some(y => hostMeets(x, y)))) return false;
-  const within = a.paths.some(x => b.paths.some(y => covers(y, x)));
-  const around = a.paths.some(x => b.paths.some(y => covers(x, y)));
-  return stays ? (within && a.priority >= b.priority) || ((within || around) && a.priority > b.priority) : within || around;
+function takesFrom(now: Match, was: Match, stays: boolean): boolean {
+  if (!meets(now, was)) return false;
+  return now.paths.some(x => was.paths.some(y => (stays ? covers(y, x) && (x !== y || now.priority >= was.priority) : covers(y, x) || covers(x, y))));
 }
+/** the same requests as before, or more */
+const keeps = (now: Match, was: Match) =>
+  now.on && now.priority >= was.priority &&
+  (!now.hosts.length || (was.hosts.length > 0 && was.hosts.every(h => now.hosts.includes(h)))) &&
+  (!now.methods.length || (was.methods.length > 0 && was.methods.every(m => now.methods.includes(m)))) &&
+  was.paths.every(p => now.paths.includes(p));
 const hasAuth = (r: GatewayRoute) => Object.entries(r.plugins ?? {}).some(([p, conf]) => /-auth$/.test(p) && (conf as { _meta?: { disable?: boolean } } | null)?._meta?.disable !== true);
 
 /**
- * What the proposal protects less than git does. A route is compared with itself and, when it is new or answers to
- * something else, with the ones of git whose requests it takes, whatever their name and file. A route for an address
+ * What the proposal protects less than git does. A route is compared with itself and with the ones of git whose requests
+ * it takes, whatever their name and file: because it is new or answers to something else, or because they are gone. A route for an address
  * nobody had weakens nothing; its exceptions do. unreadable: the files of git that are not JSON.
  */
 export function weakened(before: GatewayFiles, after: GatewayFiles, unreadable: string[] = []): Weakening[] {
   const out: Weakening[] = unreadable.filter(p => after[p]).map(part => ({ kind: 'file', part }));
-  const was = Object.keys(before).flatMap(part => routesOf(before[part]).map(route => ({ part, route })));
-  const stays = (part: string, r: GatewayRoute) => routesOf(after[part]).some(x => x.id === r.id && isDeepStrictEqual(matchOf(x), matchOf(r)));
+  const next = Object.values(after).flatMap(f => routesOf(f).map(matchOf));
+  const was = Object.keys(before).flatMap(part => routesOf(before[part]).map(route => ({ part, route, match: matchOf(route), stays: next.some(m => keeps(m, matchOf(route))) })));
   for (const part of Object.keys(after)) {
     if (before[part] && policyOf(after, part).paranoia < policyOf(before, part).paranoia) out.push({ kind: 'paranoia', part });
     for (const r of routesOf(after[part])) {
       const old = routesOf(before[part]).find(x => x.id === r.id);
-      const same = !!old && isDeepStrictEqual(matchOf(old), matchOf(r));
-      const from = was.filter(w => (w.part === part && w.route.id === r.id) || (!same && takesFrom(r, w.route, stays(w.part, w.route))));
+      const match = matchOf(r);
+      const same = !!old && isDeepStrictEqual(matchOf(old), match);
+      const from = was.filter(w => (w.part === part && w.route.id === r.id) || (!(same && w.stays) && takesFrom(match, w.match, w.stays)));
       if (effectiveMode(after, part, r) !== 'On' && from.some(w => effectiveMode(before, w.part, w.route) === 'On')) out.push({ kind: 'mode', part, route: r.id });
       if (!r.refresquito?.clamav && from.some(w => w.route.refresquito?.clamav)) out.push({ kind: 'clamav', part, route: r.id });
       if (!hasAuth(r) && from.some(w => hasAuth(w.route))) out.push({ kind: 'auth', part, route: r.id });
-      const had = new Set(exceptionsOf(old).map(key));
+      if (from.some(w => w.part !== part && policyOf(before, w.part).paranoia > policyOf(after, part).paranoia)) out.push({ kind: 'paranoia', part, route: r.id });
+      const had = new Set(from.flatMap(w => exceptionsOf(w.route)).map(key));
       for (const e of exceptionsOf(r)) if (!had.has(key(e))) out.push({ kind: 'exception', part, route: r.id, rule: e.rule });
     }
   }
@@ -125,7 +136,7 @@ export function gatewayTitle(g: { zone: string; program: string; traffic: Traffi
 
 const weakText = (zone: string, w: Weakening): string => {
   const at = w.part === 'zone' ? 'the whole zone' : `${zone}/${w.part}`;
-  if (w.kind === 'paranoia') return `less paranoia in ${at}`;
+  if (w.kind === 'paranoia') return `less paranoia ${w.route ? `for the route ${w.route} of` : 'in'} ${at}`;
   if (w.kind === 'mode') return `the route ${w.route} of ${at} stops blocking`;
   if (w.kind === 'auth') return `the route ${w.route} of ${at} stops asking who calls`;
   if (w.kind === 'file') return `the file of ${at} could not be read: what it protected is not known`;

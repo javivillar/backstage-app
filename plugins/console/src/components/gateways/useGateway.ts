@@ -68,18 +68,25 @@ const readDraft = (id: string): Edit[] => {
   }
 };
 
+function keepDraft(id: string, edits: Edit[]) {
+  try {
+    if (edits.length) sessionStorage.setItem(DRAFT + id, JSON.stringify(edits));
+    else sessionStorage.removeItem(DRAFT + id);
+  } catch {
+    // no storage, or full: the edits last while the page is open
+  }
+}
+
 /** The edits in preparation of one gateway: kept in this tab of the browser until they are asked for. */
 function useDraft(id: string) {
   const [edits, setEdits] = useState<Edit[]>(() => readDraft(id));
-  useEffect(() => {
-    try {
-      if (edits.length) sessionStorage.setItem(DRAFT + id, JSON.stringify(edits));
-      else sessionStorage.removeItem(DRAFT + id);
-    } catch {
-      // no storage, or full: the edits last while the page is open
-    }
-  }, [edits, id]);
-  return { edits, add: (e: Edit) => setEdits(l => [...l, e]), undo: (i: number) => setEdits(l => l.filter((_, j) => j !== i)), discard: () => setEdits([]) };
+  useEffect(() => keepDraft(id, edits), [edits, id]);
+  const discard = () => {
+    setEdits([]);
+    // the page may be gone by now (sent, and then another gateway): the effect would not run
+    keepDraft(id, []);
+  };
+  return { edits, add: (e: Edit) => setEdits(l => [...l, e]), undo: (i: number) => setEdits(l => l.filter((_, j) => j !== i)), discard };
 }
 
 export type Tab = 'routes' | 'access' | 'coraza' | 'file' | 'history';

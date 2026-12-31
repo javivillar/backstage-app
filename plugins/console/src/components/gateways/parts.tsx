@@ -149,7 +149,7 @@ export function editText(g: Gateway, e: Edit, t: T): string {
       return t(`gw.e.${e.k}`, { part });
   }
 }
-export const weakText = (g: Gateway, w: Weakening, t: T) => t(`gw.weak.${w.kind}`, { route: w.route ?? '', rule: w.rule ?? '', part: partText(g, w.part, t) });
+export const weakText = (g: Gateway, w: Weakening, t: T) => t(w.kind === 'paranoia' && w.route ? 'gw.weak.paranoiaRoute' : `gw.weak.${w.kind}`, { route: w.route ?? '', rule: w.rule ?? '', part: partText(g, w.part, t) });
 
 /** The detections of a route in words: without data it says so, never "none". */
 export function dayText(d: Detections | undefined, r: Pick<RouteRow, 'part' | 'route'>, t: T): string {

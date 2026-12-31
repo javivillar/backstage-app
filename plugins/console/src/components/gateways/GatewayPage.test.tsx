@@ -189,6 +189,10 @@ describe('a change', () => {
     answer.gateways[0].parts.cistest.rev = 'r2';
     await page();
     expect(await draft()).toHaveTextContent('The file changed in git since you edited it');
+    await click('Edit petstore');
+    expect(await screen.findByText(/undo it before making another/)).toBeInTheDocument();
+    expect(await button('Add to the change')).toBeDisabled();
+    await click('Leave it');
     await click('Undo: Coraza policy of nato/cistest');
     await waitFor(() => expect(screen.queryByRole('list', { name: 'Change in preparation' })).toBeNull());
   });

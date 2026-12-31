@@ -43,7 +43,7 @@ describe('what lowers the protection', () => {
     const renamed = live();
     renamed.cistest.routes = [route('shop', { hosts, ...off })];
     expect(weakened(before, renamed)).toEqual(all('cistest', 'shop'));
-    expect(weakened(before, { ...before, cistest: file('cistest', { waf: before.cistest.waf }), sirtap: file('sirtap', { routes: [route('p', { hosts, ...off })] }) })).toEqual(all('sirtap', 'p'));
+    expect(weakened(before, { ...before, cistest: file('cistest', { waf: before.cistest.waf }), sirtap: file('sirtap', { waf: before.cistest.waf, routes: [route('p', { hosts, ...off })] }) })).toEqual(all('sirtap', 'p'));
     const beside = (more: object) => weakened(before, { ...before, cistest: { ...before.cistest, routes: [...before.cistest.routes!, route('b', { hosts, ...off, ...more })] } });
     expect(beside({ priority: 5 })).toEqual(all('cistest', 'b'));
     expect(beside({ uri: '/api/*' })).toEqual(all('cistest', 'b'));
@@ -54,6 +54,34 @@ describe('what lowers the protection', () => {
     before.cistest.routes = [route('petstore', { uri: '/api/*' })];
     const wide = route('wide', { hosts: ['petstore.nato.landing.x.io'], refresquito: { waf: { mode: 'DetectionOnly' } } });
     expect(weakened(before, { ...before, cistest: { ...before.cistest, routes: [...before.cistest.routes, wide] } })).toEqual([]);
+  });
+  describe('with two routes of one address', () => {
+    const hosts = ['petstore.nato.landing.x.io'];
+    const off = { hosts, refresquito: { waf: { mode: 'DetectionOnly' } } };
+    const files = (...routes: object[]) => ({ ...live(), cistest: { ...live().cistest, routes: routes as never[] } });
+    const all = route('all', off);
+    const admin = (more = {}) => route('admin', { hosts, uri: '/admin/*', ...more });
+    const mode = (id: string) => [{ kind: 'mode', part: 'cistest', route: id }];
+    it.each([
+      ['the one that blocks is removed', files(all, admin()), files(all), mode('all')],
+      ['the one that blocks is switched off', files(all, admin()), files(all, admin({ status: 0 })), mode('all')],
+      ['the one that blocks is narrowed', files(all, admin()), files(all, admin({ uri: '/admin/x/*' })), mode('all')],
+      ['the one that blocks gets another name', files(all, admin()), files(all, { ...admin(), id: 'other' }), []],
+      ['the one that blocks answers to more', files(all, admin()), files(all, admin({ uri: undefined, uris: ['/admin/*', '/x/*'] })), []],
+      ['a narrower one has less priority', files(admin({ priority: 10 })), files(admin({ priority: 10 }), route('b', { ...off, uri: '/admin/api/*' })), mode('b')],
+      ['the other takes one more method', files(admin({ methods: ['POST'] }), route('b', { ...off, uri: '/admin/*', methods: ['GET'], priority: 5 })), files(admin({ methods: ['POST'] }), route('b', { ...off, uri: '/admin/*', methods: ['GET', 'POST'], priority: 5 })), mode('b')],
+      ['the other is of another method', files(admin({ methods: ['GET'] })), files(admin({ methods: ['GET'] }), route('b', { ...off, uri: '/admin/*', methods: ['OPTIONS'] })), []],
+    ])('knows what happens when %s', (_what, before, after, marks) => {
+      expect(weakened(before, after)).toEqual(marks);
+    });
+  });
+  it('sees a route that goes to a programme with less paranoia, and knows its exceptions by another name', () => {
+    const waf = { waf: { mode: 'On', exceptions: [{ rule: 942100, target: 'ARGS:q' }] } };
+    const before = live();
+    before.cistest.routes = [route('petstore', { refresquito: waf })];
+    const moved = { ...before, cistest: { ...before.cistest, routes: [] }, sirtap: file('sirtap', { routes: [route('petstore', { refresquito: waf })] }) };
+    expect(weakened(before, moved)).toEqual([{ kind: 'paranoia', part: 'sirtap', route: 'petstore' }]);
+    expect(weakened(before, { ...before, cistest: { ...before.cistest, routes: [{ ...before.cistest.routes[0], id: 'shop' }] } })).toEqual([]);
   });
   it('marks a file that nobody could read', () => {
     const { zone } = live();

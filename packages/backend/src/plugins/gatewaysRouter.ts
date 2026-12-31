@@ -105,12 +105,13 @@ export function gatewaysRouter(o: GatewaysOptions): Router {
 
   /**
    * A commit as the version it left: the one of its pull request, once merged. The commits of a branch lack what was
-   * merged beside them, and their order is not the one of the merges. That never changes, so it is asked once.
+   * merged beside them, and their order is not the one of the merges. That never changes, so it is asked once;
+   * when GitHub does not answer there is no version, not the wrong one.
    */
   const versionOf = async (c: { sha: string; title: string; at: string }): Promise<Version> => {
     const hit = versions.get(c.sha);
     if (hit) return hit;
-    const pull = await o.infra.pullOfCommit(c.sha).catch(() => undefined);
+    const pull = await o.infra.pullOfCommit(c.sha);
     const v: Version = pull ? { sha: pull.commit ?? c.sha, title: pull.title, at: pull.merged, pull: { number: pull.number, url: pull.url } } : c;
     if (pull) versions.set(c.sha, v);
     return v;

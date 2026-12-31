@@ -223,7 +223,7 @@ export class GitHubFiles {
   /** The merged pull request a commit came with, if any; commit: the one it left in the branch. */
   async pullOfCommit(sha: string): Promise<{ number: number; title: string; url: string; merged: string; commit?: string } | undefined> {
     const res = await this.fetchFn(this.api(`commits/${encodeURIComponent(sha)}/pulls`), { headers: this.headers() });
-    if (!res.ok) return undefined;
+    await this.check(res, `commit ${sha}`);
     const p = ((await res.json()) as Array<{ number: number; title: string; html_url: string; merged_at?: string | null; merge_commit_sha?: string | null }>).find(x => x.merged_at);
     return p ? { number: p.number, title: p.title, url: p.html_url, merged: p.merged_at!, ...(p.merge_commit_sha ? { commit: p.merge_commit_sha } : {}) } : undefined;
   }
