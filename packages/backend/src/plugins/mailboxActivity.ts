@@ -213,7 +213,8 @@ export async function mailboxActivity(search: WazuhSearch, ask: ActivityAsk, now
 
 /**
  * The same answer for all who ask in a minute, whole: with the names. What a reader must not see is cut by who gives it, after
- * this. A failure is not kept.
+ * this. What did not come is asked again by the next one: a failure is not kept, nor an answer whose events were unreachable.
+ * One whose events are too large is kept: they would be so again.
  */
 export function sharedActivity() {
   const kept = new Map<string, { at: number; value: Promise<Activity> }>();
@@ -225,9 +226,12 @@ export function sharedActivity() {
     if (hit) return hit.value;
     const mine = { at: now, value: mailboxActivity(search, ask, now) };
     kept.set(key, mine);
-    mine.value.catch(() => {
+    const drop = () => {
       if (kept.get(key) === mine) kept.delete(key);
-    });
+    };
+    mine.value.then(a => {
+      if (a.known && a.eventsMissing === 'unreachable') drop();
+    }, drop);
     return mine.value;
   };
 }

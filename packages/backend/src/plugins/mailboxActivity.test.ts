@@ -274,12 +274,13 @@ it('who only reads gets when, what and of which programme', async () => {
 
 describe('with the real reader and a server', () => {
   const { wazuhReader: realReader } = jest.requireActual<typeof import('./wazuhReader')>('./wazuhReader');
-  // a certificate of this run: there is no key in the repository
-  const pem = execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', '-', '-out', '-', '-days', '1', '-subj', '/CN=test', '-addext', 'subjectAltName=IP:127.0.0.1'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString();
+  let pem: string;
   let server: Server;
   let onRequest: (q: any, res: ServerResponse) => void;
   const logger = { warn: jest.fn() };
   beforeAll(async () => {
+    // a certificate of this run: there is no key in the repository
+    pem = execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', '-', '-out', '-', '-days', '1', '-subj', '/CN=test', '-addext', 'subjectAltName=IP:127.0.0.1'], { stdio: ['ignore', 'pipe', 'ignore'] }).toString();
     server = createServer({ key: pem, cert: pem }, (req, res) => {
       let body = '';
       req.on('data', d => (body += d));
@@ -406,6 +407,19 @@ describe('GET /api/cluster/infra/mailboxes/:zone/:program/activity', () => {
     search.mockRejectedValueOnce(new Error('x'));
     expect((await get('nato/landing/activity')).body).toEqual({ known: false, why: 'unreachable' });
     expect((await get('nato/landing/activity')).body).toMatchObject({ known: true });
+  });
+
+  it.each<[string, boolean, boolean]>([['did not come', false, true], ['are too large', true, false]])('when the events %s, the next one gets the answer of then or a new one', async (_what, tooLarge, again) => {
+    const get = await start();
+    const all = search.getMockImplementation()!;
+    search.mockImplementation(async q => {
+      if (q.size) throw new WazuhError('x', tooLarge);
+      return all(q);
+    });
+    expect((await get('nato/landing/activity')).body).toMatchObject({ infected: 1, eventsMissing: tooLarge ? 'too-large' : 'unreachable' });
+    search.mockImplementation(all);
+    const { body } = await get('nato/landing/activity');
+    expect('events' in body).toBe(again);
   });
 
   it('asks who is not signed in to do it', async () => {
