@@ -24,11 +24,11 @@ export type GitParts = Record<string, { file?: MailboxFile; rev?: string; unread
 type Slot = { edits: Edit[]; base: string; file?: MailboxFile; /** channels whose files would go sooner than in the file it was put over: to accept again */ sooner?: string[]; /** the last request with them was not opened, or nobody knows */ ended?: 'refused' | 'unknown' };
 type Slots = Record<string, Slot>;
 /** Why it was not sent. code: of the backend; said: its words; neither when it is not known whether it was opened; later: something cannot be known now. */
-type Failure = { part: string; code?: string; said?: string; later?: boolean; tooBig?: boolean; problems: FormProblem[]; /** the edit that cannot be done */ edit?: Edit };
+type Failure = { part: string; /** it was to go back to this version, and not to send edits */ commit?: string; code?: string; said?: string; later?: boolean; tooBig?: boolean; problems: FormProblem[]; /** the edit that cannot be done */ edit?: Edit };
 /** What is not sent yet of a mailbox, what is on its way, and how the last one ended. */
 type Kept = {
   slots: Slots;
-  sending?: { part: string; edits: Edit[] };
+  sending?: { part: string };
   failure?: Failure; sent?: { number: number; url: string }; news?: { part: string; lost: Edit[] };
 };
 const EMPTY: Kept = { slots: {} };
@@ -76,13 +76,27 @@ type Basket = {
   reviewing?: string;
   review: (part: string) => void;
   close: () => void;
+  /** the version of a part that is looked at, to go back to it */
+  restoring?: { part: string; commit: string };
+  /** look at one, or stop looking at it */
+  goBack: (to?: { part: string; commit: string }) => void;
+  /** open the pull request that leaves the part as that version. base: the rev that its preview was made over */
+  restore: (part: string, commit: string, base: string) => void;
+  /** how the return to a version ended, when no pull request is known */
+  failure?: Failure;
+  /** the open pull request of a part */
+  waiting: (part: string) => ConsolePull | undefined;
+  /** the last pull request that was opened here */
+  opened?: number;
+  /** forget how the last one ended, and read git again */
+  look: () => void;
   /** do something that loses the edits, asking first; parts: which ones (all, if it does not say) */
   guard: (go: () => void, parts?: string[]) => void;
 };
 type Inside = Basket & {
   zone: string; program: string; identity?: Omit<Identity, 'part'>;
-  slots: Slots; pullsKnown: boolean; failure?: Failure; sent?: Kept['sent']; news?: Kept['news']; seen: () => void;
-  moved: (part: string) => boolean; waiting: (part: string) => ConsolePull | undefined;
+  slots: Slots; pullsKnown: boolean; sent?: Kept['sent']; news?: Kept['news']; seen: () => void;
+  moved: (part: string) => boolean;
   send: (part: string) => void; take: (part: string, index: number) => void; rebaseOn: (part: string) => void; reload: () => void;
 };
 const Ctx = createContext<Inside | undefined>(undefined);
@@ -114,7 +128,7 @@ type Props = PropsWithChildren<{
 /** The codes that the pages word themselves: mbf.x.<code>. */
 const CODES = ['changed', 'pending', 'request', 'edit', 'problems', 'unread', 'noSpace', 'noProgramme', 'noMailbox', 'noCommit', 'tooLarge', 'same'];
 const isProblem = (x: unknown): x is Problem => typeof (x as Problem | null)?.key === 'string';
-function failureOf(part: string, edits: Edit[], e: unknown): Failure {
+export function failureOf(part: string, edits: Edit[], e: unknown): Failure {
   // only the words of the backend say that it was not opened: a 5xx of somebody in the middle, or of a program that broke, does not
   if (!(e instanceof PostError) || (e.status >= 500 && typeof e.answer.error !== 'string')) return { part, problems: [] };
   const { code, problem, problems, index } = e.answer as { code?: string; problem?: unknown; problems?: Record<string, unknown>; index?: number };
@@ -124,12 +138,12 @@ function failureOf(part: string, edits: Edit[], e: unknown): Failure {
 
 const filesOf = (parts: GitParts | undefined): Parts => Object.fromEntries(Object.entries(parts ?? {}).flatMap(([p, { file }]) => (file ? [[p, file]] : [])));
 
-const Count = ({ part, n }: { part: string; n: number }) => {
+export const Count = ({ part, n }: { part: string; n: number }) => {
   const { t } = useI18n();
   return <>{part === 'zone' ? t('mbf.b.space') : t(n === 1 ? 'mbf.b.one' : 'mbf.b.many', { n, part })}</>;
 };
 
-const Sending = ({ part }: { part: string }) => {
+export const Sending = ({ part }: { part: string }) => {
   const { t } = useI18n();
   return <>{part === 'zone' ? t('mbf.b.sendingSpace') : t('mbf.b.sending', { part })}</>;
 };
@@ -148,6 +162,7 @@ const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writab
   const [open, setReviewing] = useState<string>();
   // its edits may have left from another page
   const reviewing = open !== undefined && slots[open] ? open : undefined;
+  const [restoring, setRestoring] = useState<Basket['restoring']>();
   const [leaving, setLeaving] = useState<{ parts: string[]; go: () => void }>();
 
   const keep = (part: string, slot: Slot | undefined) => {
@@ -178,30 +193,39 @@ const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writab
   };
   /** The space is of the zone, and only it. Nothing enters while something is being sent: it would go out with it. */
   const fits = (part: string, edit: Edit) => writable && !now().sending && (part === 'zone') === (edit.kind === 'space.set');
-  const send = async (part: string) => {
-    if (now().sending || !ready(part)) return;
-    const { base, edits } = now().slots[part];
-    const mine = { part, edits };
-    update({ sending: mine, failure: undefined });
+  /** One request at a time, of edits or to go back to a version (commit): the pull request of one would stop the other. */
+  const request = async (part: string, base: string, what: { edits: Edit[]; commit?: undefined } | { commit: string; edits?: undefined }) => {
+    const { edits, commit } = what;
+    const mine = { part };
+    update({ sending: mine, failure: undefined, sent: undefined });
     const end = (change: Partial<Kept>) => { if (now().sending === mine) update({ ...change, sending: undefined }); };
     // the edits stay; what git has now says whether the file changed or something is waiting
     const failed = (why: Failure) => {
       const { [part]: slot, ...rest } = now().slots;
-      end({ failure: why, slots: slot ? { ...rest, [part]: { ...slot, ended: why.said === undefined ? 'unknown' : 'refused' } } : rest });
+      const told: Slots = slot && edits ? { ...rest, [part]: { ...slot, ended: why.said === undefined ? 'unknown' : 'refused' } } : now().slots;
+      end({ failure: { ...why, commit }, slots: told });
     };
     try {
-      const { pull } = await post('/infra/mailboxes', { zone, program, part, base, edits });
+      const { pull } = await post(commit ? '/infra/mailboxes/restore' : '/infra/mailboxes', { zone, program, part, base, ...what });
       if (!pull?.number) throw new Error('an answer without a pull request');
-      // only what was sent leaves
-      const { [part]: slot, ...rest } = now().slots;
-      const left = slot?.edits.filter(e => !edits.includes(e)) ?? [];
-      end({ slots: left.length ? { ...rest, [part]: { ...slot, edits: left, ended: undefined } } : rest, news: undefined, sent: pull });
+      if (edits) {
+        // only what was sent leaves
+        const { [part]: slot, ...rest } = now().slots;
+        const left = slot?.edits.filter(e => !edits.includes(e)) ?? [];
+        end({ slots: left.length ? { ...rest, [part]: { ...slot, edits: left, ended: undefined } } : rest, news: undefined, sent: pull });
+      } else {
+        setRestoring(at => (at?.part === part && at.commit === commit ? undefined : at));
+        end({ sent: pull });
+      }
     } catch (e) {
-      failed(failureOf(part, edits, e));
+      failed(failureOf(part, edits ?? [], e));
     } finally {
       // whatever broke above: it never stays on its way
       failed({ part, problems: [] });
     }
+  };
+  const send = (part: string) => {
+    if (!now().sending && ready(part)) request(part, now().slots[part].base, { edits: now().slots[part].edits });
   };
   // when something ends every open page reads git again, also one that was opened meanwhile
   const again = useRef(reload);
@@ -239,8 +263,13 @@ const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writab
       if (first) send(part);
       return true;
     },
-    review: part => { update({ sent: undefined }); setReviewing(part); },
+    review: part => { update({ sent: undefined }); setRestoring(undefined); setReviewing(part); },
     close: () => setReviewing(undefined),
+    restoring: writable ? restoring : undefined,
+    goBack: to => { update({ sent: undefined }); setReviewing(undefined); setRestoring(to); },
+    restore: (part, commit, base) => { if (writable && !now().sending && !waiting(part)) request(part, base, { commit }); },
+    opened: sent?.number,
+    look: () => { update({ failure: undefined }); reload(); },
     guard: (go, only) => {
       const lost = Object.keys(now().slots).filter(p => !only || only.includes(p));
       if (writable && lost.length) setLeaving({ parts: lost, go });
@@ -288,6 +317,7 @@ const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writab
       const lost = writable ? Object.keys(baskets.get(path).slots).filter(p => !stays || (programme !== null && p !== programme && p !== 'zone')) : [];
       if (!lost.length) {
         setReviewing(undefined);
+        setRestoring(undefined);
         return;
       }
       e.preventDefault();
@@ -329,7 +359,7 @@ const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writab
 /** Keeps the edits that are not sent yet of a mailbox. Around its pages, so they are there in every tab. */
 export const BasketProvider = (props: Props) => <Provider key={props.path} {...props} />;
 
-const PullLink = ({ pull }: { pull: { number: number; url: string } }) => {
+export const PullLink = ({ pull }: { pull: { number: number; url: string } }) => {
   const { t } = useI18n();
   return <Link to={pull.url} style={{ color: 'inherit', textDecoration: 'underline' }}>{t('mbf.b.see', { n: pull.number })}</Link>;
 };
@@ -339,10 +369,34 @@ const useEditName = () => {
   return (e: Edit) => { const { key, vars } = editName(e); return t(`mbf.d.${key}`, vars); };
 };
 
+/** Why a return to a version was not opened. preview: it is only what was asked before. */
+export const RestoreWhy = ({ failure, preview }: { failure: Failure; preview?: boolean }) => {
+  const { t } = useI18n();
+  const { code, said, later, problems } = failure;
+  const unknown = preview ? t('mbf.v.unknownWhy') : t('mbf.r.networkWhy');
+  return (
+    <>
+      <span>{choose([[!!code, t(`mbf.v.x.${code}`)], [!!later, t('mbf.r.later')]], said ?? unknown)}</span>
+      {problems.length > 0 && <Problems list={problems} />}
+    </>
+  );
+};
+/** One that ended when its page was not open any more. */
+const NotRestored = ({ failure }: { failure: Failure }) => {
+  const { t } = useI18n();
+  const { look } = useInside();
+  return (
+    <Say tone="neg" stops title={<>{t('mbf.v.of', { commit: failure.commit!.slice(0, 7), file: fileNames([failure.part]) })}: {t(failure.said === undefined ? 'mbf.r.network' : 'mbf.r.failed')}</>}>
+      <RestoreWhy failure={failure} />
+      <Button size="small" variant="outlined" onClick={look}>{t('mbf.b.understood')}</Button>
+    </Say>
+  );
+};
+
 /** "2 edits of sirtap not sent yet", and the pull request that was just opened. For every page of the mailbox. */
 export const BasketBar = () => {
   const { t } = useI18n();
-  const { writable, slots, reviewing, sending, sent, news, seen, review, guard } = useInside();
+  const { writable, slots, reviewing, sending, sent, news, seen, review, guard, failure, restoring } = useInside();
   const name = useEditName();
   if (!writable) return null;
   const parts = Object.keys(slots).filter(p => p !== reviewing && p !== sending);
@@ -371,6 +425,7 @@ export const BasketBar = () => {
           </Say>
         )}
       </div>
+      {failure?.commit && !(restoring?.part === failure.part && restoring.commit === failure.commit) && <NotRestored failure={failure} />}
       {parts.map(part => (
         <Box key={part} role="region" aria-label={`${t('mbf.b.name')}: ${part}`}>
           <Say tone="warn">
@@ -433,7 +488,7 @@ const Stops = ({ part, onRebase }: { part: string; onRebase: () => void }) => {
       </Say>
     );
   }
-  return failure?.part === part ? <Failed failure={failure} /> : null;
+  return failure?.part === part && !failure.commit ? <Failed failure={failure} /> : null;
 };
 
 const Review = ({ part }: { part: string }) => {
