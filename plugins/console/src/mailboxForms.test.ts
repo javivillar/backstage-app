@@ -1,5 +1,5 @@
 import { applyEdits, type Edit, type Parts, problems } from '@internal/backstage-plugin-mailbox-common';
-import { checkForm, editName, type FormInput, type FormKind, formOf, gbText, isPrivate, isProgramme, keyName, linesOf, mbOf, rebase, reviewOf, sizeText, takeOut, type Target, type Values } from './mailboxForms';
+import { checkForm, editName, type FormInput, type FormKind, formOf, gbText, isPrivate, isProgramme, keyName, linesOf, marksOf, mbOf, rebase, reviewOf, sizeText, takeOut, type Target, type Values } from './mailboxForms';
 import { formParts, KEYS, pgp, PRIVATE } from './mailboxFormsFixture';
 
 const input = (kind: FormKind, target?: Target, more: Partial<FormInput> = {}): FormInput => ({ kind, parts: formParts(), part: kind === 'space.set' ? 'zone' : 'sirtap', edits: [], target, ...more });
@@ -199,7 +199,7 @@ describe('the review', () => {
   const add: Edit = { kind: 'user.key.add', name: 'edge', key: KEYS.fresh };
   it('has the title, what each edit changes, and that a key can send', () => {
     const r = reviewOf(formParts(), 'sirtap', [add, { kind: 'member.set', channel: 'orders', name: 'core', permission: 'rw' }]);
-    expect(r).toMatchObject({ title: '[can send] sirtap: 2 changes', problems: [], changes: true });
+    expect(r).toMatchObject({ title: '[new key] [can send] nato/landing sirtap: 2 changes', problems: [], changes: true });
     expect(r.items.map(i => i.lines)).toEqual([
       [{ sign: '+', key: 'key.new', vars: { name: 'edge', key: keyName(KEYS.fresh) } }, { sign: '!', key: 'key.canSend', vars: { name: 'edge', channels: 'orders' } }],
       [{ sign: '~', key: 'member.now.rw', vars: { name: 'core', channel: 'orders' } }],
@@ -208,6 +208,13 @@ describe('the review', () => {
   it('says that nothing changes in the end', () => {
     const r = reviewOf(formParts(), 'sirtap', [add, { kind: 'user.key.remove', name: 'edge', index: 1, key: KEYS.fresh }]);
     expect(r).toMatchObject({ changes: false, problems: [] });
+  });
+  it('has the title of the backend, with what a reviewer must not miss', () => {
+    const titles = (...edits: Edit[]) => { const { title } = reviewOf(formParts(), 'sirtap', edits); return [title, marksOf(title)]; };
+    expect(titles({ kind: 'user.key.add', name: 'edge', key: KEYS.fresh })).toEqual(['[new key] nato/landing sirtap: Add a key to edge', ['new key']]);
+    expect(titles({ kind: 'archive.set', public_key: pgp('new') })).toEqual(['[archive key] nato/landing sirtap: Change the archive', ['archive key']]);
+    expect(titles({ kind: 'user.add', name: 'ana', keys: [KEYS.fresh], channels: { orders: 'w' } }, { kind: 'user.key.add', name: 'edge', key: KEYS.other })).toEqual(['[new user] [new key] [can send] nato/landing sirtap: 2 changes', ['new user', 'new key', 'can send']]);
+    expect(titles({ kind: 'channel.change', name: 'orders', keep_hours: 80 })).toEqual(['nato/landing sirtap: Change the channel orders', []]);
   });
   it('takes 100 edits and no more', () => {
     const many = (n: number) => keysOf(reviewOf(formParts(), 'sirtap', Array.from({ length: n }, (_, i): Edit => ({ kind: 'channel.change', name: 'orders', keep_hours: 1 + i }))).problems);

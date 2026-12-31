@@ -27,7 +27,7 @@ it('asks for a new user, with its channel', async () => {
   type('Public key', KEYS.fresh);
   fireEvent.change(screen.getByLabelText('Channel'), { target: { value: 'orders' } });
   fireEvent.change(screen.getByLabelText('What it can do'), { target: { value: 'w' } });
-  expect(screen.getByText('[new user] [can send] sirtap: Add ana: sends in orders')).toBeInTheDocument();
+  expect(screen.getByText('[new user] [can send] nato/landing sirtap: Add ana: sends in orders')).toBeInTheDocument();
   expect(screen.getByText('ana sends in orders')).toBeInTheDocument();
   expect(screen.getByText('configuration/mailboxes/nato-landing/sirtap.json')).toBeInTheDocument();
   click('Open the pull request');

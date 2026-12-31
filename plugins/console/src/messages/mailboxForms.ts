@@ -183,6 +183,11 @@ export const MAILBOX_FORMS: Messages = {
   'mbf.d.archive.set': { en: 'Change the archive', es: 'Cambiar el archivado' },
   'mbf.d.space.set': { en: 'Share the space', es: 'Repartir el espacio' },
 
+  // the marks of the title, in words
+  'mbf.m.new user': { en: 'Somebody new can sign in to the mailbox', es: 'Alguien nuevo puede entrar en el buzón' },
+  'mbf.m.new key': { en: 'A user who was there gets a new key', es: 'Un usuario que ya estaba recibe una clave nueva' },
+  'mbf.m.can send': { en: 'A user is given a channel to send in', es: 'Un usuario recibe un canal en el que puede enviar' },
+  'mbf.m.archive key': { en: 'The archive has another key: of the copies, or of the backup server', es: 'El archivado tiene otra clave: la de las copias, o la del servidor de backup' },
   'mbf.says': { en: 'What the pull request says', es: 'Qué dice el pull request' },
   'mbf.checks': { en: 'Checks', es: 'Comprobaciones' },
   'mbf.nothing': { en: 'Nothing changes yet.', es: 'Todavía no cambia nada.' },
@@ -234,10 +239,12 @@ export const MAILBOX_FORMS: Messages = {
   'mbf.r.lost': { en: 'These could not be done any more and are out: {what}', es: 'Estos ya no se podían hacer y se han quitado: {what}' },
   'mbf.r.waiting': { en: 'Another change of this file waits for approval', es: 'Otro cambio de este fichero espera aprobación' },
   'mbf.r.waitingWhy': { en: 'There can be only one at a time. When it is accepted or cancelled you can send yours.', es: 'Solo puede haber uno a la vez. Cuando se acepte o se cancele podrás enviar los tuyos.' },
+  'mbf.r.later': { en: 'Something that is needed for this cannot be known now. Try again later.', es: 'Ahora no se puede saber algo que hace falta para esto. Inténtalo más tarde.' },
+  'mbf.r.pullsUnknown': { en: 'It is not known whether another change of this file waits for approval. You can send yours: if there is one, it is refused and your edits stay here.', es: 'No se sabe si otro cambio de este fichero espera aprobación. Puedes enviar los tuyos: si hay uno, se rechaza y tus cambios siguen aquí.' },
   'mbf.r.refresh': { en: 'Look again', es: 'Mirar otra vez' },
 
   // why the backend refused it, by its code, and what to do
-  'mbf.x.changed': { en: 'Somebody changed the files of the mailbox at the same time. Look at your edits again and send them.', es: 'Alguien ha cambiado los ficheros del buzón al mismo tiempo. Mira otra vez tus cambios y envíalos.' },
+  'mbf.x.changed': { en: 'Somebody changed the files of the mailbox at the same time. What you see here can be up to a minute old: look again in a minute. Look at your edits again and send them.', es: 'Alguien ha cambiado los ficheros del buzón al mismo tiempo. Lo que ves aquí puede tener hasta un minuto: vuelve a mirar dentro de un minuto. Mira otra vez tus cambios y envíalos.' },
   'mbf.x.pending': { en: 'Another change of this file waits for approval, or is being opened now. When it is accepted or cancelled, send yours.', es: 'Otro cambio de este fichero espera aprobación, o se está abriendo ahora. Cuando se acepte o se cancele, envía los tuyos.' },
   'mbf.x.request': { en: 'The console sent something that its server does not understand. Reload the page and do it again; if it goes on, tell who runs the platform.', es: 'La consola ha enviado algo que su servidor no entiende. Recarga la página y hazlo otra vez; si sigue igual, avisa a quien lleva la plataforma.' },
   'mbf.x.edit': { en: 'One of the edits cannot be done on the file of now. Take it out and send the rest.', es: 'Uno de los cambios no se puede hacer en el fichero de ahora. Quítalo y envía el resto.' },
@@ -247,6 +254,7 @@ export const MAILBOX_FORMS: Messages = {
   'mbf.x.noProgramme': { en: 'That programme is not in this zone. Look at its name, or create the programme in Programmes first.', es: 'Ese programa no está en esta zona. Revisa su nombre, o crea antes el programa en Programas.' },
   'mbf.x.noMailbox': { en: 'There is not one mailbox here that these files can be of. Create it first in the Marketplace.', es: 'Aquí no hay un buzón al que puedan pertenecer estos ficheros. Créalo antes en el Marketplace.' },
   'mbf.x.noCommit': { en: 'That version is not one of this file. Choose another one.', es: 'Esa versión no es de este fichero. Elige otra.' },
+  'mbf.x.tooLarge': { en: 'The files of the mailbox would be too large together for the platform to hand them to it. Take out some users or keys that nobody uses.', es: 'Los ficheros del buzón serían demasiado grandes, juntos, para que la plataforma se los entregue. Quita usuarios o claves que nadie use.' },
   'mbf.x.same': { en: 'Git already has this: nothing would change. Take the edits out.', es: 'Git ya tiene esto: no cambiaría nada. Quita los cambios.' },
 
   'mbf.s.title': { en: 'Connect a programme', es: 'Conectar un programa' },
@@ -278,6 +286,7 @@ export const MAILBOX_FORMS: Messages = {
   'mbf.s.fill': { en: 'Fill in what is between < > before you run it.', es: 'Rellena lo que está entre < > antes de ejecutarla.' },
 
   // why something is refused: every key of PROBLEM_KEYS
+  'mbf.p.file.tooLarge': { en: 'The file is over {most} MB, and the mailbox does not read it', es: 'El fichero pasa de {most} MB, y el buzón no lo lee' },
   'mbf.p.file.notJson': { en: 'The file cannot be read: it is not valid JSON', es: 'El fichero no se puede leer: no es JSON válido' },
   'mbf.p.file.notObject': { en: 'The file does not say which part of the mailbox it is', es: 'El fichero no dice qué parte del buzón es' },
   'mbf.p.file.wrongPart': { en: 'The file of {part} says that it is of {other}', es: 'El fichero de {part} dice que es de {other}' },

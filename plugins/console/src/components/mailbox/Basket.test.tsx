@@ -40,21 +40,21 @@ const Tools = () => {
     </>
   );
 };
-const Page = ({ writable, first, waiting }: { writable: boolean; first: GitParts | undefined; waiting: Array<typeof PULL> }) => {
+const Page = ({ writable, first, waiting, pullsKnown }: { pullsKnown?: boolean; writable: boolean; first: GitParts | undefined; waiting: Array<typeof PULL> }) => {
   const [git, set] = useState(first);
   const [pulls, change] = useState(waiting);
   setGit = set;
   setPulls = change;
   return (
-    <BasketProvider zone="nato" program="landing" path={PATH} parts={git} pulls={pulls} writable={writable} reload={reload}>
+    <BasketProvider zone="nato" program="landing" path={PATH} parts={git} pulls={pulls} pullsKnown={pullsKnown} writable={writable} reload={reload}>
       <Tools />
     </BasketProvider>
   );
 };
-const show = ({ writable = true, git = gitParts() as GitParts | undefined, pulls = [] as Array<typeof PULL> } = {}) =>
+const show = ({ writable = true, git = gitParts() as GitParts | undefined, pulls = [] as Array<typeof PULL>, pullsKnown = undefined as boolean | undefined } = {}) =>
   renderInTestApp(
     <TestApiProvider apis={[[discoveryApiRef, { getBaseUrl: async (id: string) => `http://b/api/${id}` }], [fetchApiRef, { fetch: async (url: any, init: any) => { posts.push({ url: String(url), body: JSON.parse(init.body) }); return answer(); } }]]}>
-      <Page writable={writable} first={git} waiting={pulls} />
+      <Page writable={writable} first={git} waiting={pulls} pullsKnown={pullsKnown} />
     </TestApiProvider>,
     { routeEntries: [`${PATH}?programme=sirtap`] },
   );
@@ -85,7 +85,7 @@ it('keeps the edits while the tab changes, and sends them in one pull request', 
   expect(address()).toBe(`${PATH}/users?programme=sirtap`);
   expect(screen.getByText('2 edits of sirtap not sent yet.')).toBeInTheDocument();
   click('Review and send');
-  expect(screen.getByText('sirtap: 2 changes')).toBeInTheDocument();
+  expect(screen.getByText('[new key] nato/landing sirtap: 2 changes')).toBeInTheDocument();
   expect(screen.getByText('Whoever has the new key of edge can send in orders')).toBeInTheDocument();
   fireEvent.click(send());
   expect(await screen.findByText(/Pull request #12 opened/)).toBeInTheDocument();
@@ -182,7 +182,7 @@ describe('when it cannot be sent', () => {
   });
   it.each<[string, object, RegExp]>([
     ['changed', {}, /Look at your edits again and send them/], ['pending', {}, /When it is accepted or cancelled, send yours/], ['noSpace', {}, /Share the space first/], ['noProgramme', {}, /is not in this zone/], ['noMailbox', {}, /Create it first in the Marketplace/],
-    ['request', {}, /Reload the page/], ['unread', {}, /Go back to a good version/], ['same', {}, /Git already has this/],
+    ['request', {}, /Reload the page/], ['tooLarge', {}, /would be too large together/], ['unread', {}, /Go back to a good version/], ['same', {}, /Git already has this/],
     ['edit', { index: 0, problem: { key: 'edit.noUser', vars: { name: 'edge' } } }, /Take it out.*Add a key to edge: The user edge is not there/],
     ['problems', { problems: { sirtap: [{ key: 'limits.over', vars: { programme: 'sirtap', total: 95000, limit: 40000 } }] } }, /would not accept.*take 95 GB, and it has 40 GB/],
     ['of the future', {}, /in the words of the backend/],
@@ -208,6 +208,38 @@ describe('when it cannot be sent', () => {
     click('ask archive');
     expect(send()).toBeDisabled();
     expect(posts).toEqual([]);
+  });
+  it('gives no cause for what the backend cannot know now', async () => {
+    answer = async () => new Response('{"error":"some cause"}', { status: 502 });
+    await show();
+    click('ask key');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Try again later. Your edits are still here.');
+    expect(alert).not.toHaveTextContent('some cause');
+    expect(baskets.get(PATH)!.sirtap.edits).toEqual([KEY]);
+  });
+  it('can look again after a refusal, as what is shown may be a minute old', async () => {
+    answer = async () => new Response('{"code":"changed","error":"x"}', { status: 409 });
+    await show();
+    click('ask key');
+    expect(await screen.findByRole('alert')).toHaveTextContent('up to a minute old');
+    reload.mockReset();
+    click('Look again');
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+  it('says that it is not known whether another change waits, and lets send', async () => {
+    await show({ pullsKnown: false });
+    click('add key');
+    click('Review and send');
+    expect(screen.getByText(/It is not known whether another change of this file waits/)).toBeInTheDocument();
+    expect(send()).toBeEnabled();
+  });
+  it('says nothing of that when it is known', async () => {
+    await show({ pullsKnown: true });
+    click('add key');
+    click('Review and send');
+    expect(screen.queryByText(/It is not known whether/)).toBeNull();
+    expect(screen.getByText('A user who was there gets a new key')).toBeInTheDocument();
   });
   it('does not send twice', async () => {
     let done: (r: Response) => void = () => undefined;

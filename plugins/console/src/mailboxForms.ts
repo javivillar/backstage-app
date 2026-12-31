@@ -225,10 +225,14 @@ const said = ({ part, problem }: Found, mine: string): FormProblem => (part === 
 const MOST_EDITS = 100;
 
 /** A pull request before it is asked for: its title, what each edit changes, and what stops it. */
+/** What a reviewer must not miss: the marks that titleOf puts before a title. */
+export const MARKS = ['new user', 'new key', 'can send', 'archive key'];
+export const marksOf = (title: string) => MARKS.filter(m => (/^(\[[a-z ]+\] )*/.exec(title)?.[0] ?? '').includes(`[${m}]`));
+
 export type Review = { title: string; items: Array<{ edit: Edit; lines: Line[] }>; problems: FormProblem[]; /** the edit that cannot be done */ failed?: number; changes: boolean };
 export function reviewOf(parts: Parts, part: string, edits: Edit[], identity?: Omit<Identity, 'part'>): Review {
   const start = startFile(parts, part, identity);
-  const title = edits.length ? titleOf(part, edits) : '';
+  const title = edits.length ? titleOf(part, edits, start) : '';
   if (!start) return { title, items: edits.map(edit => ({ edit, lines: [] })), problems: [{ key: 'form.noIdentity' }], changes: false };
   let now = start;
   let failed: number | undefined;
@@ -578,7 +582,7 @@ export function checkForm(input: FormInput, typed: Values): Checked | undefined 
   const total = after ? linesOf(start, after).length > 0 : false;
   return {
     edit, lines, byField, general, blank,
-    title: titleOf(part, [edit]),
+    title: titleOf(part, [edit], file),
     checks: checksOf(kind, input, ready, { after, parts: input.parts, v, blank, byField, general, ownBad }),
     confirm: confirmOf(ready.variant, input, file as ProgrammeFile, v),
     canAdd: full && !worse.length,

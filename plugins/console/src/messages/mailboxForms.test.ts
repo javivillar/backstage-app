@@ -11,7 +11,7 @@ const group = (prefix: string) => Object.keys(MAILBOX_FORMS).filter(k => k.start
 const holes = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort();
 
 it('has a text for every problem, and no other', () => expect(group('mbf.p.').filter(k => !k.startsWith('form.'))).toEqual([...PROBLEM_KEYS].sort()));
-it('has a text for every code of a refusal', () => expect(group('mbf.x.')).toEqual(['changed', 'edit', 'noCommit', 'noMailbox', 'noProgramme', 'noSpace', 'pending', 'problems', 'request', 'same', 'unread']));
+it('has a text for every code of a refusal', () => expect(group('mbf.x.')).toEqual(['changed', 'edit', 'noCommit', 'noMailbox', 'noProgramme', 'noSpace', 'pending', 'problems', 'request', 'same', 'tooLarge', 'unread']));
 it('in Spanish a file is "fichero" and the archive "archivado"', () => expect(Object.values(MAILBOX_FORMS).filter(m => /archivos?\b/i.test(m.es!))).toEqual([]));
 it('is in both languages, with the same values', () => {
   for (const [key, { en, es }] of Object.entries(MAILBOX_FORMS)) {

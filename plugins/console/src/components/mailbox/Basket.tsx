@@ -13,7 +13,7 @@ import { useI18n } from '../../i18n';
 import { editName, type FormProblem, rebase, reviewOf, startFile, takeOut } from '../../mailboxForms';
 import { PostError, useClusterPost } from '../../post';
 import type { ConsolePull } from '../../zone';
-import { Section } from '../ui';
+import { choose, Section } from '../ui';
 import { filePath, Lines, Problems, PullTitle, Say, TwoColumns, useFocusHere, useProblemText } from './formParts';
 
 /** The files of git, as GET /infra/mailboxes gives the parts of a mailbox. */
@@ -24,8 +24,8 @@ type Slots = Record<string, Slot>;
 /** What is not sent yet of each mailbox, by the address of its page: it is still there after Back and forth. Only in memory. */
 export const baskets = new Map<string, Slots>();
 
-/** Why it was not sent. code: of the backend; said: its words; neither when there was no answer. */
-type Failure = { part: string; code?: string; said?: string; problems: FormProblem[]; /** the edit that cannot be done */ edit?: Edit };
+/** Why it was not sent. code: of the backend; said: its words; neither when there was no answer; later: something cannot be known now. */
+type Failure = { part: string; code?: string; said?: string; later?: boolean; problems: FormProblem[]; /** the edit that cannot be done */ edit?: Edit };
 type Basket = {
   writable: boolean;
   edits: (part: string) => Edit[];
@@ -46,7 +46,7 @@ type Basket = {
 };
 type Inside = Basket & {
   zone: string; program: string; identity?: Omit<Identity, 'part'>;
-  slots: Slots; known: boolean; sending?: string; failure?: Failure;
+  slots: Slots; known: boolean; pullsKnown: boolean; sending?: string; failure?: Failure;
   sent?: { number: number; url: string }; news?: { part: string; lost: Edit[] };
   moved: (part: string) => boolean; waiting: (part: string) => ConsolePull | undefined;
   send: (part: string) => void; take: (part: string, index: number) => void; rebaseOn: (part: string) => void; reload: () => void;
@@ -67,6 +67,8 @@ type Props = PropsWithChildren<{
   parts?: GitParts;
   /** the open pull requests of this mailbox, with their part (mailboxPulls) */
   pulls: Array<ConsolePull & { part: string }>;
+  /** pullsKnown of the backend: false when GitHub did not say which ones are open */
+  pullsKnown?: boolean;
   /** allowed && writable of the backend: writable alone is true for a reader too */
   writable: boolean;
   /** which mailbox it is, for one that has no file yet */
@@ -76,12 +78,12 @@ type Props = PropsWithChildren<{
 }>;
 
 /** The codes that the pages word themselves: mbf.x.<code>. */
-const CODES = ['changed', 'pending', 'request', 'edit', 'problems', 'unread', 'noSpace', 'noProgramme', 'noMailbox', 'noCommit', 'same'];
+const CODES = ['changed', 'pending', 'request', 'edit', 'problems', 'unread', 'noSpace', 'noProgramme', 'noMailbox', 'noCommit', 'tooLarge', 'same'];
 function failureOf(part: string, edits: Edit[], e: unknown): Failure {
   if (!(e instanceof PostError)) return { part, problems: [] };
   const { code, problem, problems, index } = e.answer as { code?: string; problem?: Problem; problems?: Record<string, Problem[]>; index?: number };
   const all = Object.entries(problems ?? {}).flatMap(([p, list]) => list.map((x): FormProblem => (p === part ? x : { key: x.key, vars: { ...x.vars, part: p } })));
-  return { part, code: CODES.find(c => c === code), said: e.message, problems: problem ? [problem] : all, edit: index === undefined ? undefined : edits[index] };
+  return { part, code: CODES.find(c => c === code), said: e.message, later: !code && e.status >= 500, problems: problem ? [problem] : all, edit: index === undefined ? undefined : edits[index] };
 }
 
 const filesOf = (parts: GitParts | undefined): Parts => Object.fromEntries(Object.entries(parts ?? {}).flatMap(([p, { file }]) => (file ? [[p, file]] : [])));
@@ -91,7 +93,7 @@ const Count = ({ part, n }: { part: string; n: number }) => {
   return <>{part === 'zone' ? t('mbf.b.space') : t(n === 1 ? 'mbf.b.one' : 'mbf.b.many', { n, part })}</>;
 };
 
-const Provider = ({ zone, program, path, parts, pulls, writable, identity, reload, children }: Props) => {
+const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writable, identity, reload, children }: Props) => {
   const { t } = useI18n();
   const post = useClusterPost();
   const here = useHref(path);
@@ -161,7 +163,7 @@ const Provider = ({ zone, program, path, parts, pulls, writable, identity, reloa
   };
 
   const value: Inside = {
-    zone, program, identity, writable, slots, known: !!parts, reviewing, sending, failure, sent, news, moved, waiting, partsOf, unread, reload, send,
+    zone, program, identity, writable, slots, known: !!parts, pullsKnown, reviewing, sending, failure, sent, news, moved, waiting, partsOf, unread, reload, send,
     edits: part => slots[part]?.edits ?? [],
     add: (part, edit) => { if (fits(part, edit)) put(part, edit); },
     ask: (part, edit) => {
@@ -305,13 +307,16 @@ const Failed = ({ failure }: { failure: Failure }) => {
   const { t } = useI18n();
   const name = useEditName();
   const problem = useProblemText();
-  const { code, said, problems, edit } = failure;
-  const why = code ? t(`mbf.x.${code}`) : said ?? t('mbf.r.networkWhy');
+  const { reload } = useInside();
+  const { code, said, later, problems, edit } = failure;
+  // a cause is only given when the backend is sure of it
+  const why = choose([[!!code, t(`mbf.x.${code}`)], [!!later, t('mbf.r.later')]], said ?? t('mbf.r.networkWhy'));
   return (
     <Say tone="neg" stops title={t(said === undefined ? 'mbf.r.network' : 'mbf.r.failed')}>
       <span>{why} </span>
       {edit ? <span>{name(edit)}: {problems.map(problem).join('. ')}. </span> : problems.length > 0 && <Problems list={problems} />}
       <span>{t('mbf.r.kept')}</span>
+      <Button size="small" variant="outlined" onClick={reload}>{t('mbf.r.refresh')}</Button>
     </Say>
   );
 };
@@ -407,6 +412,7 @@ const Review = ({ part }: { part: string }) => {
               </div>
             )}
             <Stops part={part} />
+            {b.known && !b.pullsKnown && !sending && <Say tone="info">{t('mbf.r.pullsUnknown')}</Say>}
             {!b.unread(part) && review.problems.length > 0 && <Say tone="neg" stops title={t('mbf.stops')}><Problems list={review.problems} /></Say>}
             {!review.problems.length && !review.changes && <Say tone="warn" stops>{t('mbf.r.nothing')}</Say>}
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
