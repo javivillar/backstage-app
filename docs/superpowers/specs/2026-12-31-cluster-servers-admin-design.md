@@ -151,6 +151,31 @@ cluster only offers the files of its own zone-programme; as the token could writ
 
 **If the core is down** nobody can sign in to the console. The jump server does not depend on Keycloak and stays the way in.
 
+### 5b. When there is no server or no data
+
+The owner asked for it (2026-12-31): a cluster may have none, one or two of the servers, and a server may have nothing to
+tell yet. It is a normal situation, not an error, and each server is on its own: one missing never hides the others.
+
+| Situation | How it is known | What the page says and offers |
+|---|---|---|
+| Not created | no VM and no file | what the server is for and what the cluster lacks without it; link to create it in Platform (or who can) |
+| Asked for | open pull request, or file in `main` without VM | "asked for" or "being created", with the reason of the host (`waiting`, `failed`) |
+| Deleted, disk kept | `keptDisks` | the same as not created, and that its data would come back |
+| Switched off | state of the VM | last known data **with its date**, no buttons |
+| Created, not started up | checks and steps of the host | the steps left (CA, first administrator, OpenBao init and unseal) |
+| Running, image without reports | no report and an image older than its phase | state only: "this version cannot be administered from here" |
+| Running, never reported | no report | "no data yet"; after 15 minutes, a warning |
+| Empty | report with empty lists | "no buckets yet" and the button to add the first |
+| The state of the host cannot be read | no `topology.json` or an old one | "state unknown", never "not created" |
+
+- **A missing figure is "—" or "no data", never 0**, and never green. The summary of the page counts only what is known.
+- **No change can be asked without a server** (my call): a file for a server that does not exist would sit without effect and
+  surprise the one who creates it later. The exception is the jump server, whose lists are part of its creation request.
+- If the server is deleted and its configuration files remain, the page says so; a server created again **on its kept disk**
+  takes them, and it reports the result as with any change.
+- **Without a core server** Keycloak, certificates and secrets may be services inside the cluster (`nato/sirtap` today). The page
+  says that this cluster has no core server and does not try to administer the ones inside.
+
 ### 6. Phases
 
 Each has its own plan and works by itself.
@@ -173,6 +198,8 @@ jump sessions with the next jump image), not in phase 1.
 - Broken file, host stopped, reboot with the host stopped: the server keeps its configuration.
 - Keycloak: the last administrator cannot be removed, also when two open pull requests each remove one.
 - OpenBao sealed: `waiting`, and applied after the unseal without a new request.
+- A cluster without servers, with only one, with one switched off, and with one that never reported: each shows its own
+  situation of 5b, no figure is invented and no button leads to a change without effect.
 - No secret in the diff, published file, report, journal or browser traffic.
 
 ### 8. Where it is tried
