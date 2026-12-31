@@ -235,6 +235,8 @@ describe('GET /api/cluster/infra/mailboxes', () => {
     expect(parts.cistest).not.toHaveProperty('digest');
   });
 
+  it('is kept by nobody on its way', async () => expect((await (await start()).get()).headers['cache-control']).toBe('no-store'));
+
   it('gives a reader the fingerprints and no key', async () => {
     const { get } = await start({ admin: false });
     const { body } = await get();
@@ -1270,5 +1272,28 @@ describe('the register of changes', () => {
     const of = (...paths: string[]) => ({ ...done, files: { nodes: paths.map(path => ({ path, additions: 1, deletions: 0 })) } }) as RawPull;
     expect(hostAppliedOf(of(`${BOX}/zone.json`, 'configuration/network.toml'), { commit: 'abc', clusters: [], segregation: { state: 'failed' } })).toMatchObject({ state: 'unapplied', reason: 'segregation' });
     expect(hostAppliedOf(of('configuration/mailboxes/README.md'), { commit: 'abc', clusters: [] })?.state).toBe('applied');
+  });
+});
+
+describe('GET /api/cluster/zone', () => {
+  const zoneFor = async (getUserInfo: () => Promise<any>) => {
+    const seen = JSON.parse(topology());
+    seen.zones[0].programs[1].servers = { backup: { name: 'backup-0', kind: 'backup', archive: { at: '2026-12-31T10:00:00Z', seq: 7, alerts: ['something of 10.0.0.9'] } } };
+    mockHost.topology = JSON.stringify(seen);
+    const { server } = await startTestBackend({ features: [
+      cluster, mockServices.userInfo.mock({ getUserInfo }).factory,
+      mockServices.rootConfig.factory({ data: { console: { zone: { namespace: 'cnoe' }, infra: { repo: 'o/infra' }, vms: { repo: 'o/vms' }, actions: { groups: ['user:default/mock'] } } } }),
+    ] });
+    return (credentials = mockCredentials.user.header()) => request(server).get('/api/cluster/zone').set('Authorization', credentials);
+  };
+  it('answers as to a reader when it cannot be known who asks, and to nobody who is not signed in', async () => {
+    const admin = await (await zoneFor(async () => ({ userEntityRef: 'user:default/mock', ownershipEntityRefs: ['user:default/mock'] })))();
+    const reader = await (await zoneFor(async () => ({ userEntityRef: 'user:default/x', ownershipEntityRefs: ['user:default/x'] })))();
+    const get = await zoneFor(async () => { throw new Error('the catalogue does not answer'); });
+    const unknown = await get();
+    expect([admin.status, reader.status, unknown.status]).toEqual([200, 200, 200]);
+    expect(unknown.body).toEqual(reader.body);
+    expect([admin, unknown].map(x => JSON.stringify(x.body).includes('10.0.0.9'))).toEqual([true, false]);
+    expect((await get(mockCredentials.none.header())).status).toBe(401);
   });
 });

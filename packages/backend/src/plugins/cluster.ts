@@ -489,13 +489,17 @@ export default createBackendPlugin({
         });
 
         router.get('/zone', async (req, res) => {
-          let admin: boolean;
           try {
-            ({ admin } = await actor(req));
+            await httpAuth.credentials(req, { allow: ['user'] });
           } catch {
             res.status(401).json({ error: 'Sign in to read the zone' });
             return;
           }
+          // the zone is for everybody signed in: when it is not known who asks, they get what a reader gets
+          const admin = await actor(req).then(a => a.admin).catch((e: Error) => {
+            logger.warn(`cluster zone: it is not known whether an administrator asks: ${e.message}`);
+            return false;
+          });
           if (!kc || !ownNamespace) {
             res.status(503).json({ error: 'Backstage does not run inside the cluster: the zone cannot be read.' });
             return;
@@ -843,6 +847,7 @@ export default createBackendPlugin({
         });
 
         router.get('/infra/mailboxes', async (req, res) => {
+          res.set('Cache-Control', 'no-store');
           let admin: boolean;
           try {
             ({ admin } = await actor(req));
