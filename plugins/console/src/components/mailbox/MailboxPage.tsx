@@ -308,12 +308,12 @@ export const MailboxPage = () => {
       </Section>,
     );
   }
-  const state = mailboxState(files, view, now, host.data?.generated);
+  const known = !!git.data && git.data.known !== false && !git.error;
+  const state = mailboxState(files, view, now, host.data?.generated, known);
   // as the files name it: the zone gives the name of the machine, vm-<zone>-<segregation>-<name>
   const machine = seg?.vms.find(v => v.component === 'sftpgo')?.name;
   const prefix = `vm-${zone}-${program}-`;
   const vmName = state.name ?? (machine?.startsWith(prefix) ? machine.slice(prefix.length) : machine);
-  const known = !!git.data && git.data.known !== false && !git.error;
   return (
     <BasketProvider
       zone={zone} program={program} path={mailboxPath(zone, program)}

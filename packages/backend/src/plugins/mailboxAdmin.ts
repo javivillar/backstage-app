@@ -7,7 +7,7 @@
  */
 import { createHash } from 'node:crypto';
 import {
-  applyEdits, type Edit, isMailbox, LIMITS, type MailboxFile, newKeys, NOT_SHOWN, oversize, parseFile, type Problem, problems, type ProgrammeFile, shown, sizeOf, titleOf, titleStart, type ZoneFile,
+  applyEdits, type Edit, hostText, isMailbox, LIMITS, type MailboxFile, newKeys, NOT_SHOWN, oversize, parseFile, type Problem, problems, type ProgrammeFile, shown, sizeOf, titleOf, titleStart, type ZoneFile,
 } from '@internal/backstage-plugin-mailbox-common';
 import { hasPull } from './clusterServers';
 import { ChangedError, type ConsolePull, type GitHubFiles, PR_PREFIX, type VmRequest } from './clusterVms';
@@ -33,8 +33,11 @@ export type MailboxRefusal = {
 };
 /** The fingerprints of the keys of a file, in the order of its keys. */
 export type Fingerprints = { users: Record<string, string[]>; collector?: string };
-/** A file of a mailbox in git: rev is its sha. Without `file` it cannot be used (unread), and `problems` says why. */
-export type MailboxPart = { file?: MailboxFile; rev: string; unread?: true; problems?: Problem[]; fingerprints?: Fingerprints };
+/**
+ * A file of a mailbox in git: rev is its sha. Without `file` it cannot be used (unread), and `problems` says why. digest: the one that
+ * the host makes of it, to compare with `parts[x].git` of what it publishes; missing when it is not known.
+ */
+export type MailboxPart = { file?: MailboxFile; rev: string; digest?: string; unread?: true; problems?: Problem[]; fingerprints?: Fingerprints };
 export type MailboxFolder = { dir: string; zone: string; program: string; name?: string; parts: Record<string, MailboxPart> };
 
 /**
@@ -49,7 +52,7 @@ export type RestorePreview = { title: string; marks: string[]; changes: string[]
 type Past = Omit<MailboxVersion, 'parts' | 'now' | 'gone'> & { left: Array<[part: string, sha: string | undefined]> };
 
 /** parsed: also of a file that is refused, for the rules that look at all of them; file: only of one that is good by itself. */
-type Part = { path: string; raw: Buffer; sha: string; parsed?: MailboxFile; file?: MailboxFile; own: Problem[] };
+type Part = { path: string; raw: Buffer; sha: string; digest?: string; parsed?: MailboxFile; file?: MailboxFile; own: Problem[] };
 type Folder = Map<string, Part>;
 /** The files of a mailbox, and the list of all that its folder has. */
 type Look = { folder: Folder; list: Array<{ path: string; sha: string }> };
@@ -157,6 +160,12 @@ function judge(id: Id, raw: Buffer, cut = false): Pick<Part, 'parsed' | 'file' |
   return own.length ? { parsed, own } : { parsed, file: parsed, own };
 }
 
+/** The digest of a file as the host makes it. */
+function digestOf(raw: Buffer, cut?: boolean): string | undefined {
+  const written = cut ? undefined : hostText(raw);
+  return written === undefined ? undefined : createHash('sha256').update(written).digest('hex');
+}
+
 /** What the rules say of all the files; a part without problems is not there. */
 function together(files: Iterable<[string, MailboxFile | undefined]>): Record<string, Problem[]> {
   return problems(Object.fromEntries([...files].flatMap(([part, file]) => (file ? [[part, file]] : []))));
@@ -192,12 +201,13 @@ function folderView(dir: string, zone: string, program: string, folder: Folder, 
   const found = together([...folder].map(([part, p]) => [part, p.parsed]));
   const blind = folder.has(ZONE) && !folder.get(ZONE)!.file;
   const parts = [...folder].map(([part, p]): [string, MailboxPart] => {
-    if (!p.file) return [part, { rev: p.sha, unread: true, problems: p.own }];
+    const digest = p.digest ? { digest: p.digest } : {};
+    if (!p.file) return [part, { rev: p.sha, ...digest, unread: true, problems: p.own }];
     // with a zone.json that cannot be read, nobody knows whether the programme has a limit
     const large = oversize(p.file);
     const list = [...(own(found, part) ?? []).filter(x => !(blind && x.key === 'limits.noLimit')), ...(large ? [large] : [])];
     return [part, {
-      file: whole ? p.file : withoutKeys(p.file), rev: p.sha,
+      file: whole ? p.file : withoutKeys(p.file), rev: p.sha, ...digest,
       ...(list.length ? { problems: list } : {}),
       ...(part === ZONE ? {} : { fingerprints: fingerprints(p.file as ProgrammeFile) }),
     }];
@@ -371,7 +381,7 @@ export class MailboxAdmin {
       if (!got) return undefined; // deleted since the list was read
       if (!got.cut) this.kept.set(got.sha, got.raw);
       const part = f.name.slice(0, -'.json'.length);
-      return [part, { path: f.path, raw: got.raw, sha: got.sha, ...judge({ zone, program, part }, got.raw, got.cut) }];
+      return [part, { path: f.path, raw: got.raw, sha: got.sha, digest: digestOf(got.raw, got.cut), ...judge({ zone, program, part }, got.raw, got.cut) }];
     }));
     // with the sha of what was read: when it is not the one of the list, it is the newer
     return { folder: new Map(read.filter((x): x is [string, Part] => !!x)), list };

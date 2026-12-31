@@ -21,7 +21,8 @@
          "cistest": 20000
         }
        },
-       "rev": "956d85afd8590780f3d27604648099f5de596dbe"
+       "rev": "956d85afd8590780f3d27604648099f5de596dbe",
+       "digest": "017b1682e990760ff9b6419dc4596abe8ac211993ac1a361365d2789ab183623"
       },
       "sirtap": {
        "file": {
@@ -73,6 +74,7 @@
         }
        },
        "rev": "3b67e80acb3f6084e5b9e84d46ed1b83d36ddc08",
+       "digest": "8789bc2b5aad04d5ac187ca618dbc40d7727f1700180f41e1e927db5e46fbe85",
        "fingerprints": {
         "users": {
          "app-orders": [
@@ -119,6 +121,7 @@
         }
        },
        "rev": "cbff8f47b70ad6b47a350ea72084c5d3ac41d361",
+       "digest": "467b5cbcdb70676536085a047f19653eacfee04551cff723ea33c5e44e198f7a",
        "fingerprints": {
         "users": {
          "trial": [
@@ -189,7 +192,7 @@
  },
  "sentPull": {
   "title": "[new user] [can send] nato/landing sirtap: Add ana: sends in orders",
-  "head": "console/mailbox-nato-landing-sirtap-mybfwvoh",
+  "head": "console/mailbox-nato-landing-sirtap-mybhk4kh",
   "base": "main",
   "body": "Asked from the Refresquito console by `user:default/mock`.\n\n```json\n{\n  \"zone\": \"nato\",\n  \"program\": \"landing\",\n  \"part\": \"sirtap\"\n}\n```\n\n- New user `ana`: SHA256:KuCEUqi4KdzVIw65/FM5XgzwkfzwtCgWeZjRqcZu0ZE\n- `ana` sends in `orders`\n\nOnce merged, the host checks it and publishes it, and the mailbox takes it from there. It is applied when the mailbox says so, in its page.\n"
  },
@@ -240,7 +243,8 @@
          "cistest": 20000
         }
        },
-       "rev": "956d85afd8590780f3d27604648099f5de596dbe"
+       "rev": "956d85afd8590780f3d27604648099f5de596dbe",
+       "digest": "017b1682e990760ff9b6419dc4596abe8ac211993ac1a361365d2789ab183623"
       },
       "sirtap": {
        "file": {
@@ -292,6 +296,7 @@
         }
        },
        "rev": "3b67e80acb3f6084e5b9e84d46ed1b83d36ddc08",
+       "digest": "8789bc2b5aad04d5ac187ca618dbc40d7727f1700180f41e1e927db5e46fbe85",
        "fingerprints": {
         "users": {
          "app-orders": [
@@ -338,6 +343,7 @@
         }
        },
        "rev": "cbff8f47b70ad6b47a350ea72084c5d3ac41d361",
+       "digest": "467b5cbcdb70676536085a047f19653eacfee04551cff723ea33c5e44e198f7a",
        "fingerprints": {
         "users": {
          "trial": [
@@ -394,7 +400,8 @@
          "cistest": 20000
         }
        },
-       "rev": "956d85afd8590780f3d27604648099f5de596dbe"
+       "rev": "956d85afd8590780f3d27604648099f5de596dbe",
+       "digest": "017b1682e990760ff9b6419dc4596abe8ac211993ac1a361365d2789ab183623"
       },
       "sirtap": {
        "file": {
@@ -446,6 +453,7 @@
         }
        },
        "rev": "3b67e80acb3f6084e5b9e84d46ed1b83d36ddc08",
+       "digest": "8789bc2b5aad04d5ac187ca618dbc40d7727f1700180f41e1e927db5e46fbe85",
        "fingerprints": {
         "users": {
          "app-orders": [
@@ -492,6 +500,7 @@
         }
        },
        "rev": "cbff8f47b70ad6b47a350ea72084c5d3ac41d361",
+       "digest": "467b5cbcdb70676536085a047f19653eacfee04551cff723ea33c5e44e198f7a",
        "fingerprints": {
         "users": {
          "trial": [
@@ -538,7 +547,8 @@
          "cistest": 20000
         }
        },
-       "rev": "956d85afd8590780f3d27604648099f5de596dbe"
+       "rev": "956d85afd8590780f3d27604648099f5de596dbe",
+       "digest": "017b1682e990760ff9b6419dc4596abe8ac211993ac1a361365d2789ab183623"
       },
       "sirtap": {
        "file": {
@@ -590,6 +600,7 @@
         }
        },
        "rev": "3b67e80acb3f6084e5b9e84d46ed1b83d36ddc08",
+       "digest": "8789bc2b5aad04d5ac187ca618dbc40d7727f1700180f41e1e927db5e46fbe85",
        "fingerprints": {
         "users": {
          "app-orders": [
@@ -636,6 +647,7 @@
         }
        },
        "rev": "cbff8f47b70ad6b47a350ea72084c5d3ac41d361",
+       "digest": "467b5cbcdb70676536085a047f19653eacfee04551cff723ea33c5e44e198f7a",
        "fingerprints": {
         "users": {
          "trial": [
@@ -687,7 +699,8 @@
          "cistest": 20000
         }
        },
-       "rev": "956d85afd8590780f3d27604648099f5de596dbe"
+       "rev": "956d85afd8590780f3d27604648099f5de596dbe",
+       "digest": "017b1682e990760ff9b6419dc4596abe8ac211993ac1a361365d2789ab183623"
       },
       "sirtap": {
        "file": {
@@ -739,6 +752,7 @@
         }
        },
        "rev": "3b67e80acb3f6084e5b9e84d46ed1b83d36ddc08",
+       "digest": "8789bc2b5aad04d5ac187ca618dbc40d7727f1700180f41e1e927db5e46fbe85",
        "fingerprints": {
         "users": {
          "app-orders": [
@@ -785,6 +799,7 @@
         }
        },
        "rev": "cbff8f47b70ad6b47a350ea72084c5d3ac41d361",
+       "digest": "467b5cbcdb70676536085a047f19653eacfee04551cff723ea33c5e44e198f7a",
        "fingerprints": {
         "users": {
          "trial": [
@@ -925,7 +940,7 @@
  },
  "brokenPull": {
   "title": "nato/landing zone: Restore the file of 0000000",
-  "head": "console/mailbox-nato-landing-zone-mybfwvt3",
+  "head": "console/mailbox-nato-landing-zone-mybhk4oz",
   "base": "main",
   "body": "Asked from the Refresquito console by `user:default/mock`.\n\n```json\n{\n  \"zone\": \"nato\",\n  \"program\": \"landing\",\n  \"part\": \"zone\",\n  \"commit\": \"0000000000000000000000000000000000000001\"\n}\n```\n\nThe file of now cannot be read, so all of the new one is listed.\n\n- Space of `sirtap`: 40000 MB (new)\n- Space of `cistest`: 20000 MB (new)\n\nOnce merged, the host checks it and publishes it, and the mailbox takes it from there. It is applied when the mailbox says so, in its page.\n"
  },
@@ -1008,6 +1023,7 @@
         }
        },
        "rev": "3b67e80acb3f6084e5b9e84d46ed1b83d36ddc08",
+       "digest": "8789bc2b5aad04d5ac187ca618dbc40d7727f1700180f41e1e927db5e46fbe85",
        "fingerprints": {
         "users": {
          "app-orders": [
@@ -1054,6 +1070,7 @@
         }
        },
        "rev": "cbff8f47b70ad6b47a350ea72084c5d3ac41d361",
+       "digest": "467b5cbcdb70676536085a047f19653eacfee04551cff723ea33c5e44e198f7a",
        "fingerprints": {
         "users": {
          "trial": [
@@ -1094,7 +1111,8 @@
          "cistest": 20000
         }
        },
-       "rev": "956d85afd8590780f3d27604648099f5de596dbe"
+       "rev": "956d85afd8590780f3d27604648099f5de596dbe",
+       "digest": "017b1682e990760ff9b6419dc4596abe8ac211993ac1a361365d2789ab183623"
       },
       "sirtap": {
        "rev": "60ba4b2daa4ed4d070fec06687e249e0e6f9ee45",
@@ -1135,6 +1153,7 @@
         }
        },
        "rev": "cbff8f47b70ad6b47a350ea72084c5d3ac41d361",
+       "digest": "467b5cbcdb70676536085a047f19653eacfee04551cff723ea33c5e44e198f7a",
        "fingerprints": {
         "users": {
          "trial": [
@@ -1176,7 +1195,8 @@
          "nuevo": 10000
         }
        },
-       "rev": "2ea1c9dccbdf1f81260124dbd5923cf8d662d3f7"
+       "rev": "2ea1c9dccbdf1f81260124dbd5923cf8d662d3f7",
+       "digest": "ea032876cad86a53e746b59a971c5c09c48b8b0e5d973c028e315891e3c295f9"
       },
       "sirtap": {
        "file": {
@@ -1228,6 +1248,7 @@
         }
        },
        "rev": "3b67e80acb3f6084e5b9e84d46ed1b83d36ddc08",
+       "digest": "8789bc2b5aad04d5ac187ca618dbc40d7727f1700180f41e1e927db5e46fbe85",
        "fingerprints": {
         "users": {
          "app-orders": [
@@ -1274,6 +1295,7 @@
         }
        },
        "rev": "cbff8f47b70ad6b47a350ea72084c5d3ac41d361",
+       "digest": "467b5cbcdb70676536085a047f19653eacfee04551cff723ea33c5e44e198f7a",
        "fingerprints": {
         "users": {
          "trial": [

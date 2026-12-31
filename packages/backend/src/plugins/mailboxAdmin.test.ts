@@ -43,6 +43,8 @@ const TOO_LARGE = { key: 'file.tooLarge', vars: { most: '256 KB' } };
 type Files = Record<string, string | Buffer>;
 const base = (): Files => ({ [`${BOX}/zone.json`]: text(zoneFile()), [`${BOX}/sirtap.json`]: text(sirtap()), 'configuration/mailboxes/README.md': '# mailboxes' });
 const shaOf = (raw: string | Buffer) => createHash('sha1').update(raw).digest('hex');
+/** Of the host: enough for files with ASCII names that are not numbers. */
+const digestOf = (x: unknown) => createHash('sha256').update(JSON.stringify(x)).digest('hex');
 const commitOf = (n: number) => String(n).padStart(40, '0');
 
 const pageOf = (url: URL) => {
@@ -217,10 +219,20 @@ describe('GET /api/cluster/infra/mailboxes', () => {
     expect(res.body.mailboxes).toEqual([{
       dir: 'nato-landing', ...id,
       parts: {
-        sirtap: { file: sirtap(), rev: shaOf(text(sirtap())), fingerprints: { users: { jperez: [printOf('a')], orders: [printOf('b')] }, collector: printOf('c') } },
-        zone: { file: zoneFile(), rev: shaOf(text(zoneFile())) },
+        sirtap: { file: sirtap(), rev: shaOf(text(sirtap())), digest: digestOf(sirtap()), fingerprints: { users: { jperez: [printOf('a')], orders: [printOf('b')] }, collector: printOf('c') } },
+        zone: { file: zoneFile(), rev: shaOf(text(zoneFile())), digest: digestOf(zoneFile()) },
       },
     }]);
+  });
+
+  it.each([true, false])('gives the digest that the host makes of the file, to everybody (administrator: %s)', async admin => {
+    // names of digits only, letters that are not ASCII and spaces; the digest was made by _digest of configuration/mailboxes.py
+    const raw = `{ "part": "sirtap", "zone": "nato", "program": "landing", "name": "sftpgo-0",\n  "users": { "beta": { "keys": ["${keyOf('a', 'josé@casa')}"] }, "7": { "keys": ["${keyOf('b', 'x')}"] } } }\n`;
+    hub.commit({ [`${BOX}/sirtap.json`]: raw, [`${BOX}/cistest.json`]: '{' });
+    const { get } = await start({ admin });
+    const { parts } = (await get()).body.mailboxes[0];
+    expect(parts.sirtap.digest).toBe('6169b934665d8413d1132125dc48e0955bf4c172ffb1091bfd98ad2ee40d7217');
+    expect(parts.cistest).not.toHaveProperty('digest');
   });
 
   it('gives a reader the fingerprints and no key', async () => {

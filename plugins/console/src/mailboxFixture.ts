@@ -1,5 +1,6 @@
 import type { ProgrammeFile, ZoneFile } from '@internal/backstage-plugin-mailbox-common';
 import type { MailboxFiles, MailboxView } from './mailbox';
+import answers from './mailboxAnswers.json';
 import host from './mailboxHost.json';
 
 /** The mailbox of nato/landing for the tests: two programmes, as the files of git and as the host publishes it. The time of all of it is NOW. */
@@ -27,11 +28,15 @@ const cistest: ProgrammeFile = {
   archive: { public_key: pgp, collector_key: KEY, outbox_mb: 5000, keep_days: 365, limit_gb: 20 },
 };
 
+/** The digests that the backend gives of the files of nato/landing (mailboxAnswers.json): the host has read these same ones. */
+const { zone: z, sirtap: s, cistest: c } = answers.good.body.mailboxes[0].parts;
+export const DIGESTS = { zone: z.digest, sirtap: s.digest, cistest: c.digest };
+
 /** New copies each time: a test changes what it wants. */
-export const mailboxFiles = (): MailboxFiles => copyOf({ dir: 'nato-landing', ...box, parts: { zone: { file: zone, rev: 'z1' }, sirtap: { file: sirtap, rev: 's1' }, cistest: { file: cistest, rev: 'c1' } } });
+export const mailboxFiles = (): MailboxFiles => copyOf({ dir: 'nato-landing', ...box, parts: { zone: { file: zone, rev: 'z1', digest: DIGESTS.zone }, sirtap: { file: sirtap, rev: 's1', digest: DIGESTS.sirtap }, cistest: { file: cistest, rev: 'c1', digest: DIGESTS.cistest } } });
 export const mailboxView = (): MailboxView => copyOf({
   ...box, published: 'd'.repeat(64), served_m2m: 'e'.repeat(64), cut: false,
-  parts: { zone: { git: '1', published: '1', problems: [] }, sirtap: { git: '2', published: '2', problems: [] }, cistest: { git: '3', published: '3', problems: [] } },
+  parts: { zone: { git: DIGESTS.zone, published: DIGESTS.zone, problems: [] }, sirtap: { git: DIGESTS.sirtap, published: DIGESTS.sirtap, problems: [] }, cistest: { git: DIGESTS.cistest, published: DIGESTS.cistest, problems: [] } },
   programmes: {
     sirtap: { connected: true, why: '', backup: true, address: '10.102.201.6', sources: ['192.0.2.0/24'], realm: 'refresquito' },
     cistest: { connected: true, why: '', backup: true, address: '10.102.202.6', sources: ['198.51.100.0/26'], realm: 'refresquito' },
@@ -55,9 +60,9 @@ export const mailboxView = (): MailboxView => copyOf({
   },
 });
 
-/** The same mailbox as the code of the host makes it (the note of mailboxHost.json says how), with the files it read. */
+/** The same mailbox as the code of the host makes it (the note of mailboxHost.json says how), with the files it read and their digests, as the backend gives them. */
 export const hostView = () => copyOf(host.view) as unknown as MailboxView;
-export const hostFiles = (): MailboxFiles => copyOf({ dir: 'nato-landing', ...box, parts: Object.fromEntries(Object.entries(host.git).map(([part, file]) => [part, { file, rev: part }])) }) as unknown as MailboxFiles;
+export const hostFiles = (): MailboxFiles => copyOf({ dir: 'nato-landing', ...box, parts: Object.fromEntries(Object.entries(host.git).map(([part, file]) => [part, { file, rev: part, digest: host.view.parts[part as keyof typeof host.git].git }])) }) as unknown as MailboxFiles;
 
 function copyOf<T>(x: T): T {
   return JSON.parse(JSON.stringify(x));

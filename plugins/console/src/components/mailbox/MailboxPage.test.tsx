@@ -6,7 +6,7 @@ import { Route, Routes } from 'react-router-dom';
 import { I18nProvider } from '../../i18n';
 import { interView } from '../../interFixture';
 import type { MailboxesAnswer, MailboxFiles, MailboxView } from '../../mailbox';
-import { hostFiles, hostView, mailboxFiles, mailboxView } from '../../mailboxFixture';
+import { DIGESTS, hostFiles, hostView, mailboxFiles, mailboxView } from '../../mailboxFixture';
 import { MAILBOX } from '../../messages/mailbox';
 import { MailboxPage } from './MailboxPage';
 
@@ -115,11 +115,21 @@ describe('Overview', () => {
     expect(text()).not.toMatch(/Not connected|none can reach/);
   });
   it('shows why a part was refused, as text', async () => {
-    view!.parts!.cistest = { git: '9', published: '3', problems: ['users.<img src=x>: not a valid user name'] };
+    view!.parts!.cistest = { git: DIGESTS.cistest, published: '0', problems: ['users.<img src=x>: not a valid user name'] };
     await show('nato/landing');
     expect(await screen.findByText('users.<img src=x>: not a valid user name')).toBeInTheDocument();
     expect(screen.getByText('cistest: its last file was refused. It goes on with the one before')).toBeInTheDocument();
     expect(screen.getByText('Applied, but not the last file of cistest')).toBeInTheDocument();
+  });
+  it('after the merge that takes a user out, waits for the host to read it', async () => {
+    delete (files!.parts.sirtap.file as ProgrammeFile).users!['m.lang'];
+    files!.parts.sirtap.digest = 'b'.repeat(64);
+    await show('nato/landing');
+    expect(await screen.findByText(/^sirtap: the host has not read the last change of its file yet.*can still sign in$/)).toBeInTheDocument();
+    expect(screen.getByText('Waiting: the host has not read the last change of sirtap')).toBeInTheDocument();
+    expect((await lane('sirtap')).queryByText('Working')).toBeNull();
+    expect((await lane('cistest')).getByText('Working')).toBeInTheDocument();
+    expect(text()).not.toMatch(/Applied/);
   });
   it('tells a programme without its file and one without space', async () => {
     delete files!.parts.cistest;
