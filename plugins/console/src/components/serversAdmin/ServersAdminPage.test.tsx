@@ -65,6 +65,8 @@ describe('the servers of a cluster', () => {
     expect(await card('jump')).toHaveTextContent('Unknown');
     expect(screen.getByText(/State unknown/)).toBeInTheDocument();
     expect(screen.getByText(/has published nothing new since/)).toHaveTextContent(new Date(zone.generated!).toLocaleString());
+    // the date is in sight, not behind a click
+    expect(screen.getByText(/State unknown/).closest('[aria-expanded]')).toHaveAttribute('aria-expanded', 'true');
     expect(screen.queryByText('Running')).toBeNull();
     expect(section('jump').getByText('192.168.10.0/24')).toBeInTheDocument();
   });

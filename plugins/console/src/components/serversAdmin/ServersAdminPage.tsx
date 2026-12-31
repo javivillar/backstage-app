@@ -51,10 +51,10 @@ const Servers = ({ zone, program, view, zoneError }: { zone: string; program: st
   const gitUnread = !infra.data || infra.data.serversKnown === false;
   return (
     <>
-      {zoneError && <WarningPanel title={t('infra.unreadable')} message={zoneError} />}
-      {gitUnread && <WarningPanel severity="warning" title={t('sad.gitUnread')} message={t('sad.gitUnreadWhy')} />}
+      {zoneError && <WarningPanel defaultExpanded title={t('infra.unreadable')} message={zoneError} />}
+      {gitUnread && <WarningPanel defaultExpanded severity="warning" title={t('sad.gitUnread')} message={t('sad.gitUnreadWhy')} />}
       {!zoneError && hostSilent(view, zone, program, now) && (
-        <WarningPanel severity="warning" title={t('sad.stale')} message={view?.generated && view.servers ? t('sad.staleWhy', { time: new Date(view.generated).toLocaleString() }) : t('sad.noViewWhy')} />
+        <WarningPanel defaultExpanded severity="warning" title={t('sad.stale')} message={view?.generated && view.servers ? t('sad.staleWhy', { time: new Date(view.generated).toLocaleString() }) : t('sad.noViewWhy')} />
       )}
       <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))' }}>
         {servers.map(s => (
@@ -120,7 +120,7 @@ export const ServersAdminPage = ({ platform }: { platform?: boolean }) => {
         }
       />
       {loading && !view && <Progress />}
-      {!known && platform && error && <WarningPanel title={t('infra.unreadable')} message={error} />}
+      {!known && platform && error && <WarningPanel defaultExpanded title={t('infra.unreadable')} message={error} />}
       {!known && platform && view && (
         <Section>
           <EmptyState title={t('sad.chooseWhy')} />

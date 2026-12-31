@@ -84,7 +84,7 @@ export const JumpForm = ({ zone, program, file, server, pulls, onDone }: Props) 
       </Box>
       {take && <Id>{form.cidrs.join(' · ')}</Id>}
       {!take && (
-        <Box sx={{ display: 'grid', gap: 1 }}>
+        <Box sx={{ display: 'grid', gap: 1.75 }}>
           {form.cidrs.map((c, i) => {
             const why = lists.cidrs[i];
             const only = lastNet && !!c.trim();
@@ -134,6 +134,7 @@ export const JumpForm = ({ zone, program, file, server, pulls, onDone }: Props) 
                   placeholder="ssh-ed25519 AAAA… name@laptop"
                   error={!!why.key && !!o.key.trim()}
                   helperText={why.key && o.key.trim() ? t(why.key.key, why.key.vars) : take && t('sad.form.expected', { fp: o.fingerprint || t('sad.noKey') })}
+                  FormHelperTextProps={{ sx: { overflowWrap: 'anywhere' } }}
                   fullWidth
                 />
               ) : (
