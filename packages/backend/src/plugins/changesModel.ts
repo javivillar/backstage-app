@@ -209,6 +209,9 @@ export function classify(role: RepoRole, p: RawPull, own?: string): Classified |
     if (clusters.length) return { scopes: own && clusters.some(c => c.includes(own)) ? ['platform', 'cluster'] : ['platform'], kind: 'cluster', via: branch.startsWith('console/') ? 'console' : undefined, affects: clusters };
     if (files.some(f => /programmes\.(toml|py)$/.test(f))) return { scopes: ['platform'], kind: 'programme', affects: [] };
     if (files.some(f => /network\.toml$/.test(f))) return { scopes: ['platform'], kind: 'network', via: branch.startsWith('console/') ? 'console' : undefined, affects: [] };
+    // the files of an SFTP mailbox: a component, as the virtual machine it runs in
+    const mailboxes = unique(files.flatMap(f => /^configuration\/mailboxes\/([a-z0-9]+)-([a-z0-9]+)\/[^/]+$/.exec(f)?.slice(1).join('/') ?? []));
+    if (mailboxes.length) return { scopes: ['platform'], kind: 'vm', via: branch.startsWith('console/') ? 'console' : undefined, affects: mailboxes };
     if (under('harbor/')) return { scopes: ['platform'], kind: 'registry', affects: [] };
     if (under('configuration/')) return { scopes: ['platform'], kind: 'tooling', affects: [] };
     return { scopes: ['platform'], kind: 'other', affects: [] };
@@ -281,7 +284,8 @@ const SLACK_MS = 60_000;
 /**
  * Whether the host has a merged pull request of its repository. It has it when its checkout is at the merge commit
  * or a later one; then it is applied unless the host says that applying what the pull request touches failed: the
- * networks (network.toml) or one of its cluster files. Undefined when the host does not say where it is.
+ * networks (network.toml) or one of its cluster files. Undefined when the host does not say where it is, and for the
+ * files of a mailbox that it already has.
  */
 export function hostAppliedOf(p: RawPull, host: HostStatus): { state: 'applied' | 'pending' | 'unapplied'; commit: string; reason?: HostReason } | undefined {
   if (!p.mergedAt || !host.commit) return undefined;
@@ -289,6 +293,8 @@ export function hostAppliedOf(p: RawPull, host: HostStatus): { state: 'applied' 
   const has = p.mergeCommit?.oid === commit || (!!host.at && Date.parse(host.at) >= Date.parse(p.mergedAt) - SLACK_MS);
   if (!has) return { state: 'pending', commit, reason: host.error ? 'error' : 'behind' };
   const files = paths(p);
+  // the host having the files of a mailbox is not the mailbox working with them: only its own report says that
+  if (files.some(f => f.startsWith('configuration/mailboxes/'))) return undefined;
   if (files.some(f => /(^|\/)network\.toml$/.test(f)) && host.segregation?.state === 'failed') return { state: 'unapplied', commit, reason: 'segregation' };
   const mine = files.flatMap(f => /^configuration\/clusters\/([^/]+\.json)$/.exec(f)?.[1] ?? []);
   const steps = host.clusters.filter(c => c.file && mine.includes(c.file));

@@ -1,0 +1,591 @@
+import { mockCredentials, mockServices, startTestBackend } from '@backstage/backend-test-utils';
+import { createHash } from 'node:crypto';
+import request from 'supertest';
+import cluster from './cluster';
+import { classify, hostAppliedOf, type RawPull } from './changesModel';
+
+/** The topology the host publishes, as the ConfigMap of this Backstage holds it; each test sets its own. */
+const mockHost = { topology: '' };
+jest.mock('@kubernetes/client-node', () => ({
+  ...jest.requireActual('@kubernetes/client-node'),
+  KubeConfig: class {
+    loadFromCluster() {}
+    makeApiClient() {
+      return { readNamespacedConfigMap: async () => ({ data: { 'topology.json': mockHost.topology } }) };
+    }
+  },
+}));
+
+// ---- keys with the shape of real ones, made of a letter: nobody has their other half
+const field = (b: Buffer) => Buffer.concat([Buffer.from([0, 0, 0, b.length]), b]);
+const blobOf = (letter: string) => Buffer.concat([field(Buffer.from('ssh-ed25519')), field(Buffer.alloc(32, letter))]).toString('base64');
+const keyOf = (letter: string, comment = 'somebody@laptop') => `ssh-ed25519 ${blobOf(letter)} ${comment}`;
+const printOf = (letter: string) => `SHA256:${createHash('sha256').update(Buffer.from(blobOf(letter), 'base64')).digest('base64').replace(/=+$/, '')}`;
+const PGP = '-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nexample\n-----END PGP PUBLIC KEY BLOCK-----';
+
+const BOX = 'configuration/mailboxes/nato-landing';
+const id = { zone: 'nato', program: 'landing', name: 'sftpgo-0' };
+const text = (x: unknown) => `${JSON.stringify(x, null, 2)}\n`;
+const zoneFile = (limits: Record<string, number> = { sirtap: 40000, cistest: 20000 }) => ({ part: 'zone', ...id, limits_mb: limits });
+const sirtap = () => ({
+  part: 'sirtap', ...id,
+  users: { jperez: { keys: [keyOf('a')] }, orders: { keys: [keyOf('b')] } } as Record<string, { keys: string[] }>,
+  channels: { invoices: { quota_mb: 10000, members: { jperez: 'w', orders: 'r' } } } as Record<string, any>,
+  archive: { public_key: PGP, collector_key: keyOf('c'), outbox_mb: 5000, limit_gb: 100 },
+});
+type Files = Record<string, string | Buffer>;
+const base = (): Files => ({ [`${BOX}/zone.json`]: text(zoneFile()), [`${BOX}/sirtap.json`]: text(sirtap()), 'configuration/mailboxes/README.md': '# mailboxes' });
+const shaOf = (raw: string | Buffer) => createHash('sha1').update(raw).digest('hex');
+const commitOf = (n: number) => String(n).padStart(40, '0');
+
+/** GitHub with a history: the last commit of `main` is what git has now. */
+class Hub {
+  main: Array<{ sha: string; files: Files }> = [];
+  open: string[] = [];
+  written: Array<{ path: string; text: string; branch: string; sha?: string }> = [];
+  pulls: Array<{ title: string; head: string; body: string }> = [];
+  branches: string[] = [];
+  asked: string[] = [];
+  fails = '';
+  /** the wait before the open pull requests are given (ms) */
+  slow = 0;
+  vms: Files = {};
+  /** what happens between the check and the write */
+  meanwhile?: () => void;
+
+  commit(change: Record<string, string | Buffer | null>) {
+    const files = { ...(this.main.at(-1)?.files ?? {}) };
+    for (const [path, raw] of Object.entries(change)) {
+      if (raw === null) delete files[path];
+      else files[path] = raw;
+    }
+    this.main.push({ sha: commitOf(this.main.length + 1), files });
+    return commitOf(this.main.length);
+  }
+
+  fetch = async (input: unknown, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const answer = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+    const infra = url.pathname.startsWith('/repos/o/infra/');
+    const path = url.pathname.replace(/^\/repos\/o\/(infra|vms)\//, '');
+    this.asked.push(`${init?.method ?? 'GET'} ${path}${url.search}`);
+    if (this.fails && path.startsWith(this.fails)) return answer({}, 500);
+    const sent = init?.body ? JSON.parse(String(init.body)) : undefined;
+    if (path.startsWith('contents/')) {
+      const file = path.slice('contents/'.length);
+      if (init?.method === 'PUT') {
+        this.written.push({ path: file, text: Buffer.from(sent.content, 'base64').toString(), branch: sent.branch, sha: sent.sha });
+        return answer({});
+      }
+      const ref = url.searchParams.get('ref');
+      const at = this.main.find(c => c.sha === ref) ?? this.main.at(-1)!;
+      const files = infra ? at.files : this.vms;
+      if (file in files) return answer({ content: Buffer.from(files[file]).toString('base64'), sha: shaOf(files[file]) });
+      const inside = Object.keys(files).filter(f => f.startsWith(`${file}/`)).map(f => f.slice(file.length + 1));
+      if (!inside.length) return answer({}, 404);
+      return answer([...new Set(inside.map(f => f.split('/')[0]))].map(name => {
+        const own = `${file}/${name}`;
+        return own in files ? { name, path: own, sha: shaOf(files[own]), type: 'file' } : { name, path: own, sha: 'd', type: 'dir' };
+      }));
+    }
+    if (path === 'commits') {
+      const file = url.searchParams.get('path')!;
+      const touched = this.main.filter((c, i) => String(c.files[file]) !== String(this.main[i - 1]?.files[file]));
+      return answer(url.searchParams.get('page') === '1' ? touched.reverse().map(c => ({ sha: c.sha })) : []);
+    }
+    if (path === 'git/ref/heads/main') {
+      this.meanwhile?.();
+      return answer({ object: { sha: this.main.at(-1)!.sha } });
+    }
+    if (path === 'git/refs') {
+      this.branches.push(sent.ref);
+      return answer({});
+    }
+    if (path === 'pulls' && init?.method === 'POST') {
+      this.pulls.push(sent);
+      return answer({ number: 7, html_url: 'https://github.com/o/infra/pull/7' });
+    }
+    if (this.slow) await new Promise(done => setTimeout(done, this.slow));
+    if (path === 'pulls') return answer(this.open.map((ref, i) => ({ number: i + 1, title: ref, html_url: 'u', created_at: 'c', state: 'open', head: { ref, sha: 's' } })));
+    return answer({}, 404);
+  };
+}
+
+const topology = () => JSON.stringify({
+  zones: [{ name: 'nato', status: 'active', enabled: true, programs: [
+    { name: 'landing', id: 'nato-landing', kind: 'landing', networks: [], vms: [] },
+    ...['sirtap', 'cistest', 'nuevo'].map(name => ({ name, id: `nato-${name}`, kind: 'programme', networks: [], vms: [] })),
+  ] }],
+  warnings: [],
+});
+
+const realFetch = global.fetch;
+const host = process.env.KUBERNETES_SERVICE_HOST;
+let hub: Hub;
+beforeAll(() => {
+  process.env.KUBERNETES_SERVICE_HOST = 'test';
+});
+afterAll(() => {
+  if (host === undefined) delete process.env.KUBERNETES_SERVICE_HOST;
+  else process.env.KUBERNETES_SERVICE_HOST = host;
+});
+beforeEach(() => {
+  hub = new Hub();
+  hub.commit(base());
+  mockHost.topology = topology();
+  global.fetch = hub.fetch as unknown as typeof fetch;
+});
+afterEach(() => {
+  global.fetch = realFetch;
+});
+
+async function start({ admin = true, readOnly = false } = {}) {
+  const { server } = await startTestBackend({
+    features: [
+      cluster,
+      mockServices.rootConfig.factory({ data: { console: {
+        zone: { namespace: 'cnoe' }, infra: { repo: 'o/infra' }, vms: { repo: 'o/vms' }, platformRepoReadOnly: readOnly,
+        actions: { groups: [admin ? 'user:default/mock' : 'group:default/backstage-admin'] },
+      } } }),
+    ],
+  });
+  const api = '/api/cluster/infra/mailboxes';
+  const rev = (part: string) => {
+    const raw = hub.main.at(-1)!.files[`${BOX}/${part}.json`];
+    return raw === undefined ? '' : shaOf(raw);
+  };
+  const send = (path: string) => (part: string, more: object) => request(server).post(`${api}${path}`).send({ zone: 'nato', program: 'landing', part, base: rev(part), ...more });
+  return { server, get: () => request(server).get(api), change: (part: string, edits: unknown, more = {}) => send('')(part, { edits, ...more }), restore: (part: string, commit: unknown, more = {}) => send('/restore')(part, { commit, ...more }) };
+}
+const quota = (quota_mb: unknown) => [{ kind: 'channel.change', name: 'invoices', quota_mb }];
+const nothingWritten = () => expect([hub.written, hub.pulls, hub.branches]).toEqual([[], [], []]);
+
+describe('GET /api/cluster/infra/mailboxes', () => {
+  it('gives the files with the sha of git and the fingerprint of each key', async () => {
+    hub.open = ['console/mailbox-nato-landing-sirtap-abc123', 'console/seg-nato-x-abc123'];
+    const { get } = await start();
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ known: true, writable: true, allowed: true });
+    expect(res.body.pulls.map((p: { branch: string }) => p.branch)).toEqual(['console/mailbox-nato-landing-sirtap-abc123']);
+    expect(res.body.mailboxes).toEqual([{
+      dir: 'nato-landing', ...id,
+      parts: {
+        sirtap: { file: sirtap(), rev: shaOf(text(sirtap())), fingerprints: { users: { jperez: [printOf('a')], orders: [printOf('b')] }, collector: printOf('c') } },
+        zone: { file: zoneFile(), rev: shaOf(text(zoneFile())) },
+      },
+    }]);
+  });
+
+  it('gives a reader the fingerprints and no key', async () => {
+    const { get } = await start({ admin: false });
+    const { body } = await get();
+    expect(body.allowed).toBe(false);
+    const { file } = body.mailboxes[0].parts.sirtap;
+    expect(file.users.jperez.keys).toEqual([printOf('a')]);
+    expect(file.archive).toEqual({ public_key: '(…)', collector_key: printOf('c'), outbox_mb: 5000, limit_gb: 100 });
+    expect(file.channels).toEqual(sirtap().channels);
+    expect(JSON.stringify(body)).not.toMatch(/ssh-ed25519|somebody@laptop|BEGIN PGP/);
+  });
+
+  it('asks who is not signed in to do it', async () => {
+    const { server } = await start();
+    const res = await request(server).get('/api/cluster/infra/mailboxes').set('Authorization', mockCredentials.none.header());
+    expect(res.status).toBe(401);
+  });
+
+  it.each<[string, string | Buffer, string]>([
+    ['a field twice', text(sirtap()).replace('"part": "sirtap",', '"part": "cistest", "part": "sirtap",'), 'file.notJson'],
+    ['a number with a point', text(sirtap()).replace('10000', '10000.0'), 'quota.notWhole'],
+    ['bytes that are not UTF-8', Buffer.concat([Buffer.from(text(sirtap())), Buffer.from([0xff])]), 'file.notJson'],
+    ['nothing', '', 'file.notJson'],
+    ['the name of another part', text({ ...sirtap(), part: 'cistest' }), 'file.wrongPart'],
+    ['another zone', text({ ...sirtap(), zone: 'occar' }), 'identity.differs'],
+  ])('a file with %s is not read, says why, and cannot be edited', async (_what, raw, key) => {
+    hub.commit({ [`${BOX}/sirtap.json`]: raw });
+    const { get, change } = await start();
+    const part = (await get()).body.mailboxes[0].parts.sirtap;
+    expect(part).toMatchObject({ unread: true, rev: shaOf(raw) });
+    expect(part).not.toHaveProperty('file');
+    expect(part.problems.map((p: { key: string }) => p.key)).toContain(key);
+    expect((await change('sirtap', quota(9000))).body.code).toBe('unread');
+    nothingWritten();
+  });
+
+  it('gives a good file that does not fit with the others, with its problems', async () => {
+    hub.commit({ [`${BOX}/zone.json`]: text(zoneFile({ sirtap: 12000, cistest: 20000 })) });
+    const { get } = await start();
+    const part = (await get()).body.mailboxes[0].parts.sirtap;
+    expect(part.file).toBeDefined();
+    expect(part.problems).toEqual([{ key: 'limits.over', vars: { programme: 'sirtap', total: 15000, limit: 12000 } }]);
+  });
+
+  it('says that git is not known, and not that there are no mailboxes', async () => {
+    hub.fails = 'contents/configuration/mailboxes';
+    const { get } = await start();
+    expect((await get()).body).toMatchObject({ mailboxes: [], known: false });
+  });
+
+  it('is not writable in a portal that only reads', async () => {
+    const { get, change } = await start({ readOnly: true });
+    expect((await get()).body.writable).toBe(false);
+    expect((await change('sirtap', quota(9000))).status).toBe(403);
+    nothingWritten();
+  });
+
+  it('does not read again a file that has not changed', async () => {
+    const { get } = await start();
+    await get();
+    expect(hub.asked.some(a => a.includes('.json'))).toBe(true);
+    hub.asked = [];
+    await get();
+    expect(hub.asked.filter(a => a.includes('.json'))).toEqual([]);
+  });
+});
+
+describe('POST /api/cluster/infra/mailboxes', () => {
+  it('opens a pull request with the file, its fields in their order', async () => {
+    const { change } = await start();
+    const res = await change('sirtap', [{ kind: 'user.key.add', name: 'jperez', key: keyOf('d') }, { kind: 'user.key.remove', name: 'jperez', index: 0, key: keyOf('a') }]);
+    expect(res.body).toEqual({ ok: true, message: 'sirtap: 2 changes', pull: { number: 7, url: 'https://github.com/o/infra/pull/7' } });
+    const wanted = sirtap();
+    wanted.users.jperez.keys = [keyOf('d')];
+    expect(hub.written).toEqual([{ path: `${BOX}/sirtap.json`, text: text(wanted), branch: hub.pulls[0].head, sha: shaOf(text(sirtap())) }]);
+    expect(hub.pulls[0].head).toMatch(/^console\/mailbox-nato-landing-sirtap-[0-9a-z]+$/);
+    expect(hub.pulls[0].body).toContain('by `user:default/mock`');
+    // who can enter now, that the title does not say; and never the text of a key
+    expect(hub.pulls[0].body).toContain(`- Key of \`jperez\` added: ${printOf('d')}`);
+    expect(hub.pulls[0].body).toContain(`- Key of \`jperez\` removed: ${printOf('a')}`);
+    expect(JSON.stringify(hub.pulls)).not.toMatch(/ssh-ed25519|laptop/);
+  });
+
+  it('says in the title who is new and who may send', async () => {
+    const { change } = await start();
+    const res = await change('sirtap', [{ kind: 'user.add', name: 'ana', keys: [keyOf('d')], channels: { invoices: 'w' } }]);
+    expect(res.body.message).toBe('[new user] [can send] sirtap: Add ana: sends in invoices');
+    expect(hub.pulls[0].title).toBe(res.body.message);
+    expect(hub.pulls[0].body).toContain(`- New user \`ana\`: ${printOf('d')}`);
+    expect(hub.pulls[0].body).toContain('- `ana` sends in `invoices`');
+  });
+
+  it('is only for administrators', async () => {
+    const { change, restore } = await start({ admin: false });
+    expect((await change('sirtap', quota(9000))).status).toBe(403);
+    expect((await restore('sirtap', commitOf(1))).status).toBe(403);
+    expect(hub.asked).toEqual([]);
+  });
+
+  it('refuses edits of the wrong shape, before anything is asked to git', async () => {
+    const { change } = await start();
+    const cases: Array<[string, unknown]> = [
+      ['no list', { kind: 'user.remove', name: 'jperez' }],
+      ['an empty list', []],
+      ['too many', Array(101).fill(quota(9000)[0])],
+      ['no object', [null]],
+      ['a kind of the language', [{ kind: 'constructor' }]],
+      ['a kind that is a list', [{ kind: ['user.remove'], name: 'jperez' }]],
+      ['a field that is not known', [{ kind: 'user.remove', name: 'jperez', part: 'zone' }]],
+      ['a name that is a number', [{ kind: 'user.remove', name: 5 }]],
+      ['a name too long', [{ kind: 'user.remove', name: 'a'.repeat(65) }]],
+      ['no members', [{ kind: 'channel.add', name: 'x', quota_mb: 1 }]],
+      ['members that are a list', [{ kind: 'channel.add', name: 'x', quota_mb: 1, members: ['r'] }]],
+      ['a permission of the language', [{ kind: 'member.set', channel: 'invoices', name: 'orders', permission: 'constructor' }]],
+      ['a permission in a new user', [{ kind: 'user.add', name: 'ana', keys: [keyOf('d')], channels: { invoices: 'x' } }]],
+      ['keys that are not a list', [{ kind: 'user.add', name: 'ana', keys: keyOf('d') }]],
+      ['a list with a key that is not text', [{ kind: 'user.add', name: 'ana', keys: [{}] }]],
+      ['a key too long', [{ kind: 'user.key.add', name: 'jperez', key: 'x'.repeat(9000) }]],
+      ['a key removed without its text', [{ kind: 'user.key.remove', name: 'jperez', index: 0 }]],
+      ['an index of the language', [{ kind: 'user.key.remove', name: 'jperez', index: 'length', key: keyOf('a') }]],
+      ['an index below zero', [{ kind: 'user.key.remove', name: 'jperez', index: -1, key: keyOf('a') }]],
+      ['a number as text', quota('9000')],
+      ['a number that is null', quota(null)],
+      ['a space without limits', [{ kind: 'space.set' }]],
+      ['objects that break when they are made text', [{ toString: 1, valueOf: 1 }]],
+    ];
+    for (const [what, edits] of cases) {
+      const res = await change('sirtap', edits);
+      expect([what, res.status, res.body.code]).toEqual([what, 400, 'request']);
+    }
+    // as text: an object literal would set the prototype
+    const proto = await change('sirtap', JSON.parse('[{"kind":"user.remove","name":"jperez","__proto__":{"x":1}}]'));
+    expect(proto.body.code).toBe('request');
+    expect(hub.asked).toEqual([]);
+  });
+
+  it.each<[string, object]>([
+    ['a path as the programme', { program: '../landing' }],
+    ['a path as the part', { part: '../../network' }],
+    ['a zone that is a list', { zone: ['nato'] }],
+    ['a base that is not a sha', { base: 'main' }],
+  ])('refuses %s', async (_what, more) => {
+    const { change } = await start();
+    expect((await change('sirtap', quota(9000), more)).body.code).toBe('request');
+    expect(hub.asked).toEqual([]);
+  });
+
+  it('has a limit for the body, and an OpenPGP key of 64 KiB fits in it', async () => {
+    const { change } = await start();
+    const large = PGP.replace('example', 'x'.repeat(64 * 1024 - PGP.length + 7));
+    expect((await change('sirtap', [{ kind: 'archive.set', public_key: large }])).status).toBe(200);
+    expect((await change('sirtap', [{ kind: 'archive.set', public_key: 'x'.repeat(200_000) }])).status).toBe(413);
+  });
+
+  it('says which edit cannot be done, and why', async () => {
+    const { change } = await start();
+    const res = await change('sirtap', [{ kind: 'user.remove', name: 'jperez' }, { kind: 'user.key.add', name: 'jperez', key: keyOf('d') }]);
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ code: 'edit', index: 1, problem: { key: 'edit.noUser', vars: { name: 'jperez' } } });
+    const other = await change('sirtap', [{ kind: 'user.key.remove', name: 'jperez', index: 0, key: keyOf('b') }]);
+    expect(other.body.problem.key).toBe('edit.noKey');
+    nothingWritten();
+  });
+
+  it('refuses a result that breaks the rules, without the text of a key', async () => {
+    const { change } = await start();
+    const res = await change('sirtap', [{ kind: 'user.add', name: 'ana', keys: [keyOf('a')] }]);
+    expect(res.body).toMatchObject({ code: 'problems', problems: { sirtap: [{ key: 'key.repeated' }] } });
+    expect(JSON.stringify(res.body)).not.toMatch(/ssh-ed25519|laptop/);
+    const bad = await change('sirtap', [{ kind: 'user.add', name: '__proto__', keys: [keyOf('d')] }]);
+    expect(bad.body.problems.sirtap[0].key).toBe('user.badName');
+    nothingWritten();
+  });
+
+  it('looks at the files of the others: a key of another programme', async () => {
+    hub.commit({ [`${BOX}/cistest.json`]: text({ part: 'cistest', ...id, users: { eva: { keys: [keyOf('e')] } } }) });
+    const { change } = await start();
+    const res = await change('sirtap', [{ kind: 'user.key.add', name: 'jperez', key: keyOf('e') }]);
+    expect(Object.keys(res.body.problems).sort()).toEqual(['cistest', 'sirtap']);
+    nothingWritten();
+  });
+
+  it('does not stop a programme for the file of another that was bad already', async () => {
+    hub.commit({ [`${BOX}/cistest.json`]: text({ part: 'cistest', ...id, users: { eva: { keys: [] } } }) });
+    const { change } = await start();
+    expect((await change('sirtap', quota(9000))).status).toBe(200);
+    hub.commit({ [`${BOX}/cistest.json`]: '{' });
+    expect((await change('sirtap', quota(9000))).status).toBe(200);
+  });
+
+  it('refuses a file that changed since the page was opened', async () => {
+    const { change } = await start();
+    const old = shaOf(text(sirtap()));
+    const mine = sirtap();
+    mine.channels.invoices.quota_mb = 8000;
+    hub.commit({ [`${BOX}/sirtap.json`]: text(mine) });
+    const res = await change('sirtap', quota(9000), { base: old });
+    expect([res.status, res.body.code]).toEqual([409, 'changed']);
+    expect((await change('sirtap', quota(9000), { base: '' })).body.code).toBe('changed');
+    nothingWritten();
+  });
+
+  it.each(['sirtap', 'zone'])('refuses when the file of %s moves between the check and the write', async part => {
+    hub.meanwhile = () => {
+      hub.meanwhile = undefined;
+      const moved = part === 'zone' ? zoneFile({ sirtap: 5000, cistest: 20000 }) : { ...sirtap(), channels: {} };
+      hub.commit({ [`${BOX}/${part}.json`]: text(moved) });
+    };
+    const { change } = await start();
+    const res = await change('sirtap', quota(9000));
+    expect([res.status, res.body.code]).toEqual([409, 'changed']);
+    nothingWritten();
+  });
+
+  it('takes one open pull request for each part', async () => {
+    hub.open = ['console/mailbox-nato-landing-sirtap-abc123'];
+    const { change, restore } = await start();
+    const res = await change('sirtap', quota(9000));
+    expect([res.status, res.body.code]).toEqual([409, 'pending']);
+    expect((await restore('sirtap', commitOf(1))).body.code).toBe('pending');
+    nothingWritten();
+    expect((await change('zone', [{ kind: 'space.set', limits_mb: { sirtap: 41000, cistest: 20000 } }])).status).toBe(200);
+  });
+
+  it('takes the part of a longer name for another one', async () => {
+    hub.open = ['console/mailbox-nato-landing-sirtap-two-abc123'];
+    const { change } = await start();
+    expect((await change('sirtap', quota(9000))).status).toBe(200);
+  });
+
+  it('opens nothing when it cannot be known whether one is open', async () => {
+    hub.fails = 'pulls';
+    const { change } = await start();
+    expect((await change('sirtap', quota(9000))).status).toBe(502);
+    nothingWritten();
+  });
+
+  it('takes one of two requests that come together, and the file is free again after it', async () => {
+    hub.slow = 300;
+    const { change } = await start();
+    const both = await Promise.all([change('sirtap', quota(9000)), change('sirtap', quota(9500))]);
+    expect(both.map(r => r.status).sort()).toEqual([200, 409]);
+    expect(hub.pulls).toHaveLength(1);
+    expect((await change('sirtap', quota(9000))).status).toBe(200);
+  });
+
+  it('refuses a change that changes nothing', async () => {
+    const { change } = await start();
+    expect((await change('sirtap', quota(10000))).body.code).toBe('same');
+    nothingWritten();
+  });
+});
+
+describe('the first file of a programme', () => {
+  const first = [{ kind: 'user.add', name: 'eva', keys: [keyOf('e')] }];
+  it('is made from its edits, with the names of zone.json', async () => {
+    const { change } = await start();
+    const res = await change('cistest', first);
+    expect(res.body.message).toBe('[new user] cistest: Add eva');
+    expect(hub.written).toEqual([{ path: `${BOX}/cistest.json`, text: text({ part: 'cistest', ...id, users: { eva: { keys: [keyOf('e')] } } }), branch: hub.pulls[0].head, sha: undefined }]);
+  });
+  it('waits until the programme has space', async () => {
+    const { change } = await start();
+    const res = await change('nuevo', first);
+    expect(res.body).toEqual({ code: 'noSpace', error: 'nuevo has no space in the mailbox of nato/landing yet: change the space of the programmes first.' });
+    nothingWritten();
+  });
+});
+
+describe('the space of the programmes', () => {
+  const space = (limits_mb: Record<string, number>) => [{ kind: 'space.set', limits_mb }];
+  it('goes to zone.json, with a new programme of the zone', async () => {
+    const { change } = await start();
+    const res = await change('zone', space({ sirtap: 40000, cistest: 20000, nuevo: 1000 }));
+    expect(res.body.message).toBe('zone: Change the space of the programmes');
+    expect(hub.written[0]).toMatchObject({ path: `${BOX}/zone.json`, text: text(zoneFile({ sirtap: 40000, cistest: 20000, nuevo: 1000 })) });
+    expect(hub.pulls[0].body).toContain('- Space of `nuevo`: 1000 MB (new)');
+  });
+  it('refuses one that is not a programme of the zone', async () => {
+    const { change } = await start();
+    expect((await change('zone', space({ sirtap: 40000, cistest: 20000, landing: 1000 }))).body.code).toBe('noProgramme');
+    expect((await change('zone', space({ sirtap: 40000, cistest: 20000, other: 1000 }))).body.code).toBe('noProgramme');
+    nothingWritten();
+  });
+  it('never leaves out a programme of today, nor less than it uses', async () => {
+    const { change } = await start();
+    const out = await change('zone', space({ sirtap: 40000 }));
+    expect(out.body).toMatchObject({ code: 'edit', problem: { key: 'edit.programmeMissing' } });
+    const under = await change('zone', space({ sirtap: 14999, cistest: 20000 }));
+    expect(under.body).toMatchObject({ code: 'problems', problems: { sirtap: [{ key: 'limits.over' }] } });
+    nothingWritten();
+  });
+  it('is not taken from a programme whose file cannot be read', async () => {
+    hub.commit({ [`${BOX}/sirtap.json`]: '{' });
+    const { change } = await start();
+    expect((await change('zone', space({ sirtap: 30000, cistest: 20000 }))).body.code).toBe('unread');
+    nothingWritten();
+    expect((await change('zone', space({ sirtap: 50000, cistest: 20000 }))).status).toBe(200);
+  });
+  it('and the rest of a mailbox do not mix', async () => {
+    const { change } = await start();
+    expect((await change('sirtap', space({ sirtap: 1, cistest: 1 }))).body.problem.key).toBe('edit.wrongFile');
+    expect((await change('zone', quota(9000))).body.problem.key).toBe('edit.wrongFile');
+    nothingWritten();
+  });
+
+  describe('of a mailbox without files', () => {
+    const vm = (name: string, component?: string) => ({ [`charts/console-vms-oneke/vms/nato-landing-${name}.json`]: text({ zone: 'nato', program: 'landing', name, ...(component ? { component } : {}) }) });
+    beforeEach(() => {
+      hub.main = [];
+      hub.commit({ 'configuration/mailboxes/README.md': '#' });
+      hub.vms = { 'charts/console-vms-oneke/policy.json': '{}' };
+    });
+    it('makes zone.json with the name of the VM that was asked in the console', async () => {
+      hub.vms = { ...hub.vms, ...vm('sftpgo-1', 'sftpgo'), ...vm('tools') };
+      const { change } = await start();
+      const res = await change('zone', space({ sirtap: 40000 }));
+      expect(res.status).toBe(200);
+      expect(hub.written[0]).toMatchObject({ path: `${BOX}/zone.json`, text: text({ part: 'zone', zone: 'nato', program: 'landing', name: 'sftpgo-1', limits_mb: { sirtap: 40000 } }) });
+    });
+    it('or of the VM that the host sees', async () => {
+      const seen = JSON.parse(topology());
+      seen.zones[0].programs[0].vms = [{ id: '9', name: 'vm-nato-landing-sftpgo-0', component: 'sftpgo' }];
+      mockHost.topology = JSON.stringify(seen);
+      const { change } = await start();
+      expect((await change('zone', space({ sirtap: 40000 }))).status).toBe(200);
+      expect(JSON.parse(hub.written[0].text).name).toBe('sftpgo-0');
+    });
+    it('is refused without that VM, or with two', async () => {
+      const { change } = await start();
+      expect((await change('zone', space({ sirtap: 40000 }))).body.code).toBe('noMailbox');
+      hub.vms = { ...hub.vms, ...vm('sftpgo-0', 'sftpgo'), ...vm('sftpgo-1', 'sftpgo') };
+      expect((await change('zone', space({ sirtap: 40000 }))).body.code).toBe('noMailbox');
+      expect((await change('sirtap', quota(1))).body.code).toBe('noSpace');
+      nothingWritten();
+    });
+  });
+});
+
+describe('POST /api/cluster/infra/mailboxes/restore', () => {
+  const later = (change: (f: ReturnType<typeof sirtap>) => void) => {
+    const f = sirtap();
+    change(f);
+    return hub.commit({ [`${BOX}/sirtap.json`]: text(f) });
+  };
+  it('puts back the file of a commit, and says what comes back', async () => {
+    later(f => {
+      delete f.users.jperez;
+      f.channels.invoices.members = { orders: 'r' };
+    });
+    const { restore } = await start();
+    const res = await restore('sirtap', commitOf(1));
+    expect(res.body.message).toBe('[new user] [can send] sirtap: Restore the file of 0000000');
+    expect(hub.written[0].text).toBe(text(sirtap()));
+    expect(hub.pulls[0].body).toContain(`- New user \`jperez\`: ${printOf('a')}`);
+    expect(hub.pulls[0].body).toContain(commitOf(1));
+  });
+  it('cures a file that cannot be read', async () => {
+    hub.commit({ [`${BOX}/sirtap.json`]: '{' });
+    const { restore } = await start();
+    expect((await restore('sirtap', commitOf(1))).status).toBe(200);
+  });
+  it('refuses a commit that is not of main, or did not touch the file', async () => {
+    const other = hub.commit({ 'configuration/network.toml': 'x' });
+    later(f => {
+      f.channels.invoices.quota_mb = 1000;
+    });
+    const { restore } = await start();
+    expect((await restore('sirtap', other)).body.code).toBe('noCommit');
+    expect((await restore('sirtap', 'f'.repeat(40))).body.code).toBe('noCommit');
+    expect((await restore('sirtap', 'main')).body.code).toBe('request');
+    nothingWritten();
+  });
+  it('refuses a commit that deleted the file, a file that is the one of now, and one that changed', async () => {
+    const gone = hub.commit({ [`${BOX}/sirtap.json`]: null });
+    const back = hub.commit({ [`${BOX}/sirtap.json`]: text(sirtap()) });
+    const { restore } = await start();
+    expect((await restore('sirtap', gone)).body.code).toBe('noCommit');
+    expect((await restore('sirtap', back)).body.code).toBe('same');
+    expect((await restore('sirtap', gone, { base: commitOf(9) })).body.code).toBe('changed');
+    nothingWritten();
+  });
+  it('refuses a version that breaks the rules of now', async () => {
+    later(f => {
+      f.channels.invoices.quota_mb = 1000;
+    });
+    hub.commit({ [`${BOX}/zone.json`]: text(zoneFile({ sirtap: 6000, cistest: 20000 })) });
+    const { restore } = await start();
+    const res = await restore('sirtap', commitOf(1));
+    expect(res.body).toMatchObject({ code: 'problems', problems: { sirtap: [{ key: 'limits.over' }] } });
+    nothingWritten();
+  });
+  it('refuses a zone.json without a programme of today', async () => {
+    hub.commit({ [`${BOX}/zone.json`]: text(zoneFile({ sirtap: 40000, cistest: 20000, nuevo: 1000 })) });
+    const { restore } = await start();
+    const res = await restore('zone', commitOf(1));
+    expect(res.body).toMatchObject({ code: 'problems', problems: { zone: [{ key: 'edit.programmeMissing', vars: { name: 'nuevo' } }] } });
+    nothingWritten();
+  });
+});
+
+describe('the register of changes', () => {
+  const pull = (headRefName: string, more = {}) => ({ number: 1, title: 't', url: 'u', createdAt: '2026-12-31T10:00:00Z', updatedAt: '2026-12-31T10:00:00Z', state: 'OPEN', headRefName, files: { nodes: [{ path: `${BOX}/sirtap.json`, additions: 1, deletions: 0 }] }, changedFiles: 1, ...more }) as RawPull;
+  it('knows a change of a mailbox, asked in the console or by hand', () => {
+    expect(classify('infra', pull('console/mailbox-nato-landing-sirtap-abc123'))).toEqual({ scopes: ['platform'], kind: 'vm', via: 'console', affects: ['nato/landing'] });
+    expect(classify('infra', pull('my-branch'))).toEqual({ scopes: ['platform'], kind: 'vm', via: undefined, affects: ['nato/landing'] });
+  });
+  it('does not say that it is applied: only the mailbox knows', () => {
+    const done = pull('console/mailbox-nato-landing-sirtap-abc123', { state: 'MERGED', mergedAt: '2026-12-31T10:00:00Z', mergeCommit: { oid: 'abc' } });
+    expect(hostAppliedOf(done, { commit: 'abc', clusters: [] })).toBeUndefined();
+    expect(hostAppliedOf(done, { commit: 'old', clusters: [] })?.state).toBe('pending');
+  });
+});

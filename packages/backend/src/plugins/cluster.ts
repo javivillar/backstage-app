@@ -13,6 +13,7 @@ import { gatewaysRouter } from './gatewaysRouter';
 import { actionRequest, addSegregation, type ClusterFile, clusterFileName, deleteCluster, refuseCluster, removeSegregation, scaleCluster, segregationNetworks, segregationPullText } from './clusterInfra';
 import { askPortal, portalListsIn, readPortals } from './clusterPortal';
 import { changeJump, jumpFields, jumpMessage, jumpPullText, jumpSetSlug, withFingerprints } from './jumpLists';
+import { MailboxAdmin } from './mailboxAdmin';
 import { deleteServer, jumpListsOf, refuseServer, serverDeleteMessage, type ServerFile, serverDeletePullText, serverFileName, serverMessage, serverPullText, serverSlug } from './clusterServers';
 import { type ClusterOverview, prometheusQuery, type Query, readOverview } from './clusterOverview';
 import { NAMESPACE_NAME, type NamespaceLive, readNamespace } from './clusterNamespace';
@@ -135,6 +136,9 @@ async function readNetwork(kc: KubeConfig, query?: Query): Promise<ClusterNetwor
  *        ("<zone>-<program>": names) in bootstrap/app-of-apps/clusters of console.vms.repo, and its open PRs
  *   POST /api/cluster/infra/portal          { zone, program, apps }  PR adding that list, or services to it (apps: names
  *        separated by spaces; the base and what they need are added). The host installs it (configuration/portal.py).
+ *   GET  /api/cluster/infra/mailboxes          { mailboxes, known, writable, allowed, pulls }: the files of each SFTP mailbox in git (mailboxAdmin.ts)
+ *   POST /api/cluster/infra/mailboxes          { zone, program, part, base, edits }   PR changing one file of a mailbox
+ *   POST /api/cluster/infra/mailboxes/restore  { zone, program, part, base, commit }  PR with that file as a commit of main left it
  *   POST /api/cluster/infra/actions  { kind, zone, program, vm? }  one-off: vm-poweroff|resume|reboot, cluster-stop|start|restart
  *                                     (file of configuration/actions committed to main; the host runs it once)
  *        In console.infra.repo (javivillar/opennebula), console.infra.dir (configuration): the host follows main
@@ -307,6 +311,8 @@ export default createBackendPlugin({
           },
           record: (user, target, pull) => record({ at: new Date().toISOString(), user, action: 'change the gateways', target, result: 'done', message: `pull request #${pull}` }),
         }));
+        // an OpenPGP key of a mailbox may have 64 KiB: this one comes first, and what it read is not read again
+        router.use('/infra/mailboxes', express.json({ limit: '128kb' }));
         router.use(express.json({ limit: '16kb' }));
         router.get('/overview', async (req, res) => {
           try {
@@ -615,9 +621,17 @@ export default createBackendPlugin({
           }
         });
 
-        /** What backstage-admin may change from the console: run() answers the outcome or "!reason". */
+        /** What backstage-admin may change from the console: run() answers the outcome, the reason it is refused, or that with its details. */
         type Outcome = { message: string; pull?: { number: number; url: string } };
-        const adminAction = (path: string, what: string, run: (b: Record<string, string>, user: string, raw: Record<string, unknown>) => Promise<Outcome | string>) =>
+        type Refusal = { error: string; status?: number };
+        const asText = (v: unknown) => {
+          try {
+            return String(v);
+          } catch {
+            return ''; // an object of the browser that cannot be a text
+          }
+        };
+        const adminAction = (path: string, what: string, run: (b: Record<string, string>, user: string, raw: Record<string, unknown>) => Promise<Outcome | Refusal | string>) =>
           router.post(path, async (req, res) => {
             let who: Awaited<ReturnType<typeof actor>>;
             try {
@@ -631,10 +645,15 @@ export default createBackendPlugin({
               return;
             }
             try {
-              const body = Object.fromEntries(Object.entries(req.body ?? {}).map(([k, v]) => [k, String(v)]));
+              const body = Object.fromEntries(Object.entries(req.body ?? {}).map(([k, v]) => [k, asText(v)]));
               const out = await run(body, who.user, req.body ?? {});
               if (typeof out === 'string') {
                 res.status(400).json({ error: out });
+                return;
+              }
+              if ('error' in out) {
+                const { status = 400, ...why } = out;
+                res.status(status).json(why);
                 return;
               }
               record({ at: new Date().toISOString(), user: who.user, action: what, target: out.message, result: 'done', ...(out.pull ? { message: `pull request #${out.pull.number}` } : {}) });
@@ -806,6 +825,27 @@ export default createBackendPlugin({
             [{ path: `${infraDir}/servers/${serverFileName(b.zone, b.program, clean.kind)}`, text: `${JSON.stringify(clean, null, 2)}\n` }]);
           return { message, pull };
         });
+
+        const mailboxes = new MailboxAdmin(infraRepo, `${infraDir}/mailboxes`, readZone, async () => (await readRequests()).vms, body);
+        router.get('/infra/mailboxes', async (req, res) => {
+          let admin: boolean;
+          try {
+            ({ admin } = await actor(req));
+          } catch {
+            res.status(401).json({ error: 'Sign in to read the mailboxes' });
+            return;
+          }
+          const [read, pulls] = await Promise.all([
+            mailboxes.read(admin).catch(e => {
+              logger.warn(`cluster: mailboxes: ${(e as Error).message}`);
+              return undefined;
+            }),
+            pullsOf(infraRepo),
+          ]);
+          res.json({ mailboxes: read ?? [], known: !!read, writable: !refusal, allowed: admin, pulls: pulls.filter(p => p.branch.startsWith('console/mailbox-')) });
+        });
+        adminAction('/infra/mailboxes', 'change SFTP mailboxes', (_b, user, raw) => mailboxes.change(raw, user));
+        adminAction('/infra/mailboxes/restore', 'change SFTP mailboxes', (_b, user, raw) => mailboxes.restore(raw, user));
 
         adminAction('/infra/portal', 'install the portal of a cluster', async (b, user, raw) => {
           const view = await readZone();

@@ -8,6 +8,7 @@
  * two (public, private) from a host before the five networks of a programme, five (public, common, private, admin,
  * backup) after. Nothing is added here: the console derives the ones not published yet from the zone block and vlan_base.
  */
+import { type MailboxView, mailboxViews } from './mailboxView';
 
 type Raw = Record<string, any>;
 
@@ -167,6 +168,8 @@ export type ZoneView = {
   /** missing when the host is older than the gateways */
   gateways?: GatewayState[];
   inventory?: Inventory;
+  /** the SFTP mailboxes; missing from a host that does not have them switched on, or is older */
+  mailboxes?: MailboxView[];
   warnings: string[];
   host?: { name: string; cpus?: number; memoryGiB?: number; availableGiB?: number; supernet?: string; interfaces: Array<{ name: string; addresses: string[]; up: boolean }> };
   zones: Zone[];
@@ -422,6 +425,7 @@ export function summariseZone(raw: Raw): ZoneView {
     consoleVms: cv && Array.isArray(cv.vms) ? { applied: cv.applied ? str(cv.applied) : undefined, vms: cv.vms as ConsoleVmStatus[] } : undefined,
     ...(Array.isArray(raw.gateways) ? { gateways: raw.gateways.filter((g: Raw) => g?.zone && g?.program && g?.traffic).map(gateway) } : {}),
     inventory: inventory(raw.inventory),
+    ...(Array.isArray(raw.mailboxes) ? { mailboxes: mailboxViews(raw.mailboxes) } : {}),
     warnings: (raw.warnings ?? []).map(str),
     host: h
       ? {

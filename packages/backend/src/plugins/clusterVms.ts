@@ -23,6 +23,15 @@ export class ReadOnlyError extends Error {
   }
 }
 
+/** A file that is not in the branch as it was when the change was checked: nothing was written. */
+export class ChangedError extends Error {
+  readonly status = 409;
+  constructor(readonly path: string) {
+    super(`Someone changed ${path} at the same time: try again.`);
+    this.name = 'ConflictError';
+  }
+}
+
 type Settings = { getOptionalBoolean(key: string): boolean | undefined };
 /** The refusal of the writes to refresquito-services and opennebula (console.platformRepoReadOnly), if any. */
 export const platformRefusal = (config: Settings) => (config.getOptionalBoolean('console.platformRepoReadOnly') ? PLATFORM_READ_ONLY : undefined);
@@ -192,12 +201,33 @@ export class GitHubFiles {
     return { text: Buffer.from(body.content, 'base64').toString('utf8'), sha: body.sha };
   }
 
-  /** The files of a folder (name, path, sha); [] when the folder does not exist. */
-  async list(dir: string): Promise<Array<{ name: string; path: string; sha: string }>> {
+  /** A file byte by byte, at the branch or at a commit; undefined when it is not there. GitHub gives one over 1 MB as empty. */
+  async read(path: string, ref = this.branch): Promise<{ raw: Buffer; sha: string } | undefined> {
+    const res = await this.fetchFn(`${this.url(path)}?ref=${encodeURIComponent(ref)}`, { headers: this.headers() });
+    if (res.status === 404) return undefined;
+    await this.check(res, path);
+    const body = (await res.json()) as { content: string; sha: string };
+    return { raw: Buffer.from(body.content, 'base64'), sha: body.sha };
+  }
+
+  /** Whether a commit of the branch changed that file (looked for in its last 1000 changes). */
+  async touched(path: string, commit: string): Promise<boolean> {
+    for (let page = 1; page <= 10; page++) {
+      const res = await this.fetchFn(this.api(`commits?sha=${encodeURIComponent(this.branch)}&path=${encodeURIComponent(path)}&per_page=100&page=${page}`), { headers: this.headers() });
+      await this.check(res, `the commits of ${path}`);
+      const some = (await res.json()) as Array<{ sha: string }>;
+      if (some.some(c => c.sha === commit)) return true;
+      if (some.length < 100) return false;
+    }
+    return false;
+  }
+
+  /** The files of a folder (name, path, sha), or its folders; [] when the folder does not exist. */
+  async list(dir: string, type: 'file' | 'dir' = 'file'): Promise<Array<{ name: string; path: string; sha: string }>> {
     const res = await this.fetchFn(`${this.url(dir)}?ref=${encodeURIComponent(this.branch)}`, { headers: this.headers() });
     if (res.status === 404) return [];
     await this.check(res, dir);
-    return ((await res.json()) as Array<{ name: string; path: string; sha: string; type: string }>).filter(f => f.type === 'file');
+    return ((await res.json()) as Array<{ name: string; path: string; sha: string; type: string }>).filter(f => f.type === type);
   }
 
   /** The last commit of the branch. */
@@ -250,13 +280,16 @@ export class GitHubFiles {
 
   /**
    * A pull request against the branch with these changes: a new branch console/<slug>-<time> from it, one commit per
-   * file, then the pull request. Returns its number and address.
+   * file, then the pull request. Returns its number and address. `seen`: the files the change was checked with and their
+   * sha ('' for one that was not there); when the commit the branch starts from has another one, ChangedError and nothing
+   * is written.
    */
-  async pullRequest(slug: string, title: string, body: string, changes: FileChange[]): Promise<{ number: number; url: string }> {
+  async pullRequest(slug: string, title: string, body: string, changes: FileChange[], seen: Array<{ path: string; sha: string }> = []): Promise<{ number: number; url: string }> {
     this.assertWritable();
     const ref = await this.fetchFn(this.api(`git/ref/heads/${encodeURIComponent(this.branch)}`), { headers: this.headers() });
     await this.check(ref, `branch ${this.branch}`);
     const base = ((await ref.json()) as { object: { sha: string } }).object.sha;
+    for (const s of seen) if (((await this.sha(s.path, base)) ?? '') !== s.sha) throw new ChangedError(s.path);
     const branch = `${PR_PREFIX}${slug}-${Date.now().toString(36)}`;
     await this.check(await this.send(this.api('git/refs'), 'POST', { ref: `refs/heads/${branch}`, sha: base }), `branch ${branch}`);
     for (const c of changes) {
@@ -313,11 +346,16 @@ export class GitHubFiles {
       .map(p => ({ number: p.number, title: p.title, url: p.html_url, branch: p.head.ref, created: p.created_at, body: p.body ?? '', merged: p.merged_at! }));
   }
 
-  /** The open pull requests of the console (branch console/...), newest first. */
-  async openPulls(): Promise<ConsolePull[]> {
-    const res = await this.fetchFn(this.api(`pulls?state=open&base=${encodeURIComponent(this.branch)}&per_page=50`), { headers: this.headers() });
-    await this.check(res, 'pull requests');
-    const list = (await res.json()) as Array<{ number: number; title: string; html_url: string; created_at: string; body?: string | null; head: { ref: string } }>;
+  /** The open pull requests of the console (branch console/...), newest first; pages: how many of 50, at most. */
+  async openPulls(pages = 1): Promise<ConsolePull[]> {
+    const list: Array<{ number: number; title: string; html_url: string; created_at: string; body?: string | null; head: { ref: string } }> = [];
+    for (let page = 1; page <= pages; page++) {
+      const res = await this.fetchFn(this.api(`pulls?state=open&base=${encodeURIComponent(this.branch)}&per_page=50${page > 1 ? `&page=${page}` : ''}`), { headers: this.headers() });
+      await this.check(res, 'pull requests');
+      const some = (await res.json()) as typeof list;
+      list.push(...some);
+      if (some.length < 50) break;
+    }
     return list
       .filter(p => p.head.ref.startsWith(PR_PREFIX))
       .map(p => ({ number: p.number, title: p.title, url: p.html_url, branch: p.head.ref, created: p.created_at, body: p.body ?? '' }));

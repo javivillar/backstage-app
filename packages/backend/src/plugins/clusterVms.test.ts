@@ -59,6 +59,14 @@ describe('VMs of the console as code', () => {
     expect((await gh.openPulls()).map(p => p.number)).toEqual([7]);
   });
 
+  it('looks for the open pull requests in as many pages as it is told', async () => {
+    const pages = [Array.from({ length: 50 }, (_, i) => ({ number: i, head: { ref: 'other' } })), [{ number: 99, head: { ref: 'console/x-1' } }]];
+    const fake = (async (url: string) => new Response(JSON.stringify(pages[Number(new URL(url).searchParams.get('page') ?? 1) - 1]))) as unknown as typeof fetch;
+    const gh = new GitHubFiles('javivillar/opennebula', 'main', 't', fake);
+    expect((await gh.openPulls()).map(p => p.number)).toEqual([]);
+    expect((await gh.openPulls(10)).map(p => p.number)).toEqual([99]);
+  });
+
   it('a portal that cannot change the platform repository says so and asks GitHub nothing', async () => {
     const calls: string[] = [];
     const fake = (async (url: string) => {
