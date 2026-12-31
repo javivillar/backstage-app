@@ -111,4 +111,13 @@ describe('the model of the interconnection', () => {
     expect(pullKind({ ...p, body: '```json\n{"zone":"nato","program":"sirtap","name":"tools"}\n```' })).toBe('New VM');
     expect(lifecycle({ ...p, merged: '2026-11-10T21:00:00Z' }).label).toBe('Merged');
   });
+
+  it('a change of an SFTP mailbox is nothing of a cluster: its page says how it goes', () => {
+    const p = { number: 7, title: 'x', url: 'u', created: '2026-12-31T10:00:00Z', branch: 'console/mailbox-nato-landing-sirtap-abc', body: '```json\n{"zone":"nato","program":"landing","part":"sirtap"}\n```' };
+    expect(pullKind(p)).toBe('Change SFTP mailbox');
+    expect(lifecycle(p).label).toBe('Waiting for review');
+    // the host did something with a cluster of the same name
+    const r = { finished: '2026-12-31T12:00:00Z', clusters: [{ zone: 'nato', program: 'landing', state: 'ok', at: '2026-12-31T12:00:00Z' }] } as any;
+    expect(lifecycle({ ...p, merged: '2026-12-31T11:00:00Z' }, r)).toEqual({ label: 'Merged', tone: 'info', detail: 'the host and the mailbox take it: see Interconnection › Administer' });
+  });
 });
