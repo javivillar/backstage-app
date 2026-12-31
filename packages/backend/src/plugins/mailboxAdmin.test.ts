@@ -295,11 +295,72 @@ describe('GET /api/cluster/infra/mailboxes', () => {
     expect(hub.asked.filter(a => a.startsWith('GET contents/configuration/mailboxes?'))).toHaveLength(1);
     hub.commit({ [`${BOX}/sirtap.json`]: '{' });
     expect((await get()).body.mailboxes[0].parts.sirtap.unread).toBeUndefined();
-    // a change never looks at what was kept
+    // a change never looks at what was kept, and after it, also when it is refused, nobody does
     expect((await change('sirtap', quota(9000))).body.code).toBe('unread');
-    expect((await get()).body.mailboxes[0].parts.sirtap.unread).toBeUndefined();
-    expect((await change('zone', [{ kind: 'space.set', limits_mb: { sirtap: 41000, cistest: 20000 } }])).status).toBe(200);
     expect((await get()).body.mailboxes[0].parts.sirtap.unread).toBe(true);
+    hub.commit({ [`${BOX}/sirtap.json`]: text(sirtap()) });
+    expect((await change('zone', [{ kind: 'space.set', limits_mb: { sirtap: 41000, cistest: 20000 } }])).status).toBe(200);
+    expect((await get()).body.mailboxes[0].parts.sirtap.unread).toBeUndefined();
+  });
+
+  it.each(['change', 'restore'] as const)('gives the file of now after a %s refused because it changed, and then it passes', async kind => {
+    const server = await start();
+    const send = (rev: string) => (kind === 'change' ? server.change('sirtap', quota(9000), { base: rev }) : server.restore('sirtap', commitOf(1), { base: rev }));
+    const revOf = async () => (await server.get()).body.mailboxes[0].parts.sirtap.rev;
+    const old = await revOf();
+    const other = sirtap();
+    other.channels.invoices.quota_mb = 9500;
+    hub.commit({ [`${BOX}/sirtap.json`]: text(other) });
+    const refused = await send(old);
+    expect([refused.status, refused.body.code]).toEqual([409, 'changed']);
+    const now = await revOf();
+    expect(now).toBe(shaOf(text(other)));
+    expect((await send(now)).status).toBe(200);
+  });
+
+  it('gives the pull request that a change was refused for, and asks again after an error of GitHub', async () => {
+    const { get, change } = await start();
+    expect((await get()).body.pulls).toEqual([]);
+    hub.open = ['console/mailbox-nato-landing-sirtap-abc123'];
+    expect((await change('sirtap', quota(9000))).body.code).toBe('pending');
+    expect((await get()).body.pulls).toHaveLength(1);
+    hub.open = [];
+    hub.fails = 'POST pulls';
+    expect((await change('cistest', [{ kind: 'user.add', name: 'eva', keys: [keyOf('d')] }])).status).toBe(502);
+    expect((await get()).body.pulls).toEqual([]);
+  });
+
+  it('does not keep an answer that was on its way when a change emptied the lists', async () => {
+    const old = shaOf(text(sirtap()));
+    let go = () => {};
+    const gate = new Promise<void>(done => {
+      go = done;
+    });
+    let held = () => {};
+    const reading = new Promise<void>(done => {
+      held = done;
+    });
+    // the first reader has the old list, and its file takes long
+    let slow = true;
+    global.fetch = (async (input: unknown, init?: RequestInit) => {
+      const res = await hub.fetch(input, init);
+      if (slow && String(input).includes('sirtap.json')) {
+        slow = false;
+        held();
+        await gate;
+      }
+      return res;
+    }) as unknown as typeof fetch;
+    const { get, change } = await start();
+    const first = get().then(res => res);
+    await reading;
+    const other = sirtap();
+    other.channels.invoices.quota_mb = 9500;
+    hub.commit({ [`${BOX}/sirtap.json`]: text(other) });
+    expect((await change('sirtap', quota(9000), { base: old })).body.code).toBe('changed');
+    go();
+    expect((await first).body.mailboxes[0].parts.sirtap.rev).toBe(old);
+    expect((await get()).body.mailboxes[0].parts.sirtap.rev).toBe(shaOf(text(other)));
   });
 
   it('forgets them when a pull request is cancelled', async () => {

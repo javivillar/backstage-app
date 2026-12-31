@@ -299,7 +299,7 @@ export class MailboxAdmin {
     return mine.value;
   }
 
-  /** The next reader asks GitHub again: after a pull request is opened or cancelled. */
+  /** The next reader asks GitHub again: after a change, done or refused, or a cancel. What is on its way now is not kept. */
   forget() {
     this.shared.clear();
   }
@@ -410,14 +410,17 @@ export class MailboxAdmin {
         [{ path, text: made.text }],
         { dir: `${this.dir}/${id.zone}-${id.program}`, files },
       );
-      this.forget();
       return { message: title, pull };
     } catch (e) {
       if (e instanceof Refused) return e.refusal;
       if (e instanceof ChangedError) return { code: 'changed', status: 409, error: 'Somebody changed the files of the mailbox meanwhile: reload the page.' };
       throw e;
     } finally {
-      if (lock) this.busy.delete(lock);
+      if (lock) {
+        this.busy.delete(lock);
+        // also when it was refused: who is told to reload the page must get the files of now
+        this.forget();
+      }
     }
   }
 
