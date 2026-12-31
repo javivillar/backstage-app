@@ -242,6 +242,11 @@ describe('ConsoleRouter', () => {
     expect(make.getAllByRole('link').map(l => l.getAttribute('href'))).toEqual(['segregations', 'servers', 'clusters', 'components'].map(x => `/console/infrastructure/marketplace?tab=${x}`));
   });
 
+  it.each(['', '/channels'])('opens the pages of a mailbox (%s)', async tab => {
+    await open(`/console/infrastructure/mailboxes/nato/landing${tab}`);
+    expect(await screen.findByText('It is not known which programmes use this mailbox')).toBeInTheDocument();
+  });
+
   // the panel is the only menu: a page that is not in it looks lost
   it.each([
     ['platform', 'Platform', 'infrastructure/overview infrastructure/marketplace infrastructure/platform infrastructure/servers infrastructure/programmes clusters infrastructure/interconnection infrastructure/changes infrastructure infrastructure/vms infrastructure/networks infrastructure/security-groups infrastructure/templates infrastructure/storage'],

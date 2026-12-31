@@ -13,6 +13,7 @@ import { NetworkPage } from './NetworkPage';
 import { ApplicationsPage } from './ApplicationsPage';
 import { GatewayPage } from './gateways/GatewayPage';
 import { GatewaysPage } from './gateways/GatewaysPage';
+import { MailboxPage } from './mailbox/MailboxPage';
 import { ServersAdminPage } from './serversAdmin/ServersAdminPage';
 import { StoragePage } from './StoragePage';
 import { NamespacePage } from './NamespacePage';
@@ -207,6 +208,7 @@ export const ConsoleRouter = ({ entityContent, pages = [], apiDefinition }: { en
         <Route path="/infrastructure/interconnection" element={<InterconnectionPage />} />
         <Route path="/infrastructure/gateways" element={<GatewaysPage />} />
         <Route path="/infrastructure/gateways/:id" element={<GatewayPage />} />
+        <Route path="/infrastructure/mailboxes/:zone/:program/:tab?" element={<MailboxPage />} />
         <Route path="/infrastructure/platform/:zone/:program" element={<ProgrammePage />} />
         <Route path="/infrastructure/clusters/:zone/:program" element={<ClusterScalePage />} />
         <Route path="/infrastructure/vm/:name" element={<VmDetailPage />} />

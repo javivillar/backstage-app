@@ -40,7 +40,7 @@ const DEFS: Def[] = [
   { id: 'vms', console: 'infra', category: 'cat.compute', icon: 'infrastructure/vms', items: [['infrastructure/vms', 'nav.vms'], ['infrastructure/templates', 'nav.templates']], also: ['infrastructure/vm'] },
   { id: 'clusters', console: 'infra', category: 'cat.compute', icon: 'clusters', items: [['clusters', 'nav.k8sClusters'], ['infrastructure/servers', 'nav.clusterServers'], ['infrastructure/servers-admin', 'nav.serversAdmin']], also: ['infrastructure/clusters'] },
   { id: 'zones', console: 'infra', category: 'cat.network', icon: 'infrastructure/platform', items: [['infrastructure/platform', 'nav.zonesSegregations'], ['infrastructure/networks', 'nav.networks'], ['infrastructure/security-groups', 'nav.securityGroups']] },
-  { id: 'interconnection', console: 'infra', category: 'cat.network', icon: 'infrastructure/interconnection', items: [['infrastructure/interconnection', 'nav.interconnection'], ['infrastructure/gateways', 'nav.gateways']] },
+  { id: 'interconnection', console: 'infra', category: 'cat.network', icon: 'infrastructure/interconnection', items: [['infrastructure/interconnection', 'nav.interconnection'], ['infrastructure/gateways', 'nav.gateways']], also: ['infrastructure/mailboxes'] },
   { id: 'zone-storage', console: 'infra', category: 'cat.storage', icon: 'infrastructure/storage', items: [['infrastructure/storage', 'nav.zoneStorage']] },
   { id: 'platform-status', console: 'infra', category: 'cat.governance', icon: 'infrastructure/overview', items: [['infrastructure/overview', 'nav.overview'], ['infrastructure', 'nav.infrastructure']] },
   { id: 'marketplace', console: 'infra', category: 'cat.governance', icon: 'infrastructure/marketplace', items: [['infrastructure/marketplace', 'nav.marketplace']] },

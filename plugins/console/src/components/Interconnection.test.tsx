@@ -15,6 +15,7 @@ import { PlatformOverviewPage } from './PlatformOverviewPage';
 /** What the backend answers; a test may change the zone view or the policy before rendering. */
 let zoneAnswer: InfraView = interView;
 let policyAnswer: VmPolicy = interPolicy;
+let vmsAllowed = true;
 const infra = { allowed: true, admins: ['nato/sirtap'], repo: 'javivillar/opennebula', clusters: [], pulls: [], merged: [] };
 const overview = {
   generatedAt: '2026-11-10T21:00:00.000Z',
@@ -46,7 +47,7 @@ const fetchFake = async (url: RequestInfo | URL, init?: RequestInit) => {
   }
   if (u.endsWith('/zone/vms')) {
     return new Response(JSON.stringify({
-      policy: policyAnswer, vms: interFiles, allowed: true, merged: [],
+      policy: policyAnswer, vms: interFiles, allowed: vmsAllowed, merged: [],
       pulls: [{ number: 131, title: 'console: create component sftpgo-0', url: 'https://github.com/x/pull/131', branch: 'console/vm-new-nato-landing-sftpgo-0-abc', created: '2026-11-10T20:00:00Z', body: '```json\n{"zone":"nato","program":"landing","name":"sftpgo-0","component":"sftpgo"}\n```' }],
     }));
   }
@@ -243,6 +244,18 @@ describe('Interconnection in the Platform console', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete vm-nato-landing-kafka-0' }));
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(posted('/zone/vms/delete')).toEqual({ zone: 'nato', program: 'landing', name: 'kafka-0' }));
+  });
+
+  it('Interconnection: Administer only in the row of the mailbox, also for who may not write', async () => {
+    infra.allowed = vmsAllowed = false;
+    try {
+      await wrap(<InterconnectionPage />);
+      expect(await screen.findByRole('link', { name: 'Administer vm-nato-landing-sftpgo-0' })).toHaveAttribute('href', '/console/infrastructure/mailboxes/nato/landing');
+      expect(screen.getAllByRole('link', { name: /^Administer/ })).toHaveLength(1);
+      expect(screen.getByRole('button', { name: 'Delete vm-nato-landing-sftpgo-0' })).toBeDisabled();
+    } finally {
+      infra.allowed = vmsAllowed = true;
+    }
   });
 
   it('Platform overview: the segregations by kind, the interconnection and what needs attention', async () => {
