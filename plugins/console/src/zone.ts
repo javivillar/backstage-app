@@ -1,3 +1,4 @@
+import type { MailboxView } from './mailbox';
 import { useClusterGet } from './namespace';
 
 /** GET /api/cluster/zone (clusterZone.ts): the zone as the OpenNebula host publishes it, read-only. */
@@ -99,6 +100,8 @@ export type ZoneView = {
   site?: { role: 'core' | 'edge' };
   consoleVms?: { applied?: string; vms: ConsoleVmStatus[] };
   inventory?: Inventory;
+  /** the SFTP mailboxes; missing from a host that does not have them switched on */
+  mailboxes?: MailboxView[];
   warnings: string[];
   host?: { name: string; cpus?: number; memoryGiB?: number; availableGiB?: number; supernet?: string; interfaces: Array<{ name: string; addresses: string[]; up: boolean }> };
   zones: Zone[];
