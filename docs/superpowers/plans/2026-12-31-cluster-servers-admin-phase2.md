@@ -177,5 +177,5 @@ One backup image, 0.1.3, and one channel. **This plan**: pull, check, apply, rep
 
 - [ ] **Step 1:** in the VM of the smoke test, with a host service and an OpenBao beside it: make a bucket with a lock, read its key from OpenBao **as the cluster**, write an object with it; take the bucket out and see that the key is refused and the object is there; seal OpenBao, ask for another bucket, see `waiting`, unseal, see it made; search the disk of the VM for the secret keys: not found.
 - [ ] **Step 2:** upgrade from a data disk of 0.1.2 with buckets: none changes, and none gets a new key.
-- [ ] **Step 3:** build core 0.1.7 and backup 0.1.3, one at a time (memory of the host).
+- [ ] **Step 3:** build the next core image (0.1.7 is taken: the number is chosen then) and backup 0.1.3, one at a time (memory of the host).
 - [ ] **Step 4:** final review of the branches, and the live test when there is a cluster with the three servers.
