@@ -72,12 +72,12 @@ export const Connect = ({ zone, program, writable, programme = '', programmes = 
   const id = `${zone}/${program}`;
   const known = good && done ? done(name) : {};
   const space = programmes.includes(name);
-  const steps: Array<{ step: ConnectStep; does?: ReactNode; more?: string }> = [
+  const steps: Array<{ step: ConnectStep; does?: ReactNode; more?: string[]; after?: string[] }> = [
     { step: 'space', does: writable && <Button variant="outlined" size="small" onClick={() => onSpace(good ? name : undefined)}>{t('mbf.s.spaceGo')}</Button> },
     { step: 'gateway', does: gatewayTo && <Link to={gatewayTo}>{t('mbf.s.gatewayGo')}</Link> },
-    { step: 'backup', more: t('mbf.s.backupHost', { id }), does: <Command text={`sudo refresquito-backup mailbox setup ${zone}-${program} --host ${gatewayAddress ?? '<gateway>'} --user ${shown}.${COLLECTOR}`} /> },
-    { step: 'file', more: good && !space ? t('mbf.s.fileFirst') : undefined, does: writable && <Button variant="outlined" size="small" disabled={!space} onClick={() => onStart(name)}>{t('mbf.s.fileGo')}</Button> },
-    { step: 'keycloak', does: <Command text={`sudo ./configuration.py mailbox-keycloak ${zone} ${shown}`} /> },
+    { step: 'backup', more: [t('mbf.s.backupHost', { id })], after: [t('mbf.s.backupKey'), t('mbf.s.backupDays')], does: <Command text={`sudo refresquito-backup mailbox setup ${shown} --host ${gatewayAddress ?? '<gateway>'} --user ${shown}.${COLLECTOR}`} /> },
+    { step: 'file', more: good && !space ? [t('mbf.s.fileFirst')] : [], does: writable && <Button variant="outlined" size="small" disabled={!space} onClick={() => onStart(name)}>{t('mbf.s.fileGo')}</Button> },
+    { step: 'keycloak', more: [t('mbf.s.keycloakNeeds')], after: [t('mbf.s.keycloakAfter')], does: <Command text={`sudo ./configuration.py mailbox-keycloak ${zone} ${shown} > ~/mailbox-${shown}.txt`} /> },
   ];
   return (
     <Box ref={here} tabIndex={-1} role="region" aria-label={t('mbf.s.title')} sx={{ outline: 'none', minWidth: 0 }}>
@@ -85,8 +85,15 @@ export const Connect = ({ zone, program, writable, programme = '', programmes = 
         <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2 }}>
           <Typography color="text.secondary">{t('mbf.s.sub', { zone })}</Typography>
           <TextField size="small" label={t('mbf.s.programme')} value={typed} onChange={e => setTyped(e.target.value)} error={!!name && !good} helperText={t(name && !good ? 'mbf.s.badName' : 'mbf.s.programmeHelp')} inputProps={{ autoComplete: 'off', autoCapitalize: 'none', spellCheck: false }} sx={{ maxWidth: 360 }} />
+          <div>
+            <Typography component="h3" id="mbf-before" sx={{ fontSize: 14, fontWeight: 600 }}>{t('mbf.s.before')}</Typography>
+            <Box component="ul" aria-labelledby="mbf-before" sx={{ m: 0, mt: 0.5, pl: 2.5 }}>
+              <li>{t('mbf.s.beforeServers')}</li>
+              <li>{t('mbf.s.beforeKeys')}</li>
+            </Box>
+          </div>
           <Box component="ol" aria-label={t('mbf.s.steps')} sx={{ listStyle: 'none', m: 0, p: 0 }}>
-            {steps.map(({ step, does, more }, i) => (
+            {steps.map(({ step, does, more = [], after = [] }, i) => (
               <Box component="li" key={step} sx={{ display: 'grid', gridTemplateColumns: '28px minmax(0, 1fr)', gap: 1.75, py: 1.75, borderTop: i ? `1px solid ${rq.rule}` : 0 }}>
                 <Box aria-hidden sx={{ width: 28, height: 28, borderRadius: '50%', display: 'grid', placeItems: 'center', bgcolor: rq.info.bg, color: rq.info.fg, fontWeight: 600 }}>{i + 1}</Box>
                 <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 0.75 }}>
@@ -95,8 +102,9 @@ export const Connect = ({ zone, program, writable, programme = '', programmes = 
                     {known[step] && <Pill tone="pos">{t('mbf.s.done')}</Pill>}
                   </Box>
                   <Typography>{t(`mbf.s.${step}Why`, { id })}</Typography>
-                  {more && <Typography color="text.secondary">{more}</Typography>}
+                  {more.map(x => <Typography key={x} color="text.secondary">{x}</Typography>)}
                   {does && <Box>{does}</Box>}
+                  {after.map(x => <Typography key={x}>{x}</Typography>)}
                 </Box>
               </Box>
             ))}

@@ -31,8 +31,8 @@ export type Line = { sign: '+' | '-' | '~' | '!'; key: string; vars: Vars };
 export type Check = { key: string; vars?: Vars; state: 'ok' | 'bad' | 'warn' | 'todo' };
 /** What a form looks at: the files of git, the edits already in the basket, and what it is about. */
 export type FormInput = { kind: FormKind; parts: Parts; part: string; edits: Edit[]; target?: Target; identity?: Omit<Identity, 'part'>;
-  /** the file, or the one of the zone, is in git and cannot be read */
-  unread?: boolean;
+  /** the parts whose file is in git and cannot be read: nothing about them is known */
+  unread?: string[];
   /** of the keys of git, in their order */
   fingerprints?: Record<string, string[]>;
 };
@@ -43,7 +43,7 @@ export type FormModel = {
   gone?: FormProblem;
 };
 export type Checked = {
-  edit: Edit; title: string; lines: Line[]; checks: Check[];
+  edit: Edit; title: string; marks: string[]; lines: Line[]; checks: Check[];
   byField: Record<string, FormProblem[]>; general: FormProblem[]; blank: string[];
   /** something cannot be undone: mbf.ok.<confirm> has to be accepted */
   confirm?: string;
@@ -95,17 +95,36 @@ export function startFile(parts: Parts, part: string, identity?: Omit<Identity, 
   return part === 'zone' ? { ...id, limits_mb: {} } : id;
 }
 
-type Found = { part: string; problem: Problem };
+type Found = { part: string; problem: FormProblem };
 const all = (parts: Parts): Found[] => Object.entries(problems(parts)).flatMap(([part, list]) => list.map(problem => ({ part, problem })));
 const same = (a: Found, b: Found) => a.part === b.part && a.problem.key === b.problem.key && ['where', 'name', 'channel', 'field'].every(v => a.problem.vars?.[v] === b.problem.vars?.[v]);
 /** What was not wrong before. */
 const fresh = (now: Found[], before: Found[]) => now.filter(p => !before.some(b => same(p, b)));
+/** How much a programme takes, when it is more than the space it has. */
+function overOf(parts: Parts, programme: string): FormProblem | undefined {
+  const { limit, channels, outbox } = room(parts, programme);
+  const total = channels + outbox;
+  return limit !== null && total > limit ? { key: 'limits.over', vars: { programme, total, limit } } : undefined;
+}
+/** The space never goes down for a programme that is over it already, nor for one that nobody knows how much it takes. */
+function lowered(start: MailboxFile, after: MailboxFile, parts: Parts, unread: string[]): Found[] {
+  if (start.part !== 'zone') return [];
+  const [was, now] = [start, after].map(f => obj((f as ZoneFile).limits_mb));
+  return Object.keys(was).filter(p => own(now, p) < was[p]).flatMap((p): Found[] => {
+    if (unread.includes(p)) return [{ part: 'zone', problem: { key: 'form.limitUnread', vars: { name: shown(p) } } }];
+    const problem = overOf({ ...parts, zone: after }, p);
+    return problem ? [{ part: p, problem }] : [];
+  });
+}
 /** What stops a pull request for one part: all that is wrong in it, and what it breaks in the others. */
-function blocking(before: Parts, after: Parts, part: string): Found[] {
+function blocking(before: Parts, start: MailboxFile, file: MailboxFile, unread: string[]): Found[] {
+  const { part } = start;
+  const after = { ...before, [part]: file };
   const now = all(after);
   const mine = now.filter(p => p.part === part);
   const twice = mine.some(p => p.problem.key === 'key.otherProgramme');
-  return [...mine, ...fresh(now.filter(p => p.part !== part), all(before)).filter(p => !(twice && p.problem.key === 'key.otherProgramme'))];
+  const found = [...mine, ...fresh(now.filter(p => p.part !== part), all(before)).filter(p => !(twice && p.problem.key === 'key.otherProgramme'))];
+  return [...found, ...lowered(start, file, before, unread).filter(p => !found.some(f => same(f, p)))];
 }
 
 // ---- what changes
@@ -114,6 +133,9 @@ const members = (channel: unknown) => Object.entries(obj(obj(channel).members)).
 const sendsIn = (file: MailboxFile, user: string) => Object.entries(obj((file as ProgrammeFile).channels)).filter(([, c]) => members(c).some(([m, p]) => m === user && p !== 'r')).map(([c]) => c);
 const size = (mb: unknown) => (Number.isSafeInteger(mb) ? sizeText(mb as number) : '—');
 const plain = (n: unknown) => (typeof n === 'number' ? n : '—');
+
+/** One hour, one day: the text is another one. */
+const one = (key: string, n: unknown) => (n === 1 ? `${key}.one` : key);
 
 function moved(key: string, was: unknown, now: unknown, show: (x: unknown) => string | number, vars: Vars = {}): Line[] {
   return was === now ? [] : [{ sign: '~', key, vars: { ...vars, was: show(was), now: show(now) } }];
@@ -147,8 +169,8 @@ function channelLines(before: MailboxFile, after: MailboxFile): Line[] {
     const [old, next] = [new Map(members(a)), new Map(members(b))];
     return [
       ...(a
-        ? [...moved('channel.quota', a.quota_mb, b.quota_mb, size, { channel }), ...moved('channel.file', file(a), file(b), plain, { channel }), ...moved('channel.hours', hours(a), hours(b), plain, { channel })]
-        : [{ sign: '+', key: 'channel.new', vars: { channel, size: size(b.quota_mb), file: plain(file(b)), hours: plain(hours(b)) } } as Line]),
+        ? [...moved('channel.quota', a.quota_mb, b.quota_mb, size, { channel }), ...moved('channel.file', file(a), file(b), plain, { channel }), ...moved(one('channel.hours', hours(b)), hours(a), hours(b), plain, { channel })]
+        : [{ sign: '+', key: one('channel.new', hours(b)), vars: { channel, size: size(b.quota_mb), file: plain(file(b)), hours: plain(hours(b)) } } as Line]),
       ...[...next].filter(([m, p]) => old.get(m) !== p).map(([name, p]): Line => ({ sign: old.has(name) ? '~' : '+', key: `member.${old.has(name) ? 'now' : 'new'}.${p}`, vars: { name, channel } })),
       ...[...old].filter(([m]) => !next.has(m)).map(([name]): Line => ({ sign: '-', key: 'member.gone', vars: { name, channel } })),
     ];
@@ -159,11 +181,11 @@ function archiveLines(before: MailboxFile, after: MailboxFile): Line[] {
   const [a, b] = [before, after].map(f => (f as ProgrammeFile).archive);
   if (!b) return [];
   const days = (x: Obj) => x.keep_days ?? DEFAULTS.keep_days;
-  if (!a) return [{ sign: '+', key: 'archive.new', vars: { days: plain(days(b)), limit: plain(b.limit_gb), outbox: size(b.outbox_mb) } }];
+  if (!a) return [{ sign: '+', key: one('archive.new', days(b)), vars: { days: plain(days(b)), limit: plain(b.limit_gb), outbox: size(b.outbox_mb) } }];
   return [
     ...(a.public_key === b.public_key ? [] : [{ sign: '~', key: 'archive.key', vars: {} } as Line]),
     ...moved('archive.collector', a.collector_key, b.collector_key, keyName),
-    ...moved('archive.days', days(a), days(b), plain),
+    ...moved(one('archive.days', days(b)), days(a), days(b), plain),
     ...moved('archive.limit', a.limit_gb, b.limit_gb, plain),
     ...moved('archive.outbox', a.outbox_mb, b.outbox_mb, size),
   ];
@@ -208,14 +230,21 @@ export function takeOut(file: MailboxFile, edits: Edit[], index: number) {
   return replay(file, edits.filter((_, i) => i !== index));
 }
 
-/** The edits made over a file, over the one that git has now. Of the space, only the programmes that the person changed. */
+/**
+ * The edits made over a file, over the one that git has now. Of the space, only the programmes that the person changed.
+ * sooner: the channels where files would now be deleted sooner than in the file of now, to accept it again.
+ */
 export function rebase(old: MailboxFile, next: MailboxFile, edits: Edit[]) {
   const was = obj((old as ZoneFile).limits_mb);
-  return replay(next, edits.map(e => {
+  const done = replay(next, edits.map(e => {
     if (e.kind !== 'space.set') return e;
     const mine = Object.entries(e.limits_mb).filter(([p, mb]) => own(was, p) !== mb);
     return { ...e, limits_mb: { ...(next as ZoneFile).limits_mb, ...Object.fromEntries(mine) } };
   }));
+  const after = applyEdits(next, done.edits);
+  const hours = (file: MailboxFile, c: string) => obj(own((file as ProgrammeFile).channels, c)).keep_hours ?? DEFAULTS.keep_hours;
+  const both = 'file' in after ? Object.keys(obj((after.file as ProgrammeFile).channels)).filter(c => own((next as ProgrammeFile).channels, c)) : [];
+  return { ...done, sooner: 'file' in after ? both.filter(c => hours(after.file, c) < hours(next, c)) : [] };
 }
 
 /** A problem of another part says of which one. */
@@ -224,16 +253,20 @@ const said = ({ part, problem }: Found, mine: string): FormProblem => (part === 
 /** The most edits that the backend takes in one pull request. */
 const MOST_EDITS = 100;
 
-/** A pull request before it is asked for: its title, what each edit changes, and what stops it. */
 /** What a reviewer must not miss: the marks that titleOf puts before a title. */
 export const MARKS = ['new user', 'new key', 'can send', 'archive key'];
 export const marksOf = (title: string) => MARKS.filter(m => (/^(\[[a-z ]+\] )*/.exec(title)?.[0] ?? '').includes(`[${m}]`));
 
-export type Review = { title: string; items: Array<{ edit: Edit; lines: Line[] }>; problems: FormProblem[]; /** the edit that cannot be done */ failed?: number; changes: boolean };
-export function reviewOf(parts: Parts, part: string, edits: Edit[], identity?: Omit<Identity, 'part'>): Review {
+/** The marks of a title, for their texts: the first key of an archive is not another key. */
+const marksIn = (title: string, start?: MailboxFile) => marksOf(title).map(m => (m === 'archive key' && !(start as ProgrammeFile | undefined)?.archive ? 'archive first' : m));
+
+/** A pull request before it is asked for: its title, what each edit changes, and what stops it. */
+export type Review = { title: string; marks: string[]; items: Array<{ edit: Edit; lines: Line[] }>; problems: FormProblem[]; /** the edit that cannot be done */ failed?: number; changes: boolean };
+export function reviewOf(parts: Parts, part: string, edits: Edit[], identity?: Omit<Identity, 'part'>, unread: string[] = []): Review {
   const start = startFile(parts, part, identity);
   const title = edits.length ? titleOf(part, edits, start) : '';
-  if (!start) return { title, items: edits.map(edit => ({ edit, lines: [] })), problems: [{ key: 'form.noIdentity' }], changes: false };
+  const marks = marksIn(title, start);
+  if (!start) return { title, marks, items: edits.map(edit => ({ edit, lines: [] })), problems: [{ key: 'form.noIdentity' }], changes: false };
   let now = start;
   let failed: number | undefined;
   let stop: Problem | undefined;
@@ -249,9 +282,9 @@ export function reviewOf(parts: Parts, part: string, edits: Edit[], identity?: O
     now = done.file;
     return { edit, lines };
   });
-  const found: FormProblem[] = stop ? [stop] : blocking(parts, { ...parts, [part]: now }, part).map(p => said(p, part));
+  const found: FormProblem[] = stop ? [stop] : blocking(parts, start, now, unread).map(p => said(p, part));
   if (edits.length > MOST_EDITS) found.push({ key: 'form.tooManyEdits', vars: { most: MOST_EDITS } });
-  return { title, items, problems: found, failed, changes: failed === undefined && linesOf(start, now).length > 0 };
+  return { title, marks, items, problems: found, failed, changes: failed === undefined && linesOf(start, now).length > 0 };
 }
 
 // ---- the forms
@@ -266,7 +299,7 @@ const numbers = (c?: Obj): Field[] => [
 ];
 const sshField = (id: string, help: string): Field => ({ id, type: 'key', label: id, help, start: '' });
 
-function fieldsOf(kind: FormKind, file: MailboxFile, parts: Parts, target: Target, print: (key: string) => string): Field[] {
+function fieldsOf(kind: FormKind, file: MailboxFile, parts: Parts, target: Target, print: (key: string) => string, unread: string[]): Field[] {
   const data = file as ProgrammeFile;
   const users = Object.keys(obj(data.users));
   const channel = own(data.channels, target.channel ?? '');
@@ -318,11 +351,11 @@ function fieldsOf(kind: FormKind, file: MailboxFile, parts: Parts, target: Targe
     case 'space.set': {
       const limits = obj((file as ZoneFile).limits_mb);
       const given = (p: string) => { const { channels, outbox } = room(parts, p); return sizeText(channels + outbox); };
-      const without = Object.keys(parts).filter(p => p !== 'zone' && own(limits, p) === undefined);
+      const without = [...new Set([...Object.keys(parts), ...unread])].filter(p => p !== 'zone' && own(limits, p) === undefined);
       const asked = target.programme && own(limits, target.programme) === undefined && !without.includes(target.programme) ? target.programme : '';
       return [
-        ...Object.keys(limits).map((p): Field => ({ id: `limit:${p}`, type: 'gb', label: 'limit', vars: { programme: p, given: given(p) }, help: 'limit', start: gbText(limits[p]) })),
-        ...without.map((p): Field => ({ id: `limit:${p}`, type: 'gb', label: 'limit', vars: { programme: p, given: given(p) }, help: 'limitNone', start: '', optional: true })),
+        ...Object.keys(limits).map((p): Field => ({ id: `limit:${p}`, type: 'gb', label: 'limit', vars: { programme: p, given: given(p) }, help: unread.includes(p) ? 'limitUnread' : 'limit', start: gbText(limits[p]) })),
+        ...without.map((p): Field => ({ id: `limit:${p}`, type: 'gb', label: 'limit', vars: { programme: p, given: given(p) }, help: unread.includes(p) ? 'limitUnread' : 'limitNone', start: '', optional: true })),
         { id: 'programme', type: 'text', label: 'programme', help: 'programme', start: asked, optional: true },
         { id: 'programme_mb', type: 'gb', label: 'programme_mb', start: '', optional: true },
       ];
@@ -345,12 +378,16 @@ function goneOf(kind: FormKind, file: MailboxFile, target: Target): FormProblem 
   return undefined;
 }
 
+/** The files of some parts, for a sentence. */
+export const fileNames = (parts: string[]) => parts.map(p => `${p}.json`).join(', ');
+
 type Ready = FormModel & { file?: MailboxFile; start?: MailboxFile; parts: Parts };
-function open({ kind, parts, part, edits, target = {}, identity, unread, fingerprints }: FormInput): Ready {
+function open({ kind, parts, part, edits, target = {}, identity, unread = [], fingerprints }: FormInput): Ready {
   const vars: Vars = { part, name: target.user ?? '', channel: target.channel ?? '' };
   const start = startFile(parts, part, identity);
   const none = (gone: FormProblem): Ready => ({ variant: kind, vars, fields: [], gone, parts });
-  if (unread) return none({ key: 'form.unread' });
+  const bad = unread.filter(p => p === part || p === 'zone');
+  if (bad.length) return none({ key: 'form.unread', vars: { files: fileNames(bad) } });
   if (!start) return none({ key: 'form.noIdentity' });
   const done = applyEdits(start, edits);
   if ('problem' in done) return none(done.problem);
@@ -364,7 +401,7 @@ function open({ kind, parts, part, edits, target = {}, identity, unread, fingerp
     const found = own(fingerprints, user)?.[(obj(own((start as ProgrammeFile).users, user)).keys ?? []).indexOf(key)];
     return found ? ` · ${found}` : '';
   };
-  return { variant, vars, fields: fieldsOf(kind, file, now, target, print), file, start, parts: now };
+  return { variant, vars, fields: fieldsOf(kind, file, now, target, print, unread), file, start, parts: now };
 }
 
 /** The form of a change: its fields and where they start, over git and the edits of the basket. */
@@ -421,6 +458,7 @@ function fieldOf(kind: FormKind, found: Found, input: FormInput, v: Values): str
   const end = where.slice(where.lastIndexOf('.') + 1);
   if (kind === 'space.set') {
     if (key === 'limits.badName') return 'programme';
+    if (key === 'form.limitUnread') return `limit:${vars.name}`;
     const programme = found.part === 'zone' ? where.replace(/^limits_mb\./, '') : found.part;
     return programme === shown(v.programme.trim()) ? 'programme_mb' : `limit:${programme}`;
   }
@@ -458,13 +496,15 @@ type Ask = { after?: MailboxFile; parts: Parts; v: Values; blank: string[]; byFi
 
 /** The checks beside the form: each one is good while no rule that breaks it is broken. */
 function checksOf(kind: FormKind, input: FormInput, ready: Ready, a: Ask): Check[] {
-  const { part, target = {} } = input;
+  const { part, target = {}, unread = [] } = input;
+  const others = unread.filter(p => p !== part);
   const before = ready.file as ProgrammeFile;
   const check = (key: string, fields: string[], breaks: string[], vars?: Vars): Check => {
     const found = [...fields.flatMap(f => a.byField[f] ?? []), ...a.general].some(p => breaks.includes(p.key));
     const state = () => {
       if (fields.some(f => a.blank.includes(f))) return 'todo';
       if (found) return 'bad';
+      if (others.length && breaks.includes('key.otherProgramme')) return 'todo';
       return !a.after || (a.ownBad && breaks.some(b => TOGETHER.includes(b))) ? 'todo' : 'ok';
     };
     return { key, vars, state: state() };
@@ -521,19 +561,29 @@ function checksOf(kind: FormKind, input: FormInput, ready: Ready, a: Ask): Check
       return keyChecks('collector_key');
     case 'archive.set': {
       const old = obj(before.archive);
+      const inGit = !!(ready.start as ProgrammeFile).archive;
       const [days, limit] = [wholeOf(a.v.keep_days), wholeOf(a.v.limit_gb)];
       return [
         ...(before.archive ? [] : [check('pgp', ['public_key'], ['key.private', 'archive.badPublicKey']), ...keyChecks('collector_key')]),
         check('days', ['keep_days'], ['number.outOfRange']), check('limit', ['limit_gb'], ['number.outOfRange']), fits('outbox_mb', old.outbox_mb),
-        ...(before.archive && days < (old.keep_days ?? DEFAULTS.keep_days) ? [{ key: 'daysLess', state: 'warn' } as Check] : []),
+        // without --keep-days the backup server starts with 5 years, and a shorter time waits there for a person
+        ...(!inGit && days >= 1 && days < DEFAULTS.keep_days ? [{ key: 'daysSetup', vars: { days }, state: 'warn' } as Check] : []),
+        ...(inGit && days < (old.keep_days ?? DEFAULTS.keep_days) ? [{ key: 'daysLess', state: 'warn' } as Check] : []),
         ...(before.archive && limit > old.limit_gb ? [{ key: 'limitMore', state: 'warn' } as Check] : []),
       ];
     }
     case 'space.set': {
-      const names = ready.fields.filter(f => f.id.startsWith('limit:') && f.help === 'limit').map(f => f.id);
+      const names = ready.fields.filter(f => f.id.startsWith('limit:') && f.help !== 'limitNone').map(f => f.id);
       const limits = Object.values(obj((a.after as ZoneFile | undefined)?.limits_mb));
+      const given = check('allGiven', names, ['limits.over', 'quota.notWhole']);
+      const over = a.after ? Object.keys(obj((a.after as ZoneFile).limits_mb)).filter(p => overOf({ ...input.parts, zone: a.after! }, p)) : [];
+      const all_ = (): Check => {
+        if (given.state !== 'ok') return given;
+        if (over.length) return { key: 'overStill', vars: { programmes: over.join(', ') }, state: 'warn' };
+        return others.length ? { ...given, state: 'todo' } : given;
+      };
       return [
-        check('allGiven', names, ['limits.over', 'quota.notWhole']),
+        all_(),
         ...(limits.length && limits.every(n => Number.isSafeInteger(n)) ? [{ key: 'disk', vars: { total: sizeText(limits.reduce((x: number, n) => x + n, 0)) }, state: 'warn' } as Check] : []),
       ];
     }
@@ -562,7 +612,7 @@ export function checkForm(input: FormInput, typed: Values): Checked | undefined 
 
   const done = applyEdits(file, [edit]);
   const after = 'file' in done ? done.file : undefined;
-  const found: Found[] = 'problem' in done ? [{ part, problem: done.problem }] : blocking(input.parts, { ...input.parts, [part]: done.file }, part);
+  const found: Found[] = 'problem' in done ? [{ part, problem: done.problem }] : blocking(input.parts, start, done.file, input.unread ?? []);
   const worse = 'problem' in done ? found : fresh(found, all(ready.parts));
   const byField: Record<string, FormProblem[]> = {};
   const general: FormProblem[] = [];
@@ -580,9 +630,10 @@ export function checkForm(input: FormInput, typed: Values): Checked | undefined 
   const ownBad = found.some(f => f.part === part && !TOGETHER.includes(f.problem.key));
   const full = !blank.length && !twice && lines.length > 0;
   const total = after ? linesOf(start, after).length > 0 : false;
+  const title = titleOf(part, [edit], file);
   return {
-    edit, lines, byField, general, blank,
-    title: titleOf(part, [edit], file),
+    edit, lines, byField, general, blank, title,
+    marks: marksIn(title, file),
     checks: checksOf(kind, input, ready, { after, parts: input.parts, v, blank, byField, general, ownBad }),
     confirm: confirmOf(ready.variant, input, file as ProgrammeFile, v),
     canAdd: full && !worse.length,

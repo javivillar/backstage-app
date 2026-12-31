@@ -10,9 +10,9 @@ import { EditForm } from './EditForm';
 const asked = jest.fn();
 const added = jest.fn();
 const cancelled = jest.fn();
-type Props = { kind: FormKind; target?: Target; part?: string; parts?: Parts; edits?: Edit[]; writable?: boolean };
-const element = ({ kind, target, part = kind === 'space.set' ? 'zone' : 'sirtap', parts = formParts(), edits = [], writable = true }: Props) => (
-  <EditForm parts={parts} part={part} edits={edits} kind={kind} target={target} writable={writable} onAsk={asked} onAdd={added} onCancel={cancelled} />
+type Props = { kind: FormKind; target?: Target; part?: string; parts?: Parts; edits?: Edit[]; writable?: boolean; known?: boolean; busy?: boolean; unread?: string[] };
+const element = ({ kind, target, part = kind === 'space.set' ? 'zone' : 'sirtap', parts = formParts(), edits = [], writable = true, known = true, busy, unread }: Props) => (
+  <EditForm parts={parts} part={part} edits={edits} kind={kind} target={target} writable={writable} known={known} busy={busy} unread={unread} onAsk={asked} onAdd={added} onCancel={cancelled} />
 );
 const show = (p: Props) => renderInTestApp(element(p));
 const type = (label: string | RegExp, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -194,7 +194,7 @@ describe('the focus', () => {
       <>
         <h1>Channels</h1>
         {(stays || !open) && opener}
-        {open && <EditForm parts={formParts()} part="sirtap" edits={[]} kind="user.add" writable onAsk={asked} onAdd={added} onCancel={() => setOpen(false)} />}
+        {open && <EditForm parts={formParts()} part="sirtap" edits={[]} kind="user.add" writable known onAsk={asked} onAdd={added} onCancel={() => setOpen(false)} />}
       </>
     );
   };
@@ -223,9 +223,87 @@ it('is sent with the keyboard, and only when it is good', async () => {
 });
 
 it('has no form over a file that cannot be read', async () => {
-  render(<EditForm parts={formParts()} part="sirtap" edits={[]} kind="user.add" writable unread onAsk={asked} onAdd={added} onCancel={cancelled} />);
-  expect(screen.getByRole('alert')).toHaveTextContent('cannot be read');
+  render(<EditForm parts={formParts()} part="sirtap" edits={[]} kind="user.add" writable known unread={['sirtap', 'cistest']} onAsk={asked} onAdd={added} onCancel={cancelled} />);
+  expect(screen.getByRole('alert')).toHaveTextContent('Cannot be read: sirtap.json');
+  expect(screen.getByRole('alert')).not.toHaveTextContent('cistest');
   expect(screen.queryByRole('textbox')).toBeNull();
+});
+
+it('with others in the basket, what it shows is this change and not the pull request', async () => {
+  await show({ kind: 'user.remove', target: { user: 'edge' }, edits: [{ kind: 'channel.change', name: 'orders', keep_hours: 80 }] });
+  expect(screen.getByRole('heading', { name: 'This change' })).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'What the pull request says' })).toBeNull();
+});
+
+it('says why an old problem of a field that nobody touched stops it', async () => {
+  const parts = formParts();
+  parts.sirtap.channels!.orders.max_file_mb = 5;
+  await show({ kind: 'channel.change', target: { channel: 'orders' }, parts });
+  type('Files stay (hours)', '80');
+  expect(button('Open the pull request')).toBeDisabled();
+  expect(screen.getByRole('alert')).toHaveTextContent('Largest file (MB): It has to be a whole number from 100 to 1024');
+  expect(screen.getByText(/It cannot be sent yet: the notice above says why/)).toBeInTheDocument();
+  type('Largest file (MB)', '6');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByLabelText('Largest file (MB)')).toHaveAccessibleDescription(/from 100 to 1024/);
+  type('Largest file (MB)', '100');
+  expect(button('Open the pull request')).toBeEnabled();
+});
+
+it('waits while another pull request is being opened, and says it', async () => {
+  const { container } = await show({ kind: 'user.key.add', target: { user: 'edge' }, busy: true });
+  type('Public key', KEYS.fresh);
+  expect(button('Open the pull request')).toBeDisabled();
+  expect(button('Add and go on editing')).toBeDisabled();
+  expect(screen.getByText(/Another pull request is being opened/)).toBeInTheDocument();
+  fireEvent.submit(container.querySelector('form')!);
+  expect(asked).not.toHaveBeenCalled();
+});
+
+it('makes no new programme while git does not answer', async () => {
+  await show({ kind: 'archive.set', parts: {}, known: false });
+  expect(screen.queryByRole('textbox')).toBeNull();
+  expect(screen.getByRole('alert')).toHaveTextContent('Git does not answer now');
+});
+
+const typeUser = () => {
+  type('User name', 'ana');
+  type('Public key', KEYS.fresh);
+};
+const stillThere = () => {
+  expect(screen.getByLabelText('User name')).toHaveValue('ana');
+  click('Open the pull request');
+  expect(asked).toHaveBeenCalledWith({ kind: 'user.add', name: 'ana', keys: [KEYS.fresh] });
+};
+it.each([['the files', true], ['the files and the right to write', false]])('keeps what was typed while %s are missing for a moment', async (_, writable) => {
+  const { rerender } = render(element({ kind: 'user.add' }));
+  typeUser();
+  rerender(element({ kind: 'user.add', parts: {}, known: false, writable }));
+  expect(screen.getByLabelText('User name')).toHaveValue('ana');
+  expect(screen.getByRole('alert')).toHaveTextContent('What you typed is kept');
+  expect(button('Open the pull request')).toBeDisabled();
+  expect(button('Add and go on editing')).toBeDisabled();
+  rerender(element({ kind: 'user.add' }));
+  stillThere();
+});
+it('shows nothing while the right to write is missing, and has what was typed when it is back', async () => {
+  const { rerender, container } = render(element({ kind: 'user.add' }));
+  typeUser();
+  rerender(element({ kind: 'user.add', writable: false }));
+  expect(container).toBeEmptyDOMElement();
+  rerender(element({ kind: 'user.add' }));
+  stillThere();
+});
+it('a reader sees no form either while git does not answer', async () => {
+  const { container } = render(element({ kind: 'user.add', parts: {}, known: false, writable: false }));
+  expect(container).toBeEmptyDOMElement();
+});
+
+it('says which GB each size is', async () => {
+  await show({ kind: 'archive.set' });
+  expect(screen.getByLabelText('Space on the backup server (GB)')).toHaveAccessibleDescription(/1 GB is 1024 MB/);
+  expect(screen.getByText(/^In the outbox 1 GB is 1000 MB/)).toBeInTheDocument();
+  expect(screen.queryByText(/1 GB is 1000 MB here/)).toBeNull();
 });
 
 it('is in Spanish too', async () => {

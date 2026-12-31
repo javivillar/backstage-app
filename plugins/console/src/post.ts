@@ -17,7 +17,9 @@ export function useClusterPost() {
   return async (path: string, body: Record<string, unknown>): Promise<PostAnswer> => {
     const res = await fetch(`${await discovery.getBaseUrl('cluster')}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const answer = await res.json().catch(() => ({}));
-    if (!res.ok) throw new PostError(answer.error ?? `${res.status} ${res.statusText}`, res.status, answer);
+    // an error that Backstage makes by itself is { error: { name, message } }
+    const said = typeof answer.error === 'string' ? answer.error : answer.error?.message;
+    if (!res.ok) throw new PostError(said || `${res.status} ${res.statusText}`, res.status, answer);
     return answer as PostAnswer;
   };
 }

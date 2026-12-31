@@ -121,6 +121,58 @@ describe('what is wrong, and where', () => {
     expect(state(check(input('user.add'), { name: 'BAD', key: KEYS.trial }), 'keyFree')).toBe('todo');
     expect(state(check(input('channel.change', { channel: 'orders' }), { quota_mb: '' }), 'fits')).toBe('todo');
   });
+  it('a new archive of less than 5 years says what the backup server needs', () => {
+    const parts: Parts = formParts();
+    delete parts.sirtap;
+    const days = (keep_days: string, more: Partial<FormInput> = {}) => check(input('archive.set', undefined, { parts, ...more }), { keep_days }).checks.filter(c => c.key.startsWith('days')).slice(1);
+    expect(days('30')).toEqual([{ key: 'daysSetup', vars: { days: 30 }, state: 'warn' }]);
+    expect([days('1825'), days('0'), days('')]).toEqual([[], [], []]);
+    // one that is only in the basket is still new for the backup server
+    const edits: Edit[] = [{ kind: 'archive.set', public_key: pgp('n'), collector_key: KEYS.fresh, keep_days: 1825, limit_gb: 10, outbox_mb: 2000 }];
+    expect(days('30', { edits })).toEqual([{ key: 'daysSetup', vars: { days: 30 }, state: 'warn' }]);
+    expect(days('30', { parts: formParts() })).toEqual([{ key: 'daysLess', state: 'warn' }]);
+  });
+  describe('the space of a programme whose file cannot be read', () => {
+    const parts = () => { const { cistest: _, ...rest } = formParts(); return rest as Parts; };
+    const space = (v: Values) => check(input('space.set', undefined, { parts: parts(), unread: ['cistest'] }), v);
+    it('is not known, and not 0', () => {
+      expect(formOf(input('space.set', undefined, { parts: parts(), unread: ['cistest'] })).fields[1]).toMatchObject({ id: 'limit:cistest', help: 'limitUnread' });
+      expect(['45', '40'].map(gb => state(space({ 'limit:sirtap': gb }), 'allGiven'))).toEqual(['todo', 'todo']);
+      expect(state(space({ 'limit:cistest': '19' }), 'allGiven')).toBe('todo');
+    });
+    it('cannot go down, and can go up', () => {
+      expect(space({ 'limit:cistest': '19' })).toMatchObject({ canAsk: false, byField: { 'limit:cistest': [{ key: 'form.limitUnread', vars: { name: 'cistest' } }] } });
+      expect(space({ 'limit:cistest': '21' })).toMatchObject({ canAsk: true });
+      const edit: Edit = { kind: 'space.set', limits_mb: { sirtap: 40000, cistest: 19000 } };
+      expect(reviewOf(parts(), 'zone', [edit], undefined, ['cistest']).problems).toEqual([{ key: 'form.limitUnread', vars: { name: 'cistest' } }]);
+    });
+    it('nor is it known that nobody there has a key', () => expect(state(check(input('user.key.add', { user: 'edge' }, { parts: parts(), unread: ['cistest'] }), { key: KEYS.fresh }), 'keyFree')).toBe('todo'));
+  });
+  describe('a programme that has less space than it has given out', () => {
+    const parts = () => { const p = formParts(); p.zone.limits_mb.sirtap = 30000; return p; };
+    const space = (v: Values) => check(input('space.set', undefined, { parts: parts() }), v);
+    it('cannot go down more', () => {
+      expect(space({ 'limit:sirtap': '29' })).toMatchObject({ canAsk: false, byField: { 'limit:sirtap': [{ key: 'limits.over' }] } });
+      expect(state(space({ 'limit:sirtap': '29' }), 'allGiven')).toBe('bad');
+      expect(keysOf(reviewOf(parts(), 'zone', [{ kind: 'space.set', limits_mb: { sirtap: 29000, cistest: 20000 } }]).problems)).toEqual(['limits.over']);
+    });
+    it('can go up a little, or stay, and there is no green check', () => {
+      for (const v of [{ 'limit:sirtap': '31' }, { 'limit:cistest': '21' }] as Values[]) {
+        const c = space(v);
+        expect(c.canAsk).toBe(true);
+        expect(c.checks.find(x => x.key === 'overStill')).toEqual({ key: 'overStill', vars: { programmes: 'sirtap' }, state: 'warn' });
+        expect(state(c, 'allGiven')).toBeUndefined();
+      }
+    });
+  });
+  it('says one hour and one day', () => {
+    const one = (e: Edit) => reviewOf(formParts(), 'sirtap', [e]).items[0].lines.map(l => l.key);
+    expect(one({ kind: 'channel.change', name: 'orders', keep_hours: 1 })).toEqual(['channel.hours.one']);
+    expect(one({ kind: 'channel.add', name: 'x', quota_mb: 1000, keep_hours: 1, members: {} })).toEqual(['channel.new.one']);
+    expect(one({ kind: 'archive.set', keep_days: 1 })).toEqual(['archive.days.one']);
+    const { archive: _, channels: __, ...none } = formParts().sirtap;
+    expect(reviewOf({ ...formParts(), sirtap: none }, 'sirtap', [{ kind: 'archive.set', public_key: pgp('n'), collector_key: KEYS.fresh, keep_days: 1, limit_gb: 1, outbox_mb: 2000 }]).items[0].lines.map(l => l.key)).toEqual(['archive.new.one']);
+  });
   it('says how much is free, with what the channel has already', () => {
     const c = check(input('channel.change', { channel: 'orders' }));
     expect(c.checks.find(x => x.key === 'fits')).toEqual({ key: 'fits', state: 'ok', vars: { part: 'sirtap', free: '17 GB' } });
@@ -163,7 +215,7 @@ describe('over the basket', () => {
     expect(formOf(input(kind, target, { edits: [edit] }))).toMatchObject({ gone: { key }, fields: [] });
     expect(checkForm(input(kind, target, { edits: [edit] }), {})).toBeUndefined();
   });
-  it('has no form over a file that cannot be read', () => expect(formOf(input('user.add', undefined, { unread: true }))).toMatchObject({ gone: { key: 'form.unread' }, fields: [] }));
+  it('has no form over a file that cannot be read', () => expect(formOf(input('user.add', undefined, { unread: ['sirtap'] }))).toMatchObject({ gone: { key: 'form.unread' }, fields: [] }));
   it('names a key also by its fingerprint, that follows it when another one goes', () => {
     const edits: Edit[] = [{ kind: 'user.key.remove', name: 'core', index: 0, key: KEYS.core }];
     const [, option] = formOf(input('user.key.remove', { user: 'core' }, { edits, fingerprints: { core: ['SHA256:one', 'SHA256:two'] } })).fields[0].options!;
@@ -211,6 +263,10 @@ describe('the review', () => {
   });
   it('has the title of the backend, with what a reviewer must not miss', () => {
     const titles = (...edits: Edit[]) => { const { title } = reviewOf(formParts(), 'sirtap', edits); return [title, marksOf(title)]; };
+    const first: Edit = { kind: 'archive.set', public_key: pgp('n'), collector_key: KEYS.fresh, keep_days: 30, limit_gb: 1, outbox_mb: 2000 };
+    const { archive: _, channels: __, ...none } = formParts().sirtap;
+    expect(reviewOf({ ...formParts(), sirtap: none }, 'sirtap', [first]).marks).toEqual(['archive first']);
+    expect(reviewOf(formParts(), 'sirtap', [{ kind: 'archive.set', public_key: pgp('new') }]).marks).toEqual(['archive key']);
     expect(titles({ kind: 'user.key.add', name: 'edge', key: KEYS.fresh })).toEqual(['[new key] nato/landing sirtap: Add a key to edge', ['new key']]);
     expect(titles({ kind: 'archive.set', public_key: pgp('new') })).toEqual(['[archive key] nato/landing sirtap: Change the archive', ['archive key']]);
     expect(titles({ kind: 'user.add', name: 'ana', keys: [KEYS.fresh], channels: { orders: 'w' } }, { kind: 'user.key.add', name: 'edge', key: KEYS.other })).toEqual(['[new user] [new key] [can send] nato/landing sirtap: 2 changes', ['new user', 'new key', 'can send']]);
@@ -237,7 +293,7 @@ describe('the review', () => {
     expect(keys({ kind: 'channel.change', name: 'orders', max_file_mb: 100, keep_hours: 72 })).toEqual([]);
     expect(keys({ kind: 'channel.add', name: 'n', quota_mb: 1, members: { edge: 'w' } })).toEqual(['+channel.new', '+member.new.w']);
     expect(keys({ kind: 'channel.remove', name: 'orders' })).toEqual(['-channel.gone']);
-    expect(keys({ kind: 'archive.set', public_key: 'x', collector_key: 'y', keep_days: 1, limit_gb: 1, outbox_mb: 1 })).toEqual(['~archive.key', '~archive.collector', '~archive.days', '~archive.limit', '~archive.outbox']);
+    expect(keys({ kind: 'archive.set', public_key: 'x', collector_key: 'y', keep_days: 1, limit_gb: 1, outbox_mb: 1 })).toEqual(['~archive.key', '~archive.collector', '~archive.days.one', '~archive.limit', '~archive.outbox']);
     expect(editName({ kind: 'member.remove', channel: 'orders', name: 'edge' })).toEqual({ key: 'member.remove', vars: { name: 'edge', channel: 'orders' } });
   });
 });
@@ -258,7 +314,13 @@ describe('edits over another file', () => {
     next.users!.core.keys = [KEYS.other, KEYS.core, KEYS.core2];
     expect(rebase(formParts().sirtap, next, [gone(KEYS.core, 0)]).edits).toEqual([gone(KEYS.core, 1)]);
     next.users!.core.keys = [KEYS.other, KEYS.core2];
-    expect(rebase(formParts().sirtap, next, [gone(KEYS.core, 0)])).toEqual({ edits: [], lost: [gone(KEYS.core, 0)] });
+    expect(rebase(formParts().sirtap, next, [gone(KEYS.core, 0)])).toEqual({ edits: [], lost: [gone(KEYS.core, 0)], sooner: [] });
+  });
+  it('says where the files would now go sooner than in the new file', () => {
+    const next = formParts().sirtap;
+    next.channels!.orders.keep_hours = 96;
+    const hours = (keep_hours: number): Edit => ({ kind: 'channel.change', name: 'orders', keep_hours });
+    expect([80, 96, 120].map(h => rebase(formParts().sirtap, next, [hours(h)]).sooner)).toEqual([['orders'], [], []]);
   });
   it('keeps the space that somebody else gave', () => {
     const next = { ...formParts().zone, limits_mb: { sirtap: 40000, cistest: 25000, a400m: 1000 } };

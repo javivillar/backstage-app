@@ -5,7 +5,7 @@ import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { type FormEvent, type ReactNode, useState } from 'react';
+import { type FormEvent, type ReactNode, useRef, useState } from 'react';
 import { useI18n } from '../../i18n';
 import { type Checked, checkForm, type Field, type FormInput, type FormKind, formOf, isPrivate, mbOf, startFile, type Target, type Values } from '../../mailboxForms';
 import { MONO } from '../../theme/consoleTheme';
@@ -20,8 +20,12 @@ type Props = {
   writable: boolean;
   /** which mailbox it is, for one that has no file yet */
   identity?: Omit<Identity, 'part'>;
-  /** useBasket().unread(part): git has the file, or the one of the zone, and it cannot be read */
-  unread?: boolean;
+  /** useBasket().unread: the parts whose file in git cannot be read */
+  unread?: string[];
+  /** useBasket().known: false while git does not answer. What was typed is kept until it does */
+  known: boolean;
+  /** something is being sent (useBasket().sending): nothing can be added until it ends */
+  busy?: boolean;
   /** of the users of this part, as the backend gives them */
   fingerprints?: Record<string, string[]>;
   /** open the pull request, or review it when the basket has something */
@@ -67,34 +71,36 @@ const Input = ({ field, vars, value, errors, refused, onChange, onLeave }: Input
 };
 
 /** What comes out of the form: the pull request, the checks, and the buttons. */
-const Outcome = ({ checked, path, accepted, more, alone, onAdd, onCancel }: { checked: Checked; path: string; accepted: boolean; more: boolean; alone: boolean; onAdd: () => void; onCancel: () => void }) => {
+const Outcome = ({ checked, old, path, accepted, more, alone, wait, onAdd, onCancel }: { checked: Checked; /** what is wrong since before in fields that nobody touched */ old: string[]; path: string; accepted: boolean; more: boolean; alone: boolean; /** why it cannot be sent at this moment */ wait?: string; onAdd: () => void; onCancel: () => void }) => {
   const { t } = useI18n();
-  const { title, lines, checks, canAdd, canAsk, general } = checked;
+  const { title, marks, lines, checks, canAdd, canAsk, general } = checked;
   const good = more ? canAdd : canAsk;
-  const next = choose<string>([[!lines.length, 'mbf.nothing'], [!good && !(canAdd && !alone), 'mbf.correct'], [!accepted, 'mbf.accept']], 'mbf.approve');
+  const stops = general.length > 0 || old.length > 0;
+  const next = choose<string>([[!!wait, wait!], [!lines.length, 'mbf.nothing'], [!good && stops, 'mbf.why'], [!good, 'mbf.correct'], [!accepted, 'mbf.accept']], 'mbf.approve');
   return (
     <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2 }}>
-      <Section title={t('mbf.says')}>
+      <Section title={t(more ? 'mbf.this' : 'mbf.says')}>
         <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1.25 }}>
-          <PullTitle title={title} path={path} />
+          <PullTitle title={title} marks={marks} path={path} />
           <Lines lines={lines} />
         </Box>
       </Section>
       <Section title={t('mbf.checks')}>
         <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 1.25 }}>
           <Checks list={checks} />
-          {general.length > 0 && (
+          {stops && (
             <Say tone="neg" stops title={t('mbf.stops')}>
-              <Problems list={general} />
+              {general.length > 0 && <Problems list={general} />}
+              {old.length > 0 && <Box component="ul" sx={{ m: 0, pl: 2.5 }}>{old.map(x => <li key={x}>{x}</li>)}</Box>}
               {canAdd && !alone && <span>{t('mbf.stops.add')}</span>}
             </Say>
           )}
           <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-            <Button type="submit" variant="contained" disabled={!good || !accepted}>
+            <Button type="submit" variant="contained" disabled={!good || !accepted || !!wait}>
               {t(more ? 'mbf.askMore' : 'mbf.ask')}
             </Button>
             {!alone && (
-              <Button variant="outlined" disabled={!canAdd || !accepted} onClick={onAdd}>
+              <Button variant="outlined" disabled={!canAdd || !accepted || !!wait} onClick={onAdd}>
                 {t('mbf.add')}
               </Button>
             )}
@@ -111,15 +117,15 @@ const Outcome = ({ checked, path, accepted, more, alone, onAdd, onCancel }: { ch
   );
 };
 
-const Form = ({ parts, part, edits, kind, target, identity, unread, fingerprints, onAsk, onAdd, onCancel }: Props) => {
+/** What a person did in the form. It is kept apart from it, so that it is still there when git answers again. */
+type Kept = { typed: Values; left: Record<string, boolean>; refused: Record<string, boolean>; /** the change that was accepted: another one has to be accepted again */ accepted: string };
+const NOTHING: Kept = { typed: {}, left: {}, refused: {}, accepted: '' };
+
+const Form = ({ parts, part, edits, kind, target, identity, unread, fingerprints, known, busy, onAsk, onAdd, onCancel, kept, keep }: Props & { kept: Kept; keep: (change: (k: Kept) => Kept) => void }) => {
   const { t } = useI18n();
   const problem = useProblemText();
   const here = useFocusHere();
-  const [typed, setTyped] = useState<Values>({});
-  const [left, setLeft] = useState<Record<string, boolean>>({});
-  const [refused, setRefused] = useState<Record<string, boolean>>({});
-  /** the change that was accepted: another one has to be accepted again */
-  const [accepted, setAccepted] = useState('');
+  const { typed, left, refused, accepted } = kept;
 
   const input: FormInput = { kind, parts, part, edits, target, identity, unread, fingerprints };
   const { variant, vars, fields, gone } = formOf(input);
@@ -148,20 +154,21 @@ const Form = ({ parts, part, edits, kind, target, identity, unread, fingerprints
   const change = (id: string, text: string) => {
     // a private key is not kept, not even here
     const no = isPrivate(text);
-    setRefused(r => ({ ...r, [id]: no }));
-    setTyped(v => ({ ...v, [id]: no ? '' : text }));
+    keep(k => ({ ...k, refused: { ...k.refused, [id]: no }, typed: { ...k.typed, [id]: no ? '' : text } }));
   };
   const errors = (f: Field) => [
     ...(typed[f.id] === undefined ? [] : (checked.byField[f.id] ?? []).map(problem)),
     ...(checked.blank.includes(f.id) && (left[f.id] || typed[f.id] !== undefined) ? [t('mbf.blank')] : []),
   ].filter((x, i, all) => all.indexOf(x) === i);
+  const old = fields.filter(f => typed[f.id] === undefined).flatMap(f => (checked.byField[f.id] ?? []).map(p => `${t(`mbf.f.${f.label}`, { ...vars, ...f.vars })}: ${problem(p)}`));
+  const wait = choose<string | undefined>([[!known, 'mbf.heldWhy'], [busy, 'mbf.wait']], undefined);
   const alone = part === 'zone';
   const more = !alone && edits.length > 0;
   const mark = JSON.stringify(checked.edit);
   const yes = !checked.confirm || accepted === mark;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (yes && (more ? checked.canAdd : checked.canAsk)) onAsk(checked.edit);
+    if (!wait && yes && (more ? checked.canAdd : checked.canAsk)) onAsk(checked.edit);
   };
   const { zone, program } = startFile(parts, part, identity)!;
   return frame(
@@ -170,25 +177,49 @@ const Form = ({ parts, part, edits, kind, target, identity, unread, fingerprints
         <Section title={title}>
           <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2 }}>
             <Typography color="text.secondary">{t(`mbf.i.${variant}`, vars)}</Typography>
+            {!known && <Say tone="warn" stops title={t('mbf.held')}>{t('mbf.heldWhy')}</Say>}
             {fields.map(f => (
-              <Input key={f.id} field={f} vars={vars} value={typed[f.id] ?? f.start} errors={errors(f)} refused={!!refused[f.id]} onChange={text => change(f.id, text)} onLeave={() => setLeft(l => ({ ...l, [f.id]: true }))} />
+              <Input key={f.id} field={f} vars={vars} value={typed[f.id] ?? f.start} errors={errors(f)} refused={!!refused[f.id]} onChange={text => change(f.id, text)} onLeave={() => keep(k => ({ ...k, left: { ...k.left, [f.id]: true } }))} />
             ))}
             {fields.some(f => f.type === 'gb') && (
               <Typography variant="caption" color="text.secondary">
-                {t('mbf.gb')}
+                {t(kind === 'archive.set' ? 'mbf.gb.outbox' : 'mbf.gb')}
               </Typography>
             )}
             <Say tone={checked.confirm ? 'warn' : 'info'}>
               <span>{t(`mbf.e.${variant}`, vars)}</span>
-              {checked.confirm && <FormControlLabel control={<Checkbox size="small" color="default" checked={accepted === mark} onChange={e => setAccepted(e.target.checked ? mark : '')} sx={{ color: 'inherit' }} />} label={t(`mbf.ok.${checked.confirm}`, vars)} />}
+              {checked.confirm && <FormControlLabel control={<Checkbox size="small" color="default" checked={accepted === mark} onChange={e => keep(k => ({ ...k, accepted: e.target.checked ? mark : '' }))} sx={{ color: 'inherit' }} />} label={t(`mbf.ok.${checked.confirm}`, vars)} />}
             </Say>
           </Box>
         </Section>
-        <Outcome checked={checked} path={filePath(zone, program, part)} accepted={yes} more={more} alone={alone} onAdd={() => onAdd(checked.edit)} onCancel={onCancel} />
+        <Outcome checked={checked} old={old} wait={wait} path={filePath(zone, program, part)} accepted={yes} more={more} alone={alone} onAdd={() => onAdd(checked.edit)} onCancel={onCancel} />
       </TwoColumns>
     </form>,
   );
 };
 
+const NoGit = ({ onCancel }: { onCancel: () => void }) => {
+  const { t } = useI18n();
+  const here = useFocusHere();
+  return (
+    <Box ref={here} tabIndex={-1} role="region" aria-label={t('mbf.held')} sx={{ outline: 'none', display: 'grid', gap: 1.5, justifyItems: 'start' }}>
+      <Say tone="warn" stops title={t('mbf.held')}>{t('mbf.heldNew')}</Say>
+      <Button variant="outlined" onClick={onCancel}>{t('mbf.cancel')}</Button>
+    </Box>
+  );
+};
+
+/** Git is read every minute. While it does not answer, the form stays over the last files, and nothing can be sent. */
+const Keeper = (props: Props) => {
+  const { known, writable } = props;
+  const [kept, keep] = useState<Kept>(NOTHING);
+  const last = useRef<Props>();
+  if (known && writable) last.current = props;
+  // a reader never had one; who had one and does not know now if it may still write, keeps it
+  if (!writable && (known || !last.current)) return null;
+  if (!last.current) return <NoGit onCancel={props.onCancel} />;
+  return <Form {...last.current} known={known} busy={props.busy} onCancel={props.onCancel} kept={kept} keep={keep} />;
+};
+
 /** One change of a mailbox: its fields, its checks and what the pull request will say. Nothing for who may only read. */
-export const EditForm = (props: Props) => (props.writable ? <Form key={JSON.stringify([props.part, props.kind, props.target])} {...props} /> : null);
+export const EditForm = (props: Props) => <Keeper key={JSON.stringify([props.part, props.kind, props.target])} {...props} />;

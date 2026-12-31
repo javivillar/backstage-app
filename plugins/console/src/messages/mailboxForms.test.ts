@@ -20,6 +20,14 @@ it('is in both languages, with the same values', () => {
     expect(MESSAGES[key]).toBe(MAILBOX_FORMS[key]);
   }
 });
+it('has the text of one hour and of one day', () => {
+  for (const key of ['channel.new', 'channel.hours', 'archive.new', 'archive.days']) {
+    const { en, es } = MAILBOX_FORMS[`mbf.l.${key}.one`] ?? {};
+    // the names of the values do not count
+    const words = [en, es].map(x => x?.replace(/\{\w+\}/g, ''));
+    expect([key, ...words]).toEqual([key, expect.stringMatching(/ (hour|day)\b/), expect.stringMatching(/ (hora|día)(?!\p{L})/u)]);
+  }
+});
 it('has every text that the forms name', () => {
   const read = (f: string) => readFileSync(join(__dirname, '..', f), 'utf8');
   const all = ['mailboxForms.ts', 'components/mailbox/EditForm.tsx', 'components/mailbox/Basket.tsx', 'components/mailbox/Connect.tsx', 'components/mailbox/formParts.tsx'].map(read).join('\n');

@@ -5,7 +5,7 @@ import Warning from '@mui/icons-material/Warning';
 import Box from '@mui/material/Box';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../i18n';
-import { type Check, type FormProblem, type Line, marksOf, sizeText } from '../../mailboxForms';
+import { type Check, type FormProblem, type Line, sizeText } from '../../mailboxForms';
 import { useRq } from '../../theme/consoleTheme';
 import { Id } from '../ui';
 
@@ -112,9 +112,8 @@ export const Checks = ({ list }: { list: Check[] }) => {
 };
 
 /** The title of the pull request, as the backend writes it (always in English), what its marks mean, and the file that it changes. */
-export const PullTitle = ({ title, path }: { title: string; path: string }) => {
+export const PullTitle = ({ title, marks, path }: { title: string; marks: string[]; path: string }) => {
   const { t } = useI18n();
-  const marks = marksOf(title);
   return (
     <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 0.5 }}>
       <Box component="b" lang="en" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{title}</Box>

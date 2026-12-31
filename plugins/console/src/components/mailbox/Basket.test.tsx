@@ -9,11 +9,13 @@ import { BasketBar, BasketProvider, baskets, BasketReview, type GitParts, useBas
 
 const PATH = '/console/infrastructure/mailboxes/nato/landing';
 const KEY: Edit = { kind: 'user.key.add', name: 'edge', key: KEYS.fresh };
+const HOURS_BACK: Edit = { kind: 'channel.change', name: 'orders', keep_hours: 20 };
 const HOURS: Edit = { kind: 'channel.change', name: 'orders', keep_hours: 80 };
 const SPACE: Edit = { kind: 'space.set', limits_mb: { sirtap: 45000, cistest: 20000 } };
 const ARCHIVE: Edit = { kind: 'archive.set', keep_days: 30, limit_gb: 100, outbox_mb: 5000, public_key: pgp('new'), collector_key: KEYS.fresh };
 const PULL = { number: 12, title: 'console: x', url: 'https://github.com/x/pull/12', branch: 'console/mailbox-nato-landing-sirtap-1', created: '2026-12-31T10:00:00Z', part: 'sirtap' };
 
+let taken: boolean | undefined;
 let posts: Array<{ url: string; body: any }> = [];
 let answer: () => Promise<Response>;
 const reload = jest.fn();
@@ -28,6 +30,8 @@ const Tools = () => {
       <output aria-label="address">{at.pathname + at.search}</output>
       <button onClick={() => b.add('sirtap', KEY)}>add key</button>
       <button onClick={() => b.add('sirtap', HOURS)}>add hours</button>
+      <button onClick={() => { taken = b.add('cistest', { kind: 'channel.change', name: 'exchange', keep_hours: 80 }); }}>add to cistest</button>
+      <output aria-label="sending">{b.sending ?? 'nothing'}</output>
       <button onClick={() => b.ask('sirtap', KEY)}>ask key</button>
       <button onClick={() => b.ask('zone', SPACE)}>ask space</button>
       <button onClick={() => b.ask('sirtap', ARCHIVE)}>ask archive</button>
@@ -218,14 +222,68 @@ describe('when it cannot be sent', () => {
     expect(alert).not.toHaveTextContent('some cause');
     expect(baskets.get(PATH)!.sirtap.edits).toEqual([KEY]);
   });
-  it('can look again after a refusal, as what is shown may be a minute old', async () => {
+  it('can look again after a refusal', async () => {
     answer = async () => new Response('{"code":"changed","error":"x"}', { status: 409 });
     await show();
     click('ask key');
-    expect(await screen.findByRole('alert')).toHaveTextContent('up to a minute old');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Somebody changed the files of the mailbox at the same time');
+    expect(screen.getByRole('alert')).not.toHaveTextContent('minute');
     reload.mockReset();
     click('Look again');
     expect(reload).toHaveBeenCalledTimes(1);
+  });
+  it.each<[string, () => Response]>([
+    ['a 200 without a pull request', () => new Response('{"message":"ok"}')],
+    ['a 200 with a pull request without its number', () => new Response('{"pull":{}}')],
+    ['a 200 that is not of the backend', () => new Response('<html>')],
+    ['a 502 of somebody in the middle', () => new Response('<html>', { status: 502 })],
+    ['a 500 with an error of Backstage', () => new Response('{"error":{"name":"Error","message":"socket hang up"}}', { status: 500 })],
+  ])('%s: it is not known whether it was opened', async (_, what) => {
+    answer = async () => what();
+    await show();
+    click('ask key');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('It may have been opened or not');
+    expect(alert).not.toHaveTextContent('was not opened');
+    expect(baskets.get(PATH)!.sirtap.edits).toEqual([KEY]);
+    expect(screen.queryByText(/Pull request #/)).toBeNull();
+  });
+  it('has words for edits that are too large to send', async () => {
+    answer = async () => new Response('{"error":{"name":"PayloadTooLargeError","message":"request entity too large"}}', { status: 413 });
+    await show();
+    click('ask key');
+    expect(await screen.findByRole('alert')).toHaveTextContent('These edits are too large to send together. Take some out');
+  });
+  it('names the file that cannot be read', async () => {
+    answer = async () => new Response('{"code":"unread","error":"x"}', { status: 400 });
+    reload.mockImplementation(() => setGit({ ...gitParts(), cistest: { rev: 'x', unread: true } }));
+    await show();
+    click('ask space');
+    expect(await screen.findByText('Cannot be read: cistest.json')).toBeInTheDocument();
+  });
+  it('takes no edit while another one is being sent, and says it', async () => {
+    let done: (r: Response) => void = () => undefined;
+    answer = () => new Promise(r => { done = r; });
+    baskets.set(PATH, { cistest: { base: 'cistest-1', file: formParts().cistest, edits: [{ kind: 'channel.change', name: 'exchange', keep_hours: 90 }] } });
+    await show();
+    click('ask key');
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(screen.getByLabelText('sending')).toHaveTextContent('sirtap');
+    click('add to cistest');
+    expect(taken).toBe(false);
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeDisabled();
+    expect(screen.getByText('The change of sirtap is being sent.')).toBeInTheDocument();
+    for (const b of screen.getAllByRole('button', { name: 'Discard' })) expect(b).toBeDisabled();
+    go('Other page');
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Discard them' })).toBeDisabled();
+    expect(screen.getByRole('dialog')).toHaveTextContent('The change of sirtap is being sent.');
+    done(new Response('{"pull":{"number":12,"url":"https://github.com/x/pull/12"}}'));
+    expect(await screen.findByText(/Pull request #12 opened/)).toBeInTheDocument();
+    expect(screen.getByLabelText('sending')).toHaveTextContent('nothing');
+    click('Stay');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    click('add to cistest');
+    expect(taken).toBe(true);
   });
   it('says that it is not known whether another change waits, and lets send', async () => {
     await show({ pullsKnown: false });
@@ -302,12 +360,46 @@ describe('when the file changed meanwhile', () => {
     expect(screen.getByText('These could not be done any more and are out: Add a key to edge')).toBeInTheDocument();
     expect(screen.getByText('Files stay in orders: from 24 to 80 hours')).toBeInTheDocument();
   });
+  it('shows what was lost also when nothing is left', async () => {
+    await show();
+    click('add key');
+    const next = other();
+    delete (next.sirtap.file as any).users.edge;
+    delete (next.sirtap.file as any).channels.orders.members.edge;
+    await waitFor(() => setGit(next));
+    click('Review and send');
+    click('Put my edits on the file of now');
+    expect(screen.getByText('the page')).toBeInTheDocument();
+    expect(screen.getByText('These could not be done any more and are out: Add a key to edge')).toBeInTheDocument();
+    click('Understood');
+    expect(screen.queryByText(/could not be done any more/)).toBeNull();
+  });
+  it('asks again when the files would now go sooner than in the new file', async () => {
+    baskets.set(PATH, { sirtap: { base: 'sirtap-1', file: formParts().sirtap, edits: [HOURS_BACK] } });
+    await show();
+    await waitFor(() => setGit(other()));
+    click('Review and send');
+    click('Put my edits on the file of now');
+    expect(send()).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'I understand that files already in orders are deleted sooner' }));
+    expect(send()).toBeEnabled();
+  });
+  it('leaves the focus in the review', async () => {
+    await show();
+    click('add key');
+    await waitFor(() => setGit(other()));
+    click('Review and send');
+    screen.getByRole('button', { name: 'Put my edits on the file of now' }).focus();
+    click('Put my edits on the file of now');
+    expect(screen.getByRole('region', { name: 'Review and send' })).toHaveFocus();
+  });
   it('is not a change that git does not answer', async () => {
     await show();
     click('add key');
     await waitFor(() => setGit(undefined));
     click('Review and send');
     expect(screen.queryByText(/Somebody changed this file/)).toBeNull();
+    expect(screen.queryByText(/has no space|cannot be sent as it is/)).toBeNull();
     expect(screen.getByText('Add a key to edge')).toBeInTheDocument();
     expect(send()).toBeDisabled();
   });
@@ -352,6 +444,18 @@ describe('leaving with edits', () => {
     unmount();
     await show();
     expect(screen.getByText('1 edit of sirtap not sent yet.')).toBeInTheDocument();
+  });
+  it('what ends after the page was left does not touch the edits made since', async () => {
+    let done: (r: Response) => void = () => undefined;
+    answer = () => new Promise(r => { done = r; });
+    const { unmount } = await show();
+    click('ask key');
+    await waitFor(() => expect(posts).toHaveLength(1));
+    unmount();
+    await show();
+    click('add to cistest');
+    done(new Response('{"pull":{"number":12,"url":"https://github.com/x/pull/12"}}'));
+    await waitFor(() => expect(Object.keys(baskets.get(PATH)!)).toEqual(['cistest']));
   });
   it('closes the review when a tab is chosen', async () => {
     await show();
