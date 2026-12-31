@@ -326,7 +326,7 @@ export const MAILBOX_FORMS: Messages = {
   'mbf.p.file.wrongPart': { en: 'The file of {part} says that it is of {other}', es: 'El fichero de {part} dice que es de {other}' },
   'mbf.p.identity.badName': { en: 'The name of the mailbox in the file is not valid', es: 'El nombre del buzón en el fichero no es válido' },
   'mbf.p.identity.differs': { en: 'The file is not of the same mailbox as the others', es: 'El fichero no es del mismo buzón que los otros' },
-  'mbf.p.identity.nameFixed': { en: 'The mailbox is {name} for the host, and its name never changes: the host would refuse this file', es: 'Para el host el buzón es {name}, y su nombre no cambia nunca: el host rechazaría este fichero' },
+  'mbf.p.identity.nameFixed': { en: 'The mailbox is {name} for the host, and its name does not change while its files are published: the host would refuse this file', es: 'Para el host el buzón es {name}, y su nombre no cambia mientras sus ficheros estén publicados: el host rechazaría este fichero' },
   'mbf.p.field.unknown': { en: 'The file has a field that nobody knows: {field}', es: 'El fichero tiene un campo que nadie conoce: {field}' },
   'mbf.p.field.notObject': { en: 'A part of the file has the wrong form', es: 'Una parte del fichero tiene una forma incorrecta' },
   'mbf.p.field.onlyInZone': { en: 'The file of a programme has something that is only of the zone', es: 'El fichero de un programa tiene algo que es solo de la zona' },

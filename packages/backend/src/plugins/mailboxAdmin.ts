@@ -623,10 +623,11 @@ export class MailboxAdmin {
     return file;
   }
 
-  /** The name of the mailbox for the host, which never lets it change once it was published; undefined when it was not, or it is not known. */
+  /** The name of the mailbox for the host, which does not let it change while a file of it is published; undefined when none is, or it is not known. */
   private async publishedName({ zone, program }: Id): Promise<string | undefined> {
     const view = await this.readZone().catch(() => undefined);
-    return view?.mailboxes?.find(m => m.zone === zone && m.program === program)?.name ?? undefined;
+    const box = view?.mailboxes?.find(m => m.zone === zone && m.program === program);
+    return Object.values(box?.parts ?? {}).some(p => p.published) ? box?.name ?? undefined : undefined;
   }
 
   /** zone.json never puts out a programme of today, and takes no space from one whose use of it is not known. */
