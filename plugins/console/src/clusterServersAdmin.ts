@@ -7,7 +7,7 @@ import type { ClusterServer, ConsolePull, InfraView, ReconcileStep, ServerDisk, 
  */
 export const ADMIN_KINDS = ['jump', 'backup', 'core'] as const;
 export type AdminKind = (typeof ADMIN_KINDS)[number];
-export type Situation = 'unknown' | 'absent' | 'asked' | 'creating' | 'failed' | 'deleted-kept' | 'off' | 'starting' | 'running';
+export type Situation = 'unknown' | 'absent' | 'asked' | 'creating' | 'failed' | 'deleted-kept' | 'off' | 'changing' | 'starting' | 'running';
 export type AdminServer = {
   kind: AdminKind;
   situation: Situation;
@@ -47,6 +47,8 @@ export function adminServers(view: InfraView | undefined, infra: Git | undefined
     const base = { kind, server, openSteps, keptDisks, byHand: !!server && !!git && !file };
     if (blind) return { ...base, situation: 'unknown' as const };
     if (server) {
+      // OpenNebula starting or stopping it: "ACTIVE (LCM 1)", or not placed yet
+      if (/^(ACTIVE|PENDING|INIT)/i.test(server.state)) return { ...base, situation: 'changing' as const };
       if (!/RUNNING/i.test(server.state)) return { ...base, situation: 'off' as const };
       return { ...base, situation: openSteps.length ? ('starting' as const) : ('running' as const) };
     }

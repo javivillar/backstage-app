@@ -62,6 +62,13 @@ describe('the situation of each server of a cluster', () => {
     expect(core.openSteps.map(s => s.check)).toEqual(['openbao']);
     expect(see(having('a400m', { core: { ...coreServer, checks: [] } }), git()).core.situation).toBe('running');
   });
+  it('does not call off a server that OpenNebula is still starting (seen live: ACTIVE (LCM 1))', () => {
+    for (const state of ['ACTIVE (LCM 1)', 'PENDING', 'INIT']) {
+      const jump = see(having('a400m', { jump: { ...jumpServer, state } }), git()).jump;
+      expect(jump.situation).toBe('changing');
+      expect(canChange(jump, { allowed: true, writable: true })).toBe('no-server');
+    }
+  });
   it('knows a server made by hand', () => {
     expect(see(having('a400m', { jump: jumpServer }), git()).jump.byHand).toBe(true);
     expect(see(having('a400m', { jump: jumpServer }), git([file('jump')])).jump.byHand).toBe(false);

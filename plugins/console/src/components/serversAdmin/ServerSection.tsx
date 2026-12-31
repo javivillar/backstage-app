@@ -9,7 +9,7 @@ import { gib, serverIfaces } from '../../servers';
 import type { ReconcileStep, ServerFile } from '../../zone';
 import { EmptyState, Facts, Id, Pill, Section, type Tone } from '../ui';
 
-const TONE: Record<Situation, Tone> = { unknown: 'neu', absent: 'neu', asked: 'info', creating: 'info', failed: 'neg', 'deleted-kept': 'neu', off: 'warn', starting: 'warn', running: 'pos' };
+const TONE: Record<Situation, Tone> = { unknown: 'neu', absent: 'neu', asked: 'info', creating: 'info', failed: 'neg', 'deleted-kept': 'neu', off: 'warn', changing: 'info', starting: 'warn', running: 'pos' };
 const DELIVERY_TONE: Record<Delivery, Tone> = { delivered: 'pos', pending: 'info', failed: 'neg', unverifiable: 'neu' };
 export type Who = { allowed: boolean; writable?: boolean };
 
@@ -101,7 +101,7 @@ export const ServerSection = ({ s, zone, program, who, file, step, children }: {
       <Box key="ch" sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>
         {server.checks.map(c => (
           // an old answer is not coloured: nobody knows whether it still holds
-          <Pill key={c.id} tone={s.situation === 'unknown' || s.situation === 'off' ? 'neu' : tone(c.ok)}>
+          <Pill key={c.id} tone={s.situation === 'unknown' || s.situation === 'off' || s.situation === 'changing' ? 'neu' : tone(c.ok)}>
             {c.label}
             {c.ok !== true && ` · ${c.detail || t('srv.check.unknown')}`}
           </Pill>
@@ -112,6 +112,7 @@ export const ServerSection = ({ s, zone, program, who, file, step, children }: {
   return frame(
     <Box sx={{ display: 'grid', gap: 2 }}>
       {s.situation === 'off' && <Typography>{t('sad.off')}</Typography>}
+      {s.situation === 'changing' && <Typography>{t('sad.changing')}</Typography>}
       <Facts labelWidth={190} items={items} />
       {s.openSteps.length > 0 && (
         <Box>

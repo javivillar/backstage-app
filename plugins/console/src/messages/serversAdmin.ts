@@ -24,6 +24,7 @@ export const SERVERS_ADMIN: Messages = {
   'sad.st.failed': { en: 'Could not be created', es: 'No se pudo crear' },
   'sad.st.deleted-kept': { en: 'Not created', es: 'No creado' },
   'sad.st.off': { en: 'Switched off', es: 'Apagado' },
+  'sad.st.changing': { en: 'Starting or stopping', es: 'Arrancando o parando' },
   'sad.st.starting': { en: 'Steps left', es: 'Faltan pasos' },
   'sad.st.running': { en: 'Running', es: 'En marcha' },
 
@@ -40,6 +41,7 @@ export const SERVERS_ADMIN: Messages = {
   'sad.create': { en: 'Create it in Platform', es: 'Crearlo en Plataforma' },
   'sad.askAdmin': { en: 'Ask a platform administrator to create it.', es: 'Pide a un administrador de plataforma que lo cree.' },
   'sad.off': { en: 'It is switched off: this is what it had, and nothing can be changed.', es: 'Está apagado: esto es lo que tenía, y no se puede cambiar nada.' },
+  'sad.changing': { en: 'OpenNebula is starting or stopping it: it can be changed once it runs.', es: 'OpenNebula lo está arrancando o parando: se podrá cambiar cuando esté en marcha.' },
   'sad.stateOnly': { en: 'State only: it cannot be administered from here yet.', es: 'Solo estado: todavía no se puede administrar desde aquí.' },
   'sad.seePull': { en: 'See pull request #{n}', es: 'Ver el pull request #{n}' },
 
