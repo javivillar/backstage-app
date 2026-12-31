@@ -56,6 +56,19 @@ export type ClusterServer = {
   adminCidrs?: string[]; operators?: string[]; keyFingerprint?: string;
   /** the operators with the fingerprint of the key the VM carries; missing from an older host */
   operatorKeys?: Array<{ name: string; fingerprint: string }>;
+  /** backup: what the server says it applied and has; missing until it reports (its image is older, or it has just started) */
+  config?: ServerConfigState;
+};
+export type BucketState = {
+  name: string; lock: string; vault: boolean; identity: boolean; objects?: number; bytes?: number; lastWrite?: string; lastGeneration?: string;
+  /** made from git; key: missing | delivered | stopped */
+  managed: boolean; key?: string;
+};
+export type PendingItem = { what: string; name?: string; why?: string; daily?: number; weekly?: number; at?: string };
+/** The report of a server that takes its configuration from git (gateway_server.py of opennebula). digest: of the file it is about, or "none". */
+export type ServerConfigState = {
+  digest: string; result: string; detail: string; at?: string; countedAt?: string; pending: PendingItem[]; copies?: { daily: number; weekly: number };
+  buckets: BucketState[]; disks: Array<{ mount: string; pct: number }>; alerts: string[]; lastVerify?: { at: string; ok: boolean };
 };
 /** The portal of a cluster, installed by the host from its list in git (configuration/portal.py of opennebula). */
 export type PortalState = 'none' | 'waiting' | 'installing' | 'installed' | 'failed';
@@ -217,6 +230,21 @@ const nums = (v: unknown): number[] => (Array.isArray(v) ? v.map(Number).filter(
 const disk = (d: Raw): ServerDisk => ({ name: str(d.name), gb: Number(d.gb ?? 0), kind: str(d.kind) || 'data', ...(d.server ? { server: str(d.server) } : {}) });
 
 /** A cluster server as the host publishes it (servers.view of the host), or undefined when the programme has none. */
+const num = (v: unknown) => (typeof v === 'number' ? v : undefined);
+function serverConfig(x: Raw): ServerConfigState {
+  const { copies, last_verify: verify } = x;
+  // JSON of what is not there is null: it is left out
+  const some = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== '')) as T;
+  return {
+    digest: str(x.digest), result: str(x.result), detail: str(x.detail), ...some({ at: str(x.at), countedAt: str(x.counted_at) }),
+    pending: list(x.pending).map(p => some({ what: str(p.what), name: str(p.name), why: str(p.why), daily: num(p.daily), weekly: num(p.weekly), at: str(p.at) })),
+    ...(copies && num(copies.daily) && num(copies.weekly) ? { copies: { daily: copies.daily, weekly: copies.weekly } } : {}),
+    buckets: list(x.buckets).map(b => some({ name: str(b.name), lock: str(b.lock), vault: b.vault !== false, identity: b.identity === true, objects: num(b.objects), bytes: num(b.bytes), lastWrite: str(b.last_write), lastGeneration: str(b.last_generation), managed: b.managed === true, key: str(b.key) })),
+    disks: list(x.disks).map(d => ({ mount: str(d.mount), pct: Number(d.pct) || 0 })),
+    alerts: strs(x.alerts),
+    ...(verify && typeof verify === 'object' ? { lastVerify: { at: str(verify.at), ok: verify.ok === true } } : {}),
+  };
+}
 function server(x: Raw | null | undefined): ClusterServer | undefined {
   if (!x || typeof x !== 'object') return undefined;
   const a = x.addresses && typeof x.addresses === 'object' ? x.addresses : {};
@@ -237,6 +265,7 @@ function server(x: Raw | null | undefined): ClusterServer | undefined {
     ...(Array.isArray(x.operators) ? { operators: x.operators.map((o: Raw) => (o && typeof o === 'object' ? str(o.name) : str(o))) } : {}),
     ...(Array.isArray(x.operator_keys) ? { operatorKeys: list(x.operator_keys).map(k => ({ name: str(k.name), fingerprint: str(k.fingerprint) })) } : {}),
     ...(x.key_fingerprint ? { keyFingerprint: str(x.key_fingerprint) } : {}),
+    ...(x.config && typeof x.config === 'object' ? { config: serverConfig(x.config) } : {}),
   };
 }
 

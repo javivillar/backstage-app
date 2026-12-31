@@ -192,12 +192,12 @@ export class GitHubFiles {
     return { text: Buffer.from(body.content, 'base64').toString('utf8'), sha: body.sha };
   }
 
-  /** The files of a folder (name, path, sha); [] when the folder does not exist. */
-  async list(dir: string): Promise<Array<{ name: string; path: string; sha: string }>> {
+  /** The files of a folder, or its folders (name, path, sha); [] when it does not exist. */
+  async list(dir: string, type: 'file' | 'dir' = 'file'): Promise<Array<{ name: string; path: string; sha: string }>> {
     const res = await this.fetchFn(`${this.url(dir)}?ref=${encodeURIComponent(this.branch)}`, { headers: this.headers() });
     if (res.status === 404) return [];
     await this.check(res, dir);
-    return ((await res.json()) as Array<{ name: string; path: string; sha: string; type: string }>).filter(f => f.type === 'file');
+    return ((await res.json()) as Array<{ name: string; path: string; sha: string; type: string }>).filter(f => f.type === type);
   }
 
   /** The sha of a file, or undefined when it does not exist. */
