@@ -1,0 +1,342 @@
+import type { Edit } from '@internal/backstage-plugin-mailbox-common';
+import { discoveryApiRef, fetchApiRef } from '@backstage/core-plugin-api';
+import { renderInTestApp, TestApiProvider } from '@backstage/test-utils';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { formParts, gitParts, KEYS, pgp } from '../../mailboxFormsFixture';
+import { BasketBar, BasketProvider, baskets, BasketReview, type GitParts, useBasket } from './Basket';
+
+const PATH = '/console/infrastructure/mailboxes/nato/landing';
+const KEY: Edit = { kind: 'user.key.add', name: 'edge', key: KEYS.fresh };
+const HOURS: Edit = { kind: 'channel.change', name: 'orders', keep_hours: 80 };
+const SPACE: Edit = { kind: 'space.set', limits_mb: { sirtap: 45000, cistest: 20000 } };
+const ARCHIVE: Edit = { kind: 'archive.set', keep_days: 30, limit_gb: 100, outbox_mb: 5000, public_key: pgp('new'), collector_key: KEYS.fresh };
+const PULL = { number: 12, title: 'console: x', url: 'https://github.com/x/pull/12', branch: 'console/mailbox-nato-landing-sirtap-1', created: '2026-12-31T10:00:00Z', part: 'sirtap' };
+
+let posts: Array<{ url: string; body: any }> = [];
+let answer: () => Promise<Response>;
+const reload = jest.fn();
+let setGit: (g: GitParts | undefined) => void;
+let setPulls: (p: Array<typeof PULL>) => void;
+
+const Tools = () => {
+  const b = useBasket();
+  const at = useLocation();
+  return (
+    <>
+      <output aria-label="address">{at.pathname + at.search}</output>
+      <button onClick={() => b.add('sirtap', KEY)}>add key</button>
+      <button onClick={() => b.add('sirtap', HOURS)}>add hours</button>
+      <button onClick={() => b.ask('sirtap', KEY)}>ask key</button>
+      <button onClick={() => b.ask('zone', SPACE)}>ask space</button>
+      <button onClick={() => b.ask('sirtap', ARCHIVE)}>ask archive</button>
+      <button onClick={() => b.review('sirtap')}>open review</button>
+      <Link to={`${PATH}/users?programme=sirtap`}>Users</Link>
+      <Link to={`${PATH}?programme=cistest`}>cistest</Link>
+      <Link to="/console/other">Other page</Link>
+      <BasketBar />
+      {b.reviewing ? <BasketReview /> : <p>the page</p>}
+    </>
+  );
+};
+const Page = ({ writable, first, waiting }: { writable: boolean; first: GitParts | undefined; waiting: Array<typeof PULL> }) => {
+  const [git, set] = useState(first);
+  const [pulls, change] = useState(waiting);
+  setGit = set;
+  setPulls = change;
+  return (
+    <BasketProvider zone="nato" program="landing" path={PATH} parts={git} pulls={pulls} writable={writable} reload={reload}>
+      <Tools />
+    </BasketProvider>
+  );
+};
+const show = ({ writable = true, git = gitParts() as GitParts | undefined, pulls = [] as Array<typeof PULL> } = {}) =>
+  renderInTestApp(
+    <TestApiProvider apis={[[discoveryApiRef, { getBaseUrl: async (id: string) => `http://b/api/${id}` }], [fetchApiRef, { fetch: async (url: any, init: any) => { posts.push({ url: String(url), body: JSON.parse(init.body) }); return answer(); } }]]}>
+      <Page writable={writable} first={git} waiting={pulls} />
+    </TestApiProvider>,
+    { routeEntries: [`${PATH}?programme=sirtap`] },
+  );
+const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
+const go = (name: string) => fireEvent.click(screen.getByRole('link', { name }));
+const send = () => screen.getByRole('button', { name: 'Open the pull request' });
+const address = () => screen.getByLabelText('address').textContent;
+/** The file of sirtap as somebody else left it. */
+const other = (): GitParts => {
+  const parts = formParts();
+  parts.sirtap.channels!.orders.keep_hours = 24;
+  return { ...gitParts(parts), sirtap: { file: parts.sirtap, rev: 'sirtap-2' } };
+};
+
+beforeEach(() => {
+  posts = [];
+  baskets.clear();
+  reload.mockReset();
+  answer = async () => new Response(JSON.stringify({ message: 'ok', pull: { number: 12, url: PULL.url } }));
+});
+
+it('keeps the edits while the tab changes, and sends them in one pull request', async () => {
+  await show();
+  click('add key');
+  expect(screen.getByText('1 edit of sirtap not sent yet.')).toBeInTheDocument();
+  click('add hours');
+  go('Users');
+  expect(address()).toBe(`${PATH}/users?programme=sirtap`);
+  expect(screen.getByText('2 edits of sirtap not sent yet.')).toBeInTheDocument();
+  click('Review and send');
+  expect(screen.getByText('sirtap: 2 changes')).toBeInTheDocument();
+  expect(screen.getByText('Whoever has the new key of edge can send in orders')).toBeInTheDocument();
+  fireEvent.click(send());
+  expect(await screen.findByText(/Pull request #12 opened/)).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /^See pull request #12/ })).toHaveAttribute('href', PULL.url);
+  expect(posts).toEqual([{ url: 'http://b/api/cluster/infra/mailboxes', body: { zone: 'nato', program: 'landing', part: 'sirtap', base: 'sirtap-1', edits: [KEY, HOURS] } }]);
+  expect(screen.queryByText(/not sent yet/)).toBeNull();
+  expect(screen.getByText('the page')).toBeInTheDocument();
+  expect(reload).toHaveBeenCalled();
+});
+
+it('sends one edit at once', async () => {
+  await show();
+  click('ask key');
+  expect(await screen.findByText(/Pull request #12 opened/)).toBeInTheDocument();
+  expect(posts.map(p => p.body)).toEqual([{ zone: 'nato', program: 'landing', part: 'sirtap', base: 'sirtap-1', edits: [KEY] }]);
+});
+
+it('with edits before it, it goes to the review and sends nothing', async () => {
+  await show();
+  click('add hours');
+  click('ask key');
+  expect(screen.getByRole('region', { name: 'Review and send' })).toBeInTheDocument();
+  expect(posts).toEqual([]);
+});
+
+it('sends the space alone, with the basket of a programme untouched', async () => {
+  await show();
+  click('add key');
+  click('ask space');
+  expect(await screen.findByText(/Pull request #12 opened/)).toBeInTheDocument();
+  expect(posts.map(p => p.body)).toEqual([{ zone: 'nato', program: 'landing', part: 'zone', base: 'zone-1', edits: [SPACE] }]);
+  expect(screen.getByText('1 edit of sirtap not sent yet.')).toBeInTheDocument();
+});
+
+it('the base of a new file is empty', async () => {
+  const git = gitParts();
+  delete git.sirtap;
+  await show({ git });
+  click('ask key');
+  // the user is not there: nothing is sent, and it is said
+  expect(screen.getByRole('alert')).toHaveTextContent('The user edge is not there');
+  expect(send()).toBeDisabled();
+  expect(posts).toEqual([]);
+  expect(baskets.get(PATH)!.sirtap.base).toBe('');
+});
+
+describe('taking out', () => {
+  it('takes one out, and the last one closes the review', async () => {
+    await show();
+    click('add key');
+    click('add hours');
+    click('Review and send');
+    click('Take out: Add a key to edge');
+    expect(screen.queryByText('Add a key to edge')).toBeNull();
+    fireEvent.click(send());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].body.edits).toEqual([HOURS]);
+  });
+  it('asks before it takes out also what needs it', async () => {
+    baskets.set(PATH, { sirtap: { base: 'sirtap-1', file: formParts().sirtap, edits: [{ kind: 'user.add', name: 'ana', keys: [KEYS.fresh] }, { kind: 'member.set', channel: 'orders', name: 'ana', permission: 'r' }] } });
+    await show();
+    click('Review and send');
+    click('Take out: Add ana');
+    expect(screen.getByText('These need it and are taken out too: ana in orders')).toBeInTheDocument();
+    click('Keep them');
+    expect(screen.getByText('Add ana')).toBeInTheDocument();
+    click('Take out: Add ana');
+    click('Take them all out');
+    expect(screen.getByText('the page')).toBeInTheDocument();
+    expect(screen.queryByText(/not sent yet/)).toBeNull();
+  });
+});
+
+describe('when it cannot be sent', () => {
+  it('keeps the edits when the network fails', async () => {
+    answer = async () => { throw new TypeError('Failed to fetch'); };
+    await show();
+    click('ask key');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('The console did not get an answer');
+    expect(alert).toHaveTextContent('Your edits are still here.');
+    expect(reload).toHaveBeenCalled();
+    answer = async () => new Response('{"message":"ok","pull":{"number":13,"url":"https://github.com/x/pull/13"}}');
+    fireEvent.click(send());
+    expect(await screen.findByText(/Pull request #13 opened/)).toBeInTheDocument();
+    expect(posts.map(p => p.body.edits)).toEqual([[KEY], [KEY]]);
+  });
+  it('says what the backend answers', async () => {
+    answer = async () => new Response('{"error":"The file has problems."}', { status: 400 });
+    await show();
+    click('ask key');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The file has problems.');
+    expect(screen.getByText('Add a key to edge')).toBeInTheDocument();
+  });
+  it.each<[string, object, RegExp]>([
+    ['changed', {}, /Look at your edits again and send them/], ['pending', {}, /When it is accepted or cancelled, send yours/], ['noSpace', {}, /Share the space first/], ['noProgramme', {}, /is not in this zone/], ['noMailbox', {}, /Create it first in the Marketplace/],
+    ['request', {}, /Reload the page/], ['unread', {}, /Go back to a good version/], ['same', {}, /Git already has this/],
+    ['edit', { index: 0, problem: { key: 'edit.noUser', vars: { name: 'edge' } } }, /Take it out.*Add a key to edge: The user edge is not there/],
+    ['problems', { problems: { sirtap: [{ key: 'limits.over', vars: { programme: 'sirtap', total: 95000, limit: 40000 } }] } }, /would not accept.*take 95 GB, and it has 40 GB/],
+    ['of the future', {}, /in the words of the backend/],
+  ])('words the refusal "%s", and keeps the edits', async (code, more, text) => {
+    answer = async () => new Response(JSON.stringify({ code, error: 'in the words of the backend', ...more }), { status: 400 });
+    await show();
+    click('ask key');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(text);
+    expect(alert).toHaveTextContent('Your edits are still here.');
+    expect(baskets.get(PATH)!.sirtap.edits).toEqual([KEY]);
+    expect(send()).toBeEnabled();
+  });
+  it.each(['sirtap', 'zone'])('sends nothing while the file of %s cannot be read', async part => {
+    await show({ git: { ...gitParts(), [part]: { rev: 'x', unread: true } } });
+    click('ask key');
+    expect(screen.getByText(/cannot be read. Go back to a good version/)).toBeInTheDocument();
+    expect(send()).toBeDisabled();
+    expect(posts).toEqual([]);
+  });
+  it('does not take a file that cannot be read for a new one', async () => {
+    await show({ git: { ...gitParts(), sirtap: { rev: 'x', unread: true } } });
+    click('ask archive');
+    expect(send()).toBeDisabled();
+    expect(posts).toEqual([]);
+  });
+  it('does not send twice', async () => {
+    let done: (r: Response) => void = () => undefined;
+    answer = () => new Promise(r => { done = r; });
+    await show();
+    click('ask key');
+    await waitFor(() => expect(posts).toHaveLength(1));
+    const busy = screen.getByRole('button', { name: 'Opening the pull request…' });
+    expect(busy).toBeDisabled();
+    expect(screen.getByRole('button', { name: /Take out/ })).toBeDisabled();
+    fireEvent.click(busy);
+    done(new Response('{"pull":{"number":12,"url":"https://github.com/x/pull/12"}}'));
+    expect(await screen.findByText(/Pull request #12 opened/)).toBeInTheDocument();
+    expect(posts).toHaveLength(1);
+  });
+  it('waits while another change of the file is open, and keeps the edits', async () => {
+    await show({ pulls: [PULL] });
+    click('ask key');
+    expect(screen.getByRole('alert')).toHaveTextContent('Another change of this file waits for approval');
+    expect(within(screen.getByRole('alert')).getByRole('link', { name: /^See pull request #12/ })).toBeInTheDocument();
+    expect(send()).toBeDisabled();
+    expect(posts).toEqual([]);
+    await waitFor(() => setPulls([]));
+    fireEvent.click(send());
+    expect(await screen.findByText(/Pull request #12 opened/)).toBeInTheDocument();
+  });
+  it('the pull request of the space stops only the space', async () => {
+    await show({ pulls: [{ ...PULL, part: 'zone' }] });
+    click('ask key');
+    expect(await screen.findByText(/Pull request #12 opened/)).toBeInTheDocument();
+  });
+});
+
+describe('when the file changed meanwhile', () => {
+  it('says it, puts the edits on the file of now, and sends only when told', async () => {
+    answer = async () => new Response('{"error":"Somebody changed this file."}', { status: 409 });
+    reload.mockImplementation(() => setGit(other()));
+    await show();
+    click('ask key');
+    expect(await screen.findByText('Somebody changed this file while you were editing')).toBeInTheDocument();
+    expect(send()).toBeDisabled();
+    click('Put my edits on the file of now');
+    expect(screen.getByText(/Your edits are now on the file of today/)).toBeInTheDocument();
+    expect(posts).toHaveLength(1);
+    answer = async () => new Response('{"pull":{"number":14,"url":"https://github.com/x/pull/14"}}');
+    fireEvent.click(send());
+    expect(await screen.findByText(/Pull request #14 opened/)).toBeInTheDocument();
+    expect(posts[1].body).toMatchObject({ base: 'sirtap-2', edits: [KEY] });
+  });
+  it('says which edits could not stay', async () => {
+    await show();
+    click('add key');
+    click('add hours');
+    const next = other();
+    delete (next.sirtap.file as any).users.edge;
+    delete (next.sirtap.file as any).channels.orders.members.edge;
+    await waitFor(() => setGit(next));
+    click('Review and send');
+    click('Put my edits on the file of now');
+    expect(screen.getByText('These could not be done any more and are out: Add a key to edge')).toBeInTheDocument();
+    expect(screen.getByText('Files stay in orders: from 24 to 80 hours')).toBeInTheDocument();
+  });
+  it('is not a change that git does not answer', async () => {
+    await show();
+    click('add key');
+    await waitFor(() => setGit(undefined));
+    click('Review and send');
+    expect(screen.queryByText(/Somebody changed this file/)).toBeNull();
+    expect(screen.getByText('Add a key to edge')).toBeInTheDocument();
+    expect(send()).toBeDisabled();
+  });
+});
+
+describe('leaving with edits', () => {
+  it.each([['cistest', `${PATH}?programme=cistest`], ['Other page', '/console/other']])('to %s asks first', async (link, to) => {
+    await show();
+    click('add key');
+    go(link);
+    expect(address()).toBe(`${PATH}?programme=sirtap`);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Stay' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('1 edit of sirtap not sent yet.')).toBeInTheDocument();
+    go(link);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Discard them' }));
+    await waitFor(() => expect(address()).toBe(to));
+    expect(baskets.get(PATH)?.sirtap).toBeUndefined();
+  });
+  it('asks nothing without edits', async () => {
+    await show();
+    go('Other page');
+    expect(address()).toBe('/console/other');
+  });
+  it('discards only when told', async () => {
+    await show();
+    click('add key');
+    click('Discard');
+    click('Discard them');
+    await waitFor(() => expect(screen.queryByText(/not sent yet/)).toBeNull());
+  });
+  it('the browser asks before the page is closed', async () => {
+    const closes = () => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
+    await show();
+    expect(closes()).toBe(false);
+    click('add key');
+    expect(closes()).toBe(true);
+  });
+  it('has them again after Back and forth', async () => {
+    const { unmount } = await show();
+    click('add key');
+    unmount();
+    await show();
+    expect(screen.getByText('1 edit of sirtap not sent yet.')).toBeInTheDocument();
+  });
+  it('closes the review when a tab is chosen', async () => {
+    await show();
+    click('add key');
+    click('Review and send');
+    go('Users');
+    expect(screen.getByText('the page')).toBeInTheDocument();
+  });
+});
+
+it('a reader has no basket', async () => {
+  baskets.set(PATH, { sirtap: { base: 'sirtap-1', file: formParts().sirtap, edits: [KEY] } });
+  await show({ writable: false });
+  click('ask key');
+  click('open review');
+  expect(screen.queryByText(/not sent yet/)).toBeNull();
+  expect(screen.queryByRole('region', { name: 'Review and send' })).toBeNull();
+  expect(baskets.get(PATH)!.sirtap.edits).toEqual([KEY]);
+  expect(posts).toEqual([]);
+});
