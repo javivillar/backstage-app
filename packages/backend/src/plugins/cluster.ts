@@ -15,6 +15,7 @@ import { askPortal, portalListsIn, readPortals } from './clusterPortal';
 import { changeJump, jumpFields, jumpMessage, jumpPullText, jumpSetSlug, withFingerprints } from './jumpLists';
 import { type Activity, mailboxActivity, withoutNames } from './mailboxActivity';
 import { askedMailbox, MailboxAdmin } from './mailboxAdmin';
+import { mailboxRecords, type Records } from './mailboxArchive';
 import { wazuhReader } from './wazuhReader';
 import { deleteServer, jumpListsOf, refuseServer, serverDeleteMessage, type ServerFile, serverDeletePullText, serverFileName, serverMessage, serverPullText, serverSlug } from './clusterServers';
 import { type ClusterOverview, prometheusQuery, type Query, readOverview } from './clusterOverview';
@@ -143,6 +144,8 @@ async function readNetwork(kc: KubeConfig, query?: Query): Promise<ClusterNetwor
  *   POST /api/cluster/infra/mailboxes/restore  { zone, program, part, base, commit }  PR with that file as a commit of main left it
  *   GET  /api/cluster/infra/mailboxes/:zone/:program/activity?programme=&days=1|7   what Wazuh saw in it (mailboxActivity.ts):
  *        figures and events; the names, files and addresses only for backstage-admin
+ *   GET  /api/cluster/infra/mailboxes/:zone/:program/records?programme=   the last files of the archive of a programme, from the
+ *        Secret mailbox-records-<zone>-<programme> of this namespace, that the host writes (mailboxArchive.ts); only backstage-admin
  *   POST /api/cluster/infra/actions  { kind, zone, program, vm? }  one-off: vm-poweroff|resume|reboot, cluster-stop|start|restart
  *                                     (file of configuration/actions committed to main; the host runs it once)
  *        In console.infra.repo (javivillar/opennebula), console.infra.dir (configuration): the host follows main
@@ -854,6 +857,7 @@ export default createBackendPlugin({
         const ofMailbox = (
           what: string,
           run: (ask: NonNullable<ReturnType<typeof askedMailbox>>, box: NonNullable<Awaited<ReturnType<typeof mailboxes.box>>>, admin: boolean) => Promise<object>,
+          adminOnly = false,
         ) =>
           router.get(`/infra/mailboxes/:zone/:program/${what}`, async (req, res) => {
             const no = (status: number, error: string) => {
@@ -867,8 +871,13 @@ export default createBackendPlugin({
               no(401, 'Sign in to read the mailboxes');
               return;
             }
+            if (adminOnly && !admin) {
+              no(403, `Only ${groups.join(', ')} can see the ${what} of a mailbox.`);
+              return;
+            }
             const ask = askedMailbox(req.params, req.query);
-            if (!ask) {
+            // the records are of one programme: there is no list of all
+            if (!ask || (adminOnly && !ask.programme)) {
               no(400, 'Ask for a zone, its landing, a programme and 1 or 7 days.');
               return;
             }
@@ -894,6 +903,13 @@ export default createBackendPlugin({
             return { known: false, why: 'unreachable' };
           }
         });
+        ofMailbox('records', async ({ zone, programme }): Promise<Records> => {
+          const namespace = ownNamespace;
+          const read = kc && namespace ? (name: string) => kc!.makeApiClient(CoreV1Api).readNamespacedSecret({ name, namespace }) : undefined;
+          const records = await mailboxRecords(read, zone, programme!);
+          if (!records.known && records.why !== 'none') logger.warn(`cluster: mailboxes: the records of ${zone}/${programme}: ${records.why}`);
+          return records;
+        }, true);
         adminAction('/infra/mailboxes', 'change SFTP mailboxes', (_b, user, raw) => mailboxes.change(raw, user));
         adminAction('/infra/mailboxes/restore', 'change SFTP mailboxes', (_b, user, raw) => mailboxes.restore(raw, user));
 

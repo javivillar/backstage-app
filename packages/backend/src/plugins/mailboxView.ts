@@ -21,17 +21,18 @@ export type MailboxView = {
 };
 
 type Raw = Record<string, unknown>;
+// ---- the rules, also for the other data that comes from a machine (mailboxArchive.ts)
 /** What stays of a value; undefined: nothing. */
-type Rule = (v: unknown) => unknown;
-const isObject = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v);
-const text: Rule = v => (typeof v === 'string' ? v : undefined);
-const flag: Rule = v => (typeof v === 'boolean' ? v : undefined);
-const number: Rule = v => (Number.isSafeInteger(v) && (v as number) >= 0 ? v : undefined);
+export type Rule = (v: unknown) => unknown;
+export const isObject = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const text: Rule = v => (typeof v === 'string' ? v : undefined);
+export const flag: Rule = v => (typeof v === 'boolean' ? v : undefined);
+export const number: Rule = v => (Number.isSafeInteger(v) && (v as number) >= 0 ? v : undefined);
 const texts: Rule = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string') : undefined);
-const orNull = (rule: Rule): Rule => v => (v === null ? null : rule(v));
-const oneOf = (...words: string[]): Rule => v => (words.includes(v as string) ? v : undefined);
+export const orNull = (rule: Rule): Rule => v => (v === null ? null : rule(v));
+export const oneOf = (...words: string[]): Rule => v => (words.includes(v as string) ? v : undefined);
 /** The fields with a rule; without the needed one, nothing. */
-const fields = (rules: Record<string, Rule>, needed?: string): Rule => v => {
+export const fields = (rules: Record<string, Rule>, needed?: string): Rule => v => {
   if (!isObject(v)) return undefined;
   const found = Object.fromEntries(Object.entries(rules).flatMap(([k, rule]) => {
     const kept = Object.prototype.hasOwnProperty.call(v, k) ? rule(v[k]) : undefined;

@@ -8,6 +8,7 @@
  * two (public, private) from a host before the five networks of a programme, five (public, common, private, admin,
  * backup) after. Nothing is added here: the console derives the ones not published yet from the zone block and vlan_base.
  */
+import { type ServerArchive, serverArchive } from './mailboxArchive';
 import { type MailboxView, mailboxViews } from './mailboxView';
 
 type Raw = Record<string, any>;
@@ -57,6 +58,8 @@ export type ClusterServer = {
   adminCidrs?: string[]; operators?: string[]; keyFingerprint?: string;
   /** the operators with the fingerprint of the key the VM carries; missing from an older host */
   operatorKeys?: Array<{ name: string; fingerprint: string }>;
+  /** backup: how the archive of the SFTP mailbox of its programme is; missing while the server has not reported it */
+  archive?: ServerArchive;
 };
 /** The portal of a cluster, installed by the host from its list in git (configuration/portal.py of opennebula). */
 export type PortalState = 'none' | 'waiting' | 'installing' | 'installed' | 'failed';
@@ -254,6 +257,13 @@ function server(x: Raw | null | undefined): ClusterServer | undefined {
   };
 }
 
+/** A backup server, with the archive that it reports. */
+function backupServer(x: Raw | null | undefined): ClusterServer | undefined {
+  const seen = server(x);
+  const archive = serverArchive(x?.archive);
+  return seen && archive ? { ...seen, archive } : seen;
+}
+
 /** The policy of the cluster servers ([servers] of network.toml through the host view), or undefined from an older host. */
 function serversPolicy(raw: Raw | undefined | null): ZoneView['servers'] {
   const p = raw?.policy;
@@ -355,7 +365,7 @@ export function summariseZone(raw: Raw): ZoneView {
         return { name: program, id: str(p.id), status: str(p.status), ok: typeof p.ok === 'boolean' ? p.ok : null, kind: p.kind ? str(p.kind) : undefined, fqdn: p.fqdn || undefined, cluster, networks, securityGroups, vms: (p.vms ?? []).map(vm),
           // the cluster servers (only what a newer host publishes: nothing is added for an older one)
           ...(typeof p.vm_ca === 'boolean' ? { vmCa: p.vm_ca } : {}),
-          ...(p.servers && typeof p.servers === 'object' ? { servers: { core: server(p.servers.core), backup: server(p.servers.backup), jump: server(p.servers.jump), ids: server(p.servers.ids) } } : {}),
+          ...(p.servers && typeof p.servers === 'object' ? { servers: { core: server(p.servers.core), backup: backupServer(p.servers.backup), jump: server(p.servers.jump), ids: server(p.servers.ids) } } : {}),
           ...(Array.isArray(p.kept_disks) ? { keptDisks: p.kept_disks.map(disk) } : {}),
           ...(portal ? { portal } : {}),
         };
