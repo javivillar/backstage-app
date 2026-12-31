@@ -268,7 +268,7 @@ export function marksBetween(
   const is = after as Partial<ProgrammeFile & ZoneFile>;
   const gains = (letter: 'r' | 'w') =>
     Object.entries(is.channels ?? {}).some(([channel, { members }]) => {
-      const old = own(was.channels, channel)
+      const old: Record<string, Member> = own(was.channels, channel)
         ? was.channels![channel].members
         : {};
       return Object.entries(members).some(

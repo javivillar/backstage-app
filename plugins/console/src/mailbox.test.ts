@@ -1,5 +1,6 @@
 import { hostText, type ProgrammeFile, type ZoneFile } from '@internal/backstage-plugin-mailbox-common';
-import { createHash } from 'crypto';
+// eslint-disable-next-line no-restricted-imports
+import { createHash } from 'node:crypto';
 import { type MailboxFiles, mailboxState, type MailboxView, mailboxPulls, mayChange } from './mailbox';
 import { DIGESTS, hostFiles, hostView, mailboxFiles, mailboxView, NOW } from './mailboxFixture';
 

@@ -343,6 +343,7 @@ describe('Changes', () => {
   });
   it('is the way back when all the files were deleted', async () => {
     list = 'empty';
+    history = 'brokenHistory';
     withHost = false;
     await show('/changes');
     const first = (await screen.findByText('The mailbox of nato/landing')).closest('li')!;

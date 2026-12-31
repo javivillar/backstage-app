@@ -1147,9 +1147,9 @@ describe('GET /api/cluster/infra/mailboxes/:zone/:program/history', () => {
     it('marks who can take again, also when it could send all the time', async () => {
       const less = sirtap();
       less.channels.invoices.members.jperez = 'w';
-      const before = sirtap();
-      before.channels.invoices.members.jperez = 'rw';
-      const old = hub.commit({ [`${BOX}/sirtap.json`]: text(before) });
+      const more = sirtap();
+      more.channels.invoices.members.jperez = 'rw';
+      const old = hub.commit({ [`${BOX}/sirtap.json`]: text(more) });
       hub.commit({ [`${BOX}/sirtap.json`]: text(less) });
       const { history, restore } = await start();
       expect((await history(of(old))).body.marks).toEqual(['can take']);
