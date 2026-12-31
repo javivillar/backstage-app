@@ -1,4 +1,5 @@
 import { Link, Progress } from '@backstage/core-components';
+import { isMailbox, shown as asText } from '@internal/backstage-plugin-mailbox-common';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
@@ -108,7 +109,7 @@ const Pages = ({ zone, program, git, host, files, seg, state, now, vmName }: Dat
   const record = tab === 'archive' ? inPath : '';
 
   // a form is of the page that it was opened in
-  const at = `${tab} ${wanted}`;
+  const at = `${tab} ${p?.name}`;
   if (form && form.at !== at) setForm(undefined);
   const opened = form?.at === at ? form : undefined;
   const open = (what: Opened, where = at) => setForm({ ...what, at: where });
@@ -271,14 +272,34 @@ const Pages = ({ zone, program, git, host, files, seg, state, now, vmName }: Dat
   );
 };
 
+const Frame = ({ id, children }: { id: string; children: ReactNode }) => {
+  const { t } = useI18n();
+  return (
+    <Box sx={{ display: 'grid', gap: 2.5, maxWidth: 1240 }}>
+      <TitleRow crumbs={[...BASE.map(([key, to]): [string, string] => [t(key), to]), [id]]} title={id} />
+      {children}
+    </Box>
+  );
+};
+
+const Absent = ({ id }: { id: string }) => {
+  const { t } = useI18n();
+  return (
+    <Frame id={id}>
+      <Section>
+        <EmptyState title={t('mbx.absent', { id })} action={<Link to={INTER}>{t('mbx.toInterconnection')}</Link>}>{t('mbx.absentWhy')}</EmptyState>
+      </Section>
+    </Frame>
+  );
+};
+
 /**
  * Platform › Interconnection › Administer: the pages of an SFTP mailbox (design 2026-12-31), from the files of git and
  * the last report of its VM. Everybody of the platform reads them; the changes, each one a pull request, are only for who
  * may ask for one. The edits that are not sent, and a form that is open, stay while git is read again or does not answer.
  */
-export const MailboxPage = () => {
+const Mailbox = ({ zone, program }: { zone: string; program: string }) => {
   const { t } = useI18n();
-  const { zone = '', program = '' } = useParams();
   const git = useMailboxes();
   const host = useZone();
   // git fails for a moment: what it said before is still the best that is known
@@ -286,13 +307,7 @@ export const MailboxPage = () => {
   if (git.data && git.data.known !== false) last.current = git.data;
   const answer = last.current;
   const id = `${zone}/${program}`;
-  const frame = (children: ReactNode) => (
-    <Box sx={{ display: 'grid', gap: 2.5, maxWidth: 1240 }}>
-      <TitleRow crumbs={[...BASE.map(([key, to]): [string, string] => [t(key), to]), [id]]} title={id} />
-      {children}
-    </Box>
-  );
-  if ((git.loading && !git.data) || (host.loading && !host.data)) return frame(<Progress />);
+  if ((git.loading && !git.data) || (host.loading && !host.data)) return <Frame id={id}><Progress /></Frame>;
 
   const now = new Date();
   const mine = (m: { zone: string; program: string }) => m.zone === zone && m.program === program;
@@ -302,11 +317,7 @@ export const MailboxPage = () => {
   const view = host.data?.mailboxes?.find(mine);
   const seg = host.data?.zones?.find(z => z.name === zone)?.programs.find(x => x.name === program);
   if (!found && !view && answer && host.data && (!seg || kindOf(seg.name, seg.kind) !== 'landing')) {
-    return frame(
-      <Section>
-        <EmptyState title={t('mbx.absent', { id })} action={<Link to={INTER}>{t('mbx.toInterconnection')}</Link>}>{t('mbx.absentWhy')}</EmptyState>
-      </Section>,
-    );
+    return <Absent id={id} />;
   }
   const known = !!git.data && git.data.known !== false && !git.error;
   const state = mailboxState(files, view, now, host.data?.generated, known);
@@ -325,4 +336,10 @@ export const MailboxPage = () => {
       <Pages key={id} zone={zone} program={program} git={git} host={host} files={files} seg={seg} state={state} now={now} vmName={vmName} />
     </BasketProvider>
   );
+};
+
+/** Only an address that can be of a mailbox is drawn or asked for: its zone goes into commands that a person copies, also while nothing answers. */
+export const MailboxPage = () => {
+  const { zone = '', program = '' } = useParams();
+  return isMailbox(zone, program) ? <Mailbox zone={zone} program={program} /> : <Absent id={asText(`${zone}/${program}`)} />;
 };

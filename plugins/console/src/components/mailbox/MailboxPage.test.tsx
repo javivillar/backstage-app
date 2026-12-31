@@ -15,11 +15,13 @@ let view: MailboxView | undefined;
 let answer: Partial<MailboxesAnswer> | undefined;
 let zoneOk = true;
 let generated = 1;
+let asked: string[] = [];
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 const seconds = (min: number) => Math.floor(Date.now() / 1000) - min * 60;
 const no = () => new Response(JSON.stringify({ error: 'no answer' }), { status: 503 });
 const fetchFake = async (url: RequestInfo | URL) => {
   const u = String(url);
+  asked.push(u);
   if (u.endsWith('/infra/mailboxes')) return answer ? new Response(JSON.stringify({ mailboxes: files ? [files] : [], known: true, writable: false, allowed: false, pulls: [], ...answer })) : no();
   if (u.endsWith('/zone')) return zoneOk ? new Response(JSON.stringify({ ...interView, generated: ago(generated), ...(view ? { mailboxes: [view] } : {}) })) : no();
   return no();
@@ -45,6 +47,7 @@ beforeEach(() => {
   answer = {};
   zoneOk = true;
   generated = 1;
+  asked = [];
   const parts = view.report!.parts!;
   view.report!.at = ago(3);
   for (const p of ['sirtap', 'cistest']) parts[p].archive!.last_collected = seconds(2);
@@ -212,6 +215,15 @@ describe('a mailbox that is new, or is not there', () => {
   it('says that there is none in another place', async () => {
     await show('nato/sirtap');
     expect(await screen.findByText('There is no mailbox in nato/sirtap')).toBeInTheDocument();
+  });
+  it.each(['nato%20%3B%20id/landing', 'nato/landing%3Bid', 'nato/m2m', '%24(id)/landing', 'NATO/landing'])('draws and asks nothing for an address that is not of a mailbox (%s)', async at => {
+    answer = undefined;
+    zoneOk = false;
+    await show(at);
+    expect(await screen.findByText(/^There is no mailbox in /)).toBeInTheDocument();
+    expect(asked).toEqual([]);
+    expect(document.querySelector('code, pre')).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Pages of the mailbox' })).toBeNull();
   });
   it('does not take a silent git for a new mailbox', async () => {
     answer = undefined;

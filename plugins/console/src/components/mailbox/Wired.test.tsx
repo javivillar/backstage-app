@@ -100,6 +100,19 @@ beforeEach(() => {
 });
 afterEach(() => jest.useRealTimers());
 
+it('a form stays when the programme in view is chosen, also from an address without one', async () => {
+  await show('/users');
+  await click(button('Add a user'));
+  type('User name', 'ana');
+  const programme = (name: string) => within(screen.getByRole('navigation', { name: 'Programme' })).getByRole('link', { name });
+  expect(programme('cistest')).toHaveAttribute('aria-current', 'true');
+  await click(programme('cistest'));
+  expect(where()).toBe(`${BASE}/users?programme=cistest`);
+  expect(field('User name')).toHaveValue('ana');
+  await click(programme('sirtap'));
+  expect(screen.queryByLabelText('User name')).toBeNull();
+});
+
 describe('a zone.json that is broken, and no file of a programme (W1)', () => {
   beforeEach(() => { list = 'broken'; history = 'brokenHistory'; post = 'brokenRestored'; withHost = false; });
   it('takes a person to Changes, and back to the good version', async () => {
