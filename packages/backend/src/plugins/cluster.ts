@@ -864,6 +864,8 @@ export default createBackendPlugin({
           adminOnly = false,
           /** the answer when git cannot be read, instead of an error */
           notRead?: object,
+          /** the answer when git has no file of it, for a landing of the zone; undefined: there is none either */
+          noFiles?: (ask: NonNullable<ReturnType<typeof askedMailbox>>) => Promise<object | undefined>,
         ) =>
           router.get(`/infra/mailboxes/:zone/:program/${what}`, async (req, res) => {
             const no = (status: number, error: string) => {
@@ -889,7 +891,11 @@ export default createBackendPlugin({
             }
             try {
               const box = await mailboxes.box(ask.zone, ask.program);
-              if (!box) no(404, 'There is no such mailbox.');
+              if (!box) {
+                const left = await noFiles?.(ask);
+                if (left) res.json(left);
+                else no(404, 'There is no such mailbox.');
+              }
               else if (ask.programme && !box.programmes.includes(ask.programme)) no(404, 'There is no such programme in this mailbox.');
               else res.json(await run(ask, box, admin));
             } catch (e) {
@@ -898,7 +904,13 @@ export default createBackendPlugin({
               else no(502, 'The files of the mailboxes cannot be read now: try again later.');
             }
           });
-        ofMailbox('history', ({ zone, program }): Promise<MailboxHistory> => mailboxes.history(zone, program), false, { known: false });
+        ofMailbox('history', ({ zone, program }): Promise<MailboxHistory> => mailboxes.history(zone, program), false, { known: false }, async ({ zone, program }) => {
+          // all its files may have been deleted: what they were is still in git, and is the way back
+          const zones = (await readZone().catch(() => undefined))?.zones;
+          if (zones && !zones.find(z => z.name === zone)?.programs.some(p => p.name === program)) return undefined;
+          const past = await mailboxes.history(zone, program);
+          return past.known && !past.versions.length ? undefined : past;
+        });
         router.get('/infra/mailboxes/:zone/:program/history/:sha', async (req, res) => {
           res.set('Cache-Control', 'no-store');
           let admin: boolean;

@@ -1082,6 +1082,26 @@ describe('GET /api/cluster/infra/mailboxes/:zone/:program/history', () => {
     expect((await request(server).get('/api/cluster/infra/mailboxes/nato/landing/history').set('Authorization', mockCredentials.none.header())).status).toBe(401);
   });
 
+  it('is there when all its files were deleted, and they come back one by one', async () => {
+    hub.commit({ [`${BOX}/zone.json`]: null, [`${BOX}/sirtap.json`]: null }, { title: 'Take the mailbox out' });
+    const { history, restore } = await start();
+    const { status, body } = await history();
+    expect([status, body.known, body.versions[0].gone.sort()]).toEqual([200, true, ['sirtap', 'zone']]);
+    expect(body.versions[1]).toMatchObject({ sha: commitOf(1), now: [] });
+    expect((await restore('sirtap', commitOf(1))).body.code).toBe('noSpace');
+    expect((await restore('zone', commitOf(1))).status).toBe(200);
+    hub.commit({ [`${BOX}/zone.json`]: hub.written[0].text });
+    hub.open = [];
+    expect((await restore('sirtap', commitOf(1))).body.message).toMatch(/^\[new user\] .*Restore the file of/);
+  });
+  it('while the host does not say its zones, is only of a mailbox that git knows', async () => {
+    hub.commit({ [`${BOX}/zone.json`]: null, [`${BOX}/sirtap.json`]: null });
+    mockHost.topology = '';
+    const { history } = await start();
+    expect((await history()).body.versions).toHaveLength(2);
+    expect((await history('', 'occar/landing')).status).toBe(404);
+  });
+
   describe('/:sha: what a restore would do', () => {
     const before = () => {
       const f = sirtap();

@@ -341,6 +341,13 @@ describe('Changes', () => {
     await show('/changes');
     expect(nav().getByRole('link', { name: 'Changes' })).toHaveTextContent(/^Changes$/);
   });
+  it('is the way back when all the files were deleted', async () => {
+    list = 'empty';
+    withHost = false;
+    await show('/changes');
+    const first = (await screen.findByText('The mailbox of nato/landing')).closest('li')!;
+    expect(within(first).getByRole('button', { name: /zone\.json/ })).toBeEnabled();
+  });
   it('is there for a mailbox without files', async () => {
     list = 'empty';
     history = 'emptyHistory';
