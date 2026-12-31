@@ -72,11 +72,15 @@ const Whole = ({ programme }: { programme: string }) => {
   );
 };
 
-const Found = ({ r, of, onFound }: { r: Rec; of: Of; onFound: (r: Rec) => void }) => {
+const Found = ({ r, of, onFound }: { r: Rec; of: Of; onFound: (r?: Rec) => void }) => {
   const { t } = useI18n();
   const f = useFormat();
   const e = useEvidence(of.now);
-  useEffect(() => onFound(r), [r, onFound]);
+  useEffect(() => {
+    onFound(r);
+    // when it leaves the list, its name leaves the head of the page
+    return () => onFound(undefined);
+  }, [r, onFound]);
   const said = (x?: string): ReactNode => (x ? <Said>{x}</Said> : t('mbx.unknown'));
   const sum = (x: string | null | undefined, none: string): ReactNode => {
     if (x === undefined) return t('mbx.unknown');
@@ -104,7 +108,7 @@ const Found = ({ r, of, onFound }: { r: Rec; of: Of; onFound: (r: Rec) => void }
 };
 
 /** One record, by its address. onFound: what the head of the page says of it. */
-export const ArchiveRecord = ({ id, onFound, ...of }: Of & { id: string; onFound: (r: Rec) => void }) => {
+export const ArchiveRecord = ({ id, onFound, ...of }: Of & { id: string; onFound: (r?: Rec) => void }) => {
   const { t } = useI18n();
   const wanted = idParts(id);
   if (!wanted) return <Section><EmptyState title={t('mbx.r.badAddress')} /></Section>;

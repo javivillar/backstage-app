@@ -1,4 +1,4 @@
-import { type ArchiveRecord, chainOf, getCommand, hasCopy, idParts, isOld, listCommand, matching, openCommand, type SeenActivity, spaceOf, whyNot } from './mailboxEvidence';
+import { type ArchiveRecord, chainOf, getCommand, hasCopy, idParts, isOld, listCommand, matching, openCommand, roomOf, type SeenActivity, type ServerArchive, spaceOf, visible, whyNot } from './mailboxEvidence';
 
 const now = new Date('2026-12-31T10:00:00Z');
 
@@ -21,21 +21,33 @@ describe('the archive on the backup server', () => {
   const ok = { verified: '2026-12-30T13:00:00Z', alerts: [], stopped: null };
   const at = Date.parse(ok.verified);
   it.each([
-    ['complete', ok, at],
-    ['complete', { ...ok, alerts: ['ALERT archive-verify-old sirtap the last one ended long ago', 'ALERT archive-raised sirtap x'] }, at],
+    ['clean', ok, at],
+    ['clean', { ...ok, alerts: ['ALERT archive-verify-old sirtap the last one ended long ago', 'ALERT archive-raised sirtap x'] }, at],
     ['problems', { ...ok, alerts: ['ALERT archive-verify sirtap 2 problems, the first is x'] }, at],
     ['problems', { ...ok, stopped: { reason: 'gap' } }, at],
     // as who only reads gets them
     ['problems', { ...ok, alerts: ['ALERT archive-verify'] }, at],
-    ['checked', { ...ok, alerts: ['ALERT'] }, at],
-    ['complete', { ...ok, alerts: ['ALERT archive-contact'] }, at],
+    ['alerts', { ...ok, alerts: ['ALERT'] }, at],
+    ['alerts', { ...ok, alerts: ['ALERT archive-not-stored sirtap x'] }, at],
+    ['alerts', { ...ok, stopped: { reason: 'limit' }, alerts: ['ALERT archive-limit'] }, at],
+    ['clean', { ...ok, alerts: ['ALERT archive-contact'] }, at],
     ['checked', { ...ok, alerts: undefined }, at],
-    ['checked', { ...ok, stopped: {} }, at],
+    ['checked', { ...ok, stopped: undefined }, at],
+    ['alerts', { ...ok, stopped: {} }, at],
     ['never', { ...ok, verified: null }, undefined],
     ['unknown', { alerts: [], stopped: null }, undefined],
   ])('the chain is %s (%#)', (state, a, when) => {
     expect(chainOf(a as Parameters<typeof chainOf>[0])).toEqual(when === undefined ? { state } : { state, at: when });
   });
+  const calm: ServerArchive = { bytes: 31 * 2 ** 30, limit_gb: 100, full_on: null, stopped: null, alerts: [], collected: true };
+  it.each<[string | undefined, ServerArchive]>([
+    ['notFull', calm], ['full', { ...calm, bytes: 100 * 2 ** 30 }], ['full', { ...calm, stopped: { reason: 'disk' } }], ['full', { ...calm, stopped: { reason: 'limit' }, full_on: '2027-05-01' }],
+    ['by', { ...calm, full_on: '2026-12-31' }], ['past', { ...calm, full_on: '2026-12-30' }],
+    [undefined, { ...calm, stopped: { reason: 'gap' } }], [undefined, { ...calm, bytes: 0 }], [undefined, { ...calm, bytes: 80 * 2 ** 30 }], [undefined, { ...calm, limit_gb: null }],
+    [undefined, { ...calm, alerts: undefined }], [undefined, { ...calm, stopped: undefined }], [undefined, { ...calm, alerts: ['ALERT'] }], [undefined, { ...calm, full_on: undefined }],
+    [undefined, { ...calm, alerts: ['ALERT archive-disk - x'] }], [undefined, { ...calm, alerts: ['ALERT archive-full-soon'] }], ['notFull', { ...calm, alerts: ['ALERT archive-raised sirtap x'] }],
+    [undefined, { ...calm, collected: false, full_on: '2027-05-01' }],
+  ])('the room is %s (%#)', (said, a) => expect(roomOf(a, now)).toBe(said));
   it('is old after 15 minutes, or without its time', () => {
     expect([isOld('2026-12-31T09:45:00Z', now), isOld('2026-12-31T09:44:00Z', now), isOld(undefined, now)]).toEqual([false, true, true]);
   });
@@ -50,6 +62,9 @@ describe('the records', () => {
   const seqs = (text: string, state = '') => matching(list, text, state).map(r => r.seq);
   it('are found by file, user, channel and state', () => {
     expect([seqs('SENAL'), seqs(' jper '), seqs('draw'), seqs('', 'infected'), seqs('b.xml', 'taken'), seqs('')]).toEqual([[3], [2], [3], [2], [], [3, 2, 1]]);
+  });
+  it('show what a name hides', () => {
+    expect([visible('a\u202Eb\n\u200B'), visible('  '), visible('señal 1.zip'), visible(visible(' \u2066'))]).toEqual(['a\\u202Eb\\u000A\\u200B', '"  "', 'señal 1.zip', ' \\u2066']);
   });
   it('have an address, and any other text is none', () => {
     expect([idParts('1-41'), idParts('41'), idParts('1-41;x'), idParts('')]).toEqual([{ series: 1, seq: 41 }, undefined, undefined, undefined]);

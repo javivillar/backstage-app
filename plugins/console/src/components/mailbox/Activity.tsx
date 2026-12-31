@@ -1,6 +1,6 @@
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
-import type { ReactNode } from 'react';
+import { type ReactNode, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useI18n } from '../../i18n';
 import { type Activity as Answer, type ActivityEvent, type Figure, KINDS, type SeenActivity, whyNot } from '../../mailboxEvidence';
@@ -38,8 +38,8 @@ const Events = ({ a, all, names, now }: { a: SeenActivity; all: boolean; names: 
   // an empty list proves nothing when Wazuh did not hear the mailbox
   const heard = a.refused !== undefined || a.infected !== undefined || a.blocked !== undefined;
   const none = () => {
-    if (a.events?.length) return t('mbx.v.noKind');
-    return t(heard && !a.atLeast ? 'mbx.v.nothing' : 'mbx.v.nothingKnown');
+    if (a.events?.length) return a.cut ? t('mbx.v.noKindCut', { n: a.events.length }) : t('mbx.v.noKind');
+    return t(heard && !a.atLeast && !a.cut ? 'mbx.v.nothing' : 'mbx.v.nothingKnown');
   };
   const what = (x: ActivityEvent) => {
     const file = [x.channel, x.file && `${x.file}${x.fileCut ? '…' : ''}`].filter(Boolean).join('/');
@@ -51,6 +51,11 @@ const Events = ({ a, all, names, now }: { a: SeenActivity; all: boolean; names: 
             <Said>{s!}</Said>
           </Typography>
         ))}
+        {!all && !x.programme && (
+          <Typography variant="caption" color="text.secondary">
+            {t('mbx.v.wholeBox')}
+          </Typography>
+        )}
       </Box>
     );
   };
@@ -79,17 +84,21 @@ const Events = ({ a, all, names, now }: { a: SeenActivity; all: boolean; names: 
 /** One answer. It is made again for another programme or another time, so the figures of one are never under the name of another. */
 const Feed = ({ path, zone, all, allowed, now }: { path: string; zone: string; all: boolean; allowed?: boolean; now: Date }) => {
   const { t } = useI18n();
+  const e = useEvidence(now);
   const { data, error, loading } = useClusterGet<Answer>(path, 60_000);
+  // the last good answer stays when the next one fails: then it has its time
+  const read = useMemo(() => (data ? new Date().toISOString() : undefined), [data]);
   if (loading) return <Typography color="text.secondary">{t('mbx.v.loading')}</Typography>;
   return (
     <>
-      {error && <Notice tone="warn" title={t('mbx.v.error')} texts={[error]} />}
+      {error && <Notice tone="warn" title={t('mbx.v.error')} texts={[error]}>{data?.known && t('mbx.v.of', { time: e.date(read) })}</Notice>}
       {data?.known === false && <Section><EmptyState title={t(`mbx.v.no.${data.why}`, { zone })}>{t(`mbx.v.noWhy.${data.why}`)}</EmptyState></Section>}
       {data?.known && (
         <>
           <Figures a={data} now={now} />
-          {allowed === false && <Notice title={t('mbx.v.reader')}>{t('mbx.v.readerWhy')}</Notice>}
-          <Events a={data} all={all} names={allowed !== false} now={now} />
+          {data.atLeast && <Notice title={t('mbx.v.more')}>{t(data.heard === null ? 'mbx.v.why.never' : 'mbx.v.why.before', { time: e.date(data.heard) })}</Notice>}
+          {!allowed && <Notice title={t(allowed === false ? 'mbx.v.reader' : 'mbx.v.whoAsks')}>{allowed === false && t('mbx.v.readerWhy')}</Notice>}
+          <Events a={data} all={all} names={!!allowed} now={now} />
         </>
       )}
     </>

@@ -91,7 +91,7 @@ export const MailboxPage = ({ actions: given }: { actions?: Actions }) => {
   const tab = TABS.find(x => x === asked) ?? 'overview';
   const record = tab === 'archive' ? inPath : '';
   const asks = params.get('programme') ?? '';
-  const onRecord = useCallback((r: Rec) => setSeen({ of: asks, r }), [asks]);
+  const onRecord = useCallback((r?: Rec) => setSeen(r && { of: asks, r }), [asks]);
   const base: Array<[string, string?]> = [[t('nav.platform'), '/console/infrastructure/platform'], [t('nav.interconnection'), INTER]];
   if ((git.loading && !git.data) || (host.loading && !host.data)) {
     return (
@@ -153,7 +153,7 @@ export const MailboxPage = ({ actions: given }: { actions?: Actions }) => {
   const recordCrumbs: Array<[string, string?]> = shown ? [[t('mbx.tab.archive'), link('archive', p.name)], [parts ? nameOf(parts) : recordName]] : [[t(`mbx.tab.${tab}`)]];
   const title = () => {
     if (whole) return name;
-    return shown ? <Box component="bdi" sx={{ overflowWrap: 'anywhere' }}>{recordName}</Box> : t(`mbx.tab.${tab}`);
+    return shown ? <Box component="bdi" sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{recordName}</Box> : t(`mbx.tab.${tab}`);
   };
   const pills = () => {
     if (!whole) return rec && <RecordPill r={rec} />;

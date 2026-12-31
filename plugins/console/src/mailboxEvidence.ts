@@ -23,7 +23,7 @@ export type ServerArchive = {
   /** null: it goes on; {}: it stopped, and nobody knows why */
   stopped?: { reason?: string; detail?: string; since?: string } | null;
   bytes?: number | null; /** GB of 2^30 bytes */ limit_gb?: number | null; keep_days?: number | null; /** a shorter time that waits for a person */ keep_wanted?: number | null;
-  /** null: as it grows now, it does not fill */ full_on?: string | null;
+  /** null: no day is known (see roomOf) */ full_on?: string | null;
   collected?: boolean; /** when all of it was last checked, also when something was wrong */ verified?: string | null; /** who only reads gets "ALERT archive-<kind>", or "ALERT", and no more */ alerts?: string[]; max_limit_gb?: number | null; max_keep_days?: number | null;
 };
 export const RECORD_STATES = ['delivered', 'taken', 'deleted', 'infected', 'refused'] as const;
@@ -65,16 +65,45 @@ export function spaceOf(a: ServerArchive): { used?: number; limit?: number; perc
 const BROKEN = ['verify', 'expire', 'missing', 'unlocked', 'overdue', 'strange', 'unreadable', 'gap', 'changed', 'repeated', 'bad-record'];
 /** The ones that say nothing of the records. One that is not known here may say anything: a reader gets "ALERT" alone for it. */
 const ASIDE = ['clock', 'contact', 'disk', 'full-soon', 'keep-days', 'limit-near', 'raised', 'silent', 'verify-old'];
-export type Chain = { state: 'complete' | 'problems' | 'checked' | 'never' | 'unknown'; at?: number };
-/** complete only when all of it was checked and the server says that nothing is wrong. */
+const wordsOf = (a: ServerArchive) => (a.alerts ?? []).map(x => /^ALERT archive-(\S+)/.exec(x)?.[1]);
+
+export type Chain = { state: 'clean' | 'problems' | 'alerts' | 'checked' | 'never' | 'unknown'; at?: number };
+/**
+ * What the last check of all of it found. clean: nothing wrong, but for the gaps that a person accepted, that the server does not
+ * tell here. alerts: something else is wrong, and it is said beside. checked: what it found is not known.
+ */
 export function chainOf(a: ServerArchive): Chain {
   const at = timeOf(a.verified);
-  const words = (a.alerts ?? []).map(x => /^ALERT archive-(\S+)/.exec(x)?.[1]);
+  const words = wordsOf(a);
   if ([...words, a.stopped?.reason].some(w => w && BROKEN.includes(w))) return { state: 'problems', at };
   if (a.verified === null) return { state: 'never' };
   if (at === undefined) return { state: 'unknown' };
-  // stopped, or without its alerts, nobody can say that it is whole
-  return { state: a.alerts && a.stopped === null && words.every(w => w && ASIDE.includes(w)) ? 'complete' : 'checked', at };
+  if (a.stopped || words.some(w => !w || !ASIDE.includes(w))) return { state: 'alerts', at };
+  return { state: a.alerts && a.stopped === null ? 'clean' : 'checked', at };
+}
+
+/** What stops the collection because there is no more room: in its limit, or in the disk of all of them. */
+const NO_ROOM = ['limit', 'disk'];
+/**
+ * Whether there is room for what comes. The server says null for its day also when it is full, when it is new and when what ends
+ * its time makes the room, so it is "does not fill" only when nothing says another thing. undefined: nothing can be said.
+ */
+export function roomOf(a: ServerArchive, now: Date): 'full' | 'by' | 'past' | 'notFull' | undefined {
+  if (a.collected === false) return undefined;
+  const { used, percent } = spaceOf(a);
+  if ((percent !== undefined && percent >= 100) || NO_ROOM.includes(a.stopped?.reason ?? '')) return 'full';
+  if (a.full_on) return a.full_on < now.toISOString().slice(0, 10) ? 'past' : 'by';
+  const tight = wordsOf(a).some(w => !w || [...NO_ROOM, 'limit-near', 'full-soon'].includes(w));
+  return a.full_on === null && a.stopped === null && a.alerts && !tight && used && percent !== undefined && percent < 80 ? 'notFull' : undefined;
+}
+
+/** A name with what it hides: the characters that are not seen or that turn the text around as their code, only spaces in quotes. */
+export function visible(name: string): string {
+  const said = name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, c => {
+    const code = c.codePointAt(0)!.toString(16).toUpperCase();
+    return code.length > 4 ? `\\u{${code}}` : `\\u${code.padStart(4, '0')}`;
+  });
+  return /^\s+$/.test(said) ? `"${said}"` : said;
 }
 
 /** The address of a record: <series>-<number>. */

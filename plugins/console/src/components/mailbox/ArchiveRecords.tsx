@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useI18n } from '../../i18n';
 import { mailboxPath } from '../../mailbox';
-import { type ArchiveRecord, isOld, listCommand, matching, RECORD_STATES, recordId, type Records } from '../../mailboxEvidence';
+import { type ArchiveRecord, isOld, listCommand, matching, RECORD_STATES, recordId, type Records, visible } from '../../mailboxEvidence';
 import { useClusterGet } from '../../namespace';
 import { Table } from '../NetworkPage';
 import { EmptyState, Pill, Section, type Tone } from '../ui';
@@ -21,12 +21,12 @@ export const RecordPill = ({ r }: { r: ArchiveRecord }) => {
 /** What a record is called: its file, or its number when that is not known. */
 export const useRecordName = () => {
   const { t } = useI18n();
-  return (r: { series: number; seq: number; name?: string }) => r.name ?? t('mbx.r.record', { id: `${r.series}/${r.seq}` });
+  return (r: { series: number; seq: number; name?: string }) => (r.name === undefined ? undefined : visible(r.name)) ?? t('mbx.r.record', { id: `${r.series}/${r.seq}` });
 };
 
 type Of = { zone: string; program: string; programme: string; allowed?: boolean; now: Date };
 
-const Asked = ({ path, now, children }: { path: string; now: Date; children: (list: ArchiveRecord[]) => ReactNode }) => {
+const Asked = ({ path, now, children }: { path: string; now: Date; children: (list: ArchiveRecord[], cut: boolean) => ReactNode }) => {
   const { t } = useI18n();
   const e = useEvidence(now);
   const { data, error, loading } = useClusterGet<Records>(path, 60_000);
@@ -41,13 +41,13 @@ const Asked = ({ path, now, children }: { path: string; now: Date; children: (li
       )}
       {data?.known && isOld(data.at, now) && <Notice tone="warn" title={t('mbx.r.old', { time: e.date(data.at) })}>{t('mbx.r.oldWhy')}</Notice>}
       {data?.known && data.cut && <Notice title={t('mbx.r.cut')}>{t('mbx.r.cutWhy')}</Notice>}
-      {data?.known && children(data.records)}
+      {data?.known && children(data.records, !!data.cut)}
     </>
   );
 };
 
 /** The last records of a programme, for who may see them: the others are told so, and nothing is asked. children: once there is a list. */
-export const WithRecords = ({ of, children }: { of: Of; children: (list: ArchiveRecord[]) => ReactNode }) => {
+export const WithRecords = ({ of, children }: { of: Of; children: (list: ArchiveRecord[], cut: boolean) => ReactNode }) => {
   const { t } = useI18n();
   if (!of.allowed) {
     return (
@@ -60,7 +60,7 @@ export const WithRecords = ({ of, children }: { of: Of; children: (list: Archive
   return <Asked key={path} path={path} now={of.now}>{children}</Asked>;
 };
 
-const List = ({ list, of }: { list: ArchiveRecord[]; of: Of }) => {
+const List = ({ list, cut, of }: { list: ArchiveRecord[]; cut: boolean; of: Of }) => {
   const { t } = useI18n();
   const f = useFormat();
   const e = useEvidence(of.now);
@@ -73,6 +73,7 @@ const List = ({ list, of }: { list: ArchiveRecord[]; of: Of }) => {
   // the programme goes in the address too, so that it can be sent to somebody
   const search = new URLSearchParams(params);
   search.set('programme', of.programme);
+  const none = cut ? 'mbx.r.emptyCut' : 'mbx.r.empty';
   const known = (x?: string) => <Box sx={{ minWidth: 90 }}>{x ? <Said>{x}</Said> : t('mbx.unknown')}</Box>;
   return (
     <Section title={t('mbx.r.title')} meta={t('mbx.r.meta')} flush>
@@ -100,7 +101,7 @@ const List = ({ list, of }: { list: ArchiveRecord[]; of: Of }) => {
           ])}
         />
       ) : (
-        <EmptyState title={t(list.length ? 'mbx.r.nothing' : 'mbx.r.empty')} />
+        <EmptyState title={t(list.length ? 'mbx.r.nothing' : none)} />
       )}
       <Box sx={{ px: 2.25, py: 1.5, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 0.75 }}>
         <Typography variant="body2">{t('mbx.r.older')}</Typography>
@@ -111,4 +112,4 @@ const List = ({ list, of }: { list: ArchiveRecord[]; of: Of }) => {
   );
 };
 
-export const ArchiveRecords = (of: Of) => <WithRecords of={of}>{list => <List list={list} of={of} />}</WithRecords>;
+export const ArchiveRecords = (of: Of) => <WithRecords of={of}>{(list, cut) => <List list={list} cut={cut} of={of} />}</WithRecords>;

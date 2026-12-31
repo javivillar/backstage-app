@@ -2,13 +2,13 @@ import Box from '@mui/material/Box';
 import TextField from '@mui/material/TextField';
 import type { ReactNode } from 'react';
 import { useI18n } from '../../i18n';
-import { timeOf } from '../../mailboxEvidence';
+import { timeOf, visible } from '../../mailboxEvidence';
 import { MONO, useRq } from '../../theme/consoleTheme';
 import { choose } from '../ui';
 import { useFormat } from './parts';
 
-/** Text of a file or of a person: with its own direction, and broken anywhere, so it does not move what is beside it. */
-export const Said = ({ children }: { children: string }) => <Box component="bdi" sx={{ overflowWrap: 'anywhere' }}>{children}</Box>;
+/** Text of a file or of a person: with its own direction, with what it hides, and broken anywhere, so it does not move what is beside it. */
+export const Said = ({ children }: { children: string }) => <Box component="bdi" sx={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{visible(children)}</Box>;
 
 /** Commands for a person. */
 export const Shell = ({ children }: { children: string }) => {

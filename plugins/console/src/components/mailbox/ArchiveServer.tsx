@@ -1,7 +1,7 @@
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import { useI18n } from '../../i18n';
-import { chainOf, isOld, type ServerArchive, spaceOf, timeOf } from '../../mailboxEvidence';
+import { chainOf, isOld, roomOf, type ServerArchive, spaceOf, timeOf } from '../../mailboxEvidence';
 import { useRq } from '../../theme/consoleTheme';
 import { choose, Facts, Section } from '../ui';
 import { useEvidence } from './evidenceParts';
@@ -19,7 +19,7 @@ export const ServerNews = ({ a, p, allowed, now }: { a: ServerArchive; p: string
       {a.collected === false && <Notice tone="warn" title={t('mbx.b.notCollected', { p })}>{t('mbx.b.notCollectedWhy')}</Notice>}
       {stop && (
         <Notice tone="neg" title={t(stop.since ? 'mbx.b.stoppedSince' : 'mbx.b.stopped', { p, time: e.date(stop.since) })} texts={[stop.reason, stop.detail].filter((x): x is string => !!x)}>
-          {!stop.reason && !stop.detail && t('mbx.b.stoppedNoWhy')}
+          {!stop.reason && !stop.detail && t(allowed ? 'mbx.b.stoppedNoWhy' : 'mbx.b.stoppedReader')}
         </Notice>
       )}
       {alerts.length > 0 && (
@@ -40,6 +40,7 @@ export const ServerSpace = ({ a, now }: { a: ServerArchive; now: Date }) => {
   const { used, limit, percent } = spaceOf(a);
   const gb = (n: number) => n.toLocaleString(lang, { maximumFractionDigits: 1 });
   const chain = chainOf(a);
+  const room = roomOf(a, now);
   const space = choose([[used === undefined, t('mbx.b.usedUnknown')], [a.limit_gb === null, t('mbx.b.usedNoLimit', { used: gb(used ?? 0) })], [limit === undefined, t('mbx.b.usedOnly', { used: gb(used ?? 0) })]], t('mbx.b.used', { used: gb(used ?? 0), limit: gb(limit ?? 0) }));
   /** "200 GB and 3650 days"; null is none. */
   const pair = (size: number | null | undefined, days: number | null | undefined) =>
@@ -59,16 +60,14 @@ export const ServerSpace = ({ a, now }: { a: ServerArchive; now: Date }) => {
         )}
         <div>
           <b>{space}</b>
-          {a.full_on && line(t('mbx.b.full', { day: e.day(a.full_on) }))}
-          {/* null is also what it says when it knows nothing of the archive */}
-          {a.full_on === null && used !== undefined && line(t('mbx.b.notFull'))}
+          {room && line(t(`mbx.b.room.${room}`, { day: e.day(a.full_on ?? '') }))}
         </div>
         <Facts
           items={[
             [t('mbx.b.applied'), <>{pair(a.limit_gb, a.keep_days) ?? t('mbx.unknown')}{typeof a.keep_wanted === 'number' && line(f.many('mbx.b.wanted', a.keep_wanted))}</>],
             [t('mbx.b.allowed'), <>{most ? t('mbx.b.upTo', { most }) : t('mbx.unknown')}{line(t('mbx.b.allowedWhy'))}</>],
-            [t('mbx.b.chain'), t(`mbx.b.chain.${chain.state}${chain.state === 'problems' && chain.at === undefined ? 'NoTime' : ''}`, { time: f.known(chain.at, at => f.ago(at, now)) })],
-            [t('mbx.b.contact'), a.last_contact === null ? t('mbx.b.never') : e.ago(a.last_contact)],
+            [t('mbx.b.chain'), <>{t(`mbx.b.chain.${chain.state}${chain.state === 'problems' && chain.at === undefined ? 'NoTime' : ''}`, { time: f.known(chain.at, f.date) })}{chain.state === 'clean' && line(t('mbx.b.chain.accepted'))}</>],
+            [t('mbx.b.contact'), a.last_contact === null && a.collected !== false ? t('mbx.b.never') : e.ago(a.last_contact)],
             [t('mbx.b.at'), e.ago(a.at)],
           ]}
         />
