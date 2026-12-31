@@ -252,6 +252,42 @@ describe('when it cannot be sent', () => {
     expect(baskets.get(PATH).slots.sirtap.edits).toEqual([KEY]);
     expect(screen.queryByText(/Pull request #/)).toBeNull();
   });
+  it.each<[string, () => Response, string]>([
+    ['a refusal', () => new Response('{"code":"noSpace","error":"x"}', { status: 400 }), 'It was not opened.'],
+    ['something that cannot be known now', () => new Response('{"error":"x"}', { status: 502 }), 'It was not opened.'],
+    ['a 504', () => new Response('<html>', { status: 504 }), 'It may have been opened or not: review it.'],
+  ])('with the review closed, the bar tells how it ended: %s', async (_, what, said) => {
+    answer = async () => what();
+    await show();
+    click('ask key');
+    await screen.findByRole('alert');
+    click('Go on editing');
+    const bar = () => screen.getByRole('region', { name: 'Edits not sent: sirtap' });
+    expect(bar()).toHaveTextContent(said);
+    expect(bar()).not.toHaveTextContent('Nothing changes until');
+    // the bar of another programme does not say it, and does not make it forgotten
+    click('add to cistest');
+    expect(screen.getByRole('region', { name: 'Edits not sent: cistest' })).toHaveTextContent('Nothing changes until you ask for it.');
+    expect(bar()).toHaveTextContent(said);
+  });
+  it('one more edit does not make forgotten that the last request may have been opened', async () => {
+    answer = async () => new Response('<html>', { status: 504 });
+    await show();
+    click('ask key');
+    await screen.findByRole('alert');
+    click('add hours');
+    click('Go on editing');
+    expect(screen.getByRole('region', { name: 'Edits not sent: sirtap' })).toHaveTextContent('It may have been opened or not');
+  });
+  it.each<[string, unknown]>([['a text', 'bad'], ['nothing', null], ['a list of nothing', [null]], ['a list of texts', ['bad']]])('problems that are %s do not leave it sending', async (_, bad) => {
+    answer = async () => new Response(JSON.stringify({ code: 'problems', error: 'x', problems: { sirtap: bad } }), { status: 400 });
+    await show();
+    click('ask key');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The pull request was not opened');
+    expect(screen.getByLabelText('sending')).toHaveTextContent('nothing');
+    expect(baskets.get(PATH).slots.sirtap.edits).toEqual([KEY]);
+    expect(send()).toBeEnabled();
+  });
   it('has words for edits that are too large to send', async () => {
     answer = async () => new Response('{"error":{"name":"PayloadTooLargeError","message":"request entity too large"}}', { status: 413 });
     await show();

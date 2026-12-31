@@ -21,7 +21,7 @@ import { filePath, Lines, Problems, PullTitle, Say, TwoColumns, useFocusHere, us
 /** The files of git, as GET /infra/mailboxes gives the parts of a mailbox. */
 export type GitParts = Record<string, { file?: MailboxFile; rev?: string; unread?: boolean | string }>;
 /** The edits of one part, with the file that they were made over: its version (rev, empty for a new file) and what it had. */
-type Slot = { edits: Edit[]; base: string; file?: MailboxFile; /** channels whose files would go sooner than in the file it was put over: to accept again */ sooner?: string[] };
+type Slot = { edits: Edit[]; base: string; file?: MailboxFile; /** channels whose files would go sooner than in the file it was put over: to accept again */ sooner?: string[]; /** the last request with them was not opened, or nobody knows */ ended?: 'refused' | 'unknown' };
 type Slots = Record<string, Slot>;
 /** Why it was not sent. code: of the backend; said: its words; neither when it is not known whether it was opened; later: something cannot be known now. */
 type Failure = { part: string; code?: string; said?: string; later?: boolean; tooBig?: boolean; problems: FormProblem[]; /** the edit that cannot be done */ edit?: Edit };
@@ -113,12 +113,13 @@ type Props = PropsWithChildren<{
 
 /** The codes that the pages word themselves: mbf.x.<code>. */
 const CODES = ['changed', 'pending', 'request', 'edit', 'problems', 'unread', 'noSpace', 'noProgramme', 'noMailbox', 'noCommit', 'tooLarge', 'same'];
+const isProblem = (x: unknown): x is Problem => typeof (x as Problem | null)?.key === 'string';
 function failureOf(part: string, edits: Edit[], e: unknown): Failure {
   // only the words of the backend say that it was not opened: a 5xx of somebody in the middle, or of a program that broke, does not
   if (!(e instanceof PostError) || (e.status >= 500 && typeof e.answer.error !== 'string')) return { part, problems: [] };
-  const { code, problem, problems, index } = e.answer as { code?: string; problem?: Problem; problems?: Record<string, Problem[]>; index?: number };
-  const all = Object.entries(problems ?? {}).flatMap(([p, list]) => list.map((x): FormProblem => (p === part ? x : { key: x.key, vars: { ...x.vars, part: p } })));
-  return { part, code: CODES.find(c => c === code), said: e.message, later: !code && e.status >= 500, tooBig: e.status === 413, problems: problem ? [problem] : all, edit: index === undefined ? undefined : edits[index] };
+  const { code, problem, problems, index } = e.answer as { code?: string; problem?: unknown; problems?: Record<string, unknown>; index?: number };
+  const all = Object.entries(problems ?? {}).flatMap(([p, list]) => (Array.isArray(list) ? list.filter(isProblem) : []).map((x): FormProblem => (p === part ? x : { key: x.key, vars: { ...x.vars, part: p } })));
+  return { part, code: CODES.find(c => c === code), said: e.message, later: !code && e.status >= 500, tooBig: e.status === 413, problems: isProblem(problem) ? [problem] : all, edit: index === undefined ? undefined : edits[index] };
 }
 
 const filesOf = (parts: GitParts | undefined): Parts => Object.fromEntries(Object.entries(parts ?? {}).flatMap(([p, { file }]) => (file ? [[p, file]] : [])));
@@ -172,7 +173,7 @@ const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writab
   const put = (part: string, edit: Edit) => {
     const slot = now().slots[part] ?? { edits: [], base: revOf(part), file: parts?.[part]?.file };
     // the space has all the limits: a new one takes the place of the one before
-    keep(part, { ...slot, edits: part === 'zone' ? [edit] : [...slot.edits, edit] });
+    keep(part, { ...slot, ended: slot.ended === 'unknown' ? slot.ended : undefined, edits: part === 'zone' ? [edit] : [...slot.edits, edit] });
     update({ sent: undefined, news: undefined, failure: undefined });
   };
   /** The space is of the zone, and only it. Nothing enters while something is being sent: it would go out with it. */
@@ -183,16 +184,23 @@ const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writab
     const mine = { part, edits };
     update({ sending: mine, failure: undefined });
     const end = (change: Partial<Kept>) => { if (now().sending === mine) update({ ...change, sending: undefined }); };
+    // the edits stay; what git has now says whether the file changed or something is waiting
+    const failed = (why: Failure) => {
+      const { [part]: slot, ...rest } = now().slots;
+      end({ failure: why, slots: slot ? { ...rest, [part]: { ...slot, ended: why.said === undefined ? 'unknown' : 'refused' } } : rest });
+    };
     try {
       const { pull } = await post('/infra/mailboxes', { zone, program, part, base, edits });
       if (!pull?.number) throw new Error('an answer without a pull request');
       // only what was sent leaves
       const { [part]: slot, ...rest } = now().slots;
       const left = slot?.edits.filter(e => !edits.includes(e)) ?? [];
-      end({ slots: left.length ? { ...rest, [part]: { ...slot, edits: left } } : rest, news: undefined, sent: pull });
+      end({ slots: left.length ? { ...rest, [part]: { ...slot, edits: left, ended: undefined } } : rest, news: undefined, sent: pull });
     } catch (e) {
-      // the edits stay; what git has now says whether the file changed or something is waiting
-      end({ failure: failureOf(part, edits, e) });
+      failed(failureOf(part, edits, e));
+    } finally {
+      // whatever broke above: it never stays on its way
+      failed({ part, problems: [] });
     }
   };
   // when something ends every open page reads git again, also one that was opened meanwhile
@@ -252,7 +260,7 @@ const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writab
       if (!slot || !next || !old || now().sending) return;
       const { edits, lost, sooner } = rebase(old, next, slot.edits);
       update({ failure: undefined, news: { part, lost } });
-      keep(part, { edits, base: revOf(part), file: parts?.[part]?.file, sooner });
+      keep(part, { edits, base: revOf(part), file: parts?.[part]?.file, sooner, ended: slot.ended });
     },
   };
 
@@ -368,7 +376,7 @@ export const BasketBar = () => {
           <Say tone="warn">
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', width: '100%' }}>
               <Box sx={{ flex: '1 1 260px', minWidth: 0 }}>
-                <Box component="b" sx={{ fontWeight: 600 }}><Count part={part} n={slots[part].edits.length} /></Box> {t('mbf.b.until')}
+                <Box component="b" sx={{ fontWeight: 600 }}><Count part={part} n={slots[part].edits.length} /></Box> {t(`mbf.b.until${slots[part].ended ? `.${slots[part].ended}` : ''}`)}
               </Box>
               <Button size="small" variant="contained" onClick={() => review(part)}>{t('mbf.b.review')}</Button>
               <Button size="small" color="inherit" disabled={!!sending} aria-describedby={sending ? 'mbf-sending' : undefined} onClick={() => guard(() => undefined, [part])}>{t('mbf.b.discard')}</Button>

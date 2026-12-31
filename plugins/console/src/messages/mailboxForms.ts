@@ -221,6 +221,8 @@ export const MAILBOX_FORMS: Messages = {
   'mbf.b.many': { en: '{n} edits of {part} not sent yet.', es: '{n} cambios de {part} sin enviar.' },
   'mbf.b.space': { en: 'The change of the space is not sent yet.', es: 'El cambio del espacio está sin enviar.' },
   'mbf.b.until': { en: 'Nothing changes until you ask for it.', es: 'Nada cambia hasta que lo pidas.' },
+  'mbf.b.until.refused': { en: 'It was not opened.', es: 'No se ha abierto.' },
+  'mbf.b.until.unknown': { en: 'It may have been opened or not: review it.', es: 'Puede que se haya abierto o que no: revísalo.' },
   'mbf.b.name': { en: 'Edits not sent', es: 'Cambios sin enviar' },
   'mbf.b.review': { en: 'Review and send', es: 'Revisar y enviar' },
   'mbf.b.discard': { en: 'Discard', es: 'Descartar' },
