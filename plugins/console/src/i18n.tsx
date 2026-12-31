@@ -25,6 +25,7 @@ import { NAVIGATOR } from './messages/navigator';
 import { NETWORKS } from './messages/networks';
 import { SERVERS } from './messages/servers';
 import { SERVERS_ADMIN } from './messages/serversAdmin';
+import { GATEWAYS_TEXT } from './messages/gateways';
 import { FRAME } from './messages/frame';
 import { HELP } from './messages/help';
 
@@ -136,7 +137,7 @@ const SHELL: Messages = {
   'page.activepieces': { en: 'Workflow integration', es: 'Integración de flujos' },
 };
 
-export const MESSAGES: Messages = { ...SHELL, ...ZONE, ...CLUSTER, ...PORTAL, ...ENTITY, ...CONTINUITY, ...MONITORING, ...MANAGE, ...BUSINESS_MAP, ...BUSINESS_MAP_DASHBOARDS, ...DEVELOPMENT, ...PAAS, ...INTERCONNECTION, ...ACCESS_ADMIN, ...PROGRAMMES, ...ORGANISATION, ...PRICES, ...PROTECTION, ...SECRETS, ...IDE, ...NAVIGATOR, ...PULLS, ...NETWORKS, ...CHANGES, ...SERVERS, ...SERVERS_ADMIN, ...FRAME, ...HELP };
+export const MESSAGES: Messages = { ...SHELL, ...ZONE, ...CLUSTER, ...PORTAL, ...ENTITY, ...CONTINUITY, ...MONITORING, ...MANAGE, ...BUSINESS_MAP, ...BUSINESS_MAP_DASHBOARDS, ...DEVELOPMENT, ...PAAS, ...INTERCONNECTION, ...ACCESS_ADMIN, ...PROGRAMMES, ...ORGANISATION, ...PRICES, ...PROTECTION, ...SECRETS, ...IDE, ...NAVIGATOR, ...PULLS, ...NETWORKS, ...CHANGES, ...SERVERS, ...SERVERS_ADMIN, ...GATEWAYS_TEXT, ...FRAME, ...HELP };
 
 const KEY = 'rq-console-lang';
 

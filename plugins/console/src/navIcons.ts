@@ -52,6 +52,7 @@ import SchemaIcon from '@mui/icons-material/Schema';
 import ShieldIcon from '@mui/icons-material/Shield';
 import StorageIcon from '@mui/icons-material/Storage';
 import StorefrontIcon from '@mui/icons-material/Storefront';
+import SecurityIcon from '@mui/icons-material/Security';
 import SyncAltIcon from '@mui/icons-material/SyncAlt';
 import VerifiedIcon from '@mui/icons-material/Verified';
 import VerifiedUserIcon from '@mui/icons-material/VerifiedUser';
@@ -68,6 +69,7 @@ export const NAV_ICONS: Record<string, SvgIconComponent> = {
   '/console/infrastructure/servers-admin': DnsIcon,
   '/console/cluster/servers': DnsIcon,
   '/console/infrastructure/interconnection': SyncAltIcon,
+  '/console/infrastructure/gateways': SecurityIcon,
   '/console/infrastructure/changes': HistoryIcon,
   '/console/cluster/changes': HistoryIcon,
   '/console/changes': HistoryIcon,

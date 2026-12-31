@@ -9,6 +9,7 @@ import { type ActionRecord, ArgoClient, type ArgoInstance, mayAct, NAME, ownsEnt
 import { summariseZone, type ZoneView } from './clusterZone';
 import { cancelHandler, PullReader, pullsHandler } from './consolePulls';
 import { type ComponentRequest, componentName, type ConsolePull, GitHubFiles, ReadOnlyError, platformRefusal, refuse, refuseComponent, type VmPolicy, type VmRequest, vmFileName, workspaceState } from './clusterVms';
+import { gatewaysRouter } from './gatewaysRouter';
 import { actionRequest, addSegregation, type ClusterFile, clusterFileName, deleteCluster, refuseCluster, removeSegregation, scaleCluster, segregationNetworks, segregationPullText } from './clusterInfra';
 import { askPortal, portalListsIn, readPortals } from './clusterPortal';
 import { changeJump, jumpFields, jumpMessage, jumpPullText, jumpSetSlug, withFingerprints } from './jumpLists';
@@ -276,11 +277,13 @@ export default createBackendPlugin({
 
         const router = Router();
         // where the requests of the console stand (the checks of each open pull request), for the lists of requests:
-        // repo=infra (segregations, clusters, interconnection) | repo=vms (virtual machines and components) | repo=portal
+        // repo=infra (segregations, clusters, interconnection) | repo=vms (virtual machines and components) | repo=portal |
+        // repo=logins (the addresses of the gateways in the login of the applications)
         const requestPulls: Record<string, { reader: PullReader; prefixes: string[] }> = {
           infra: { reader: new PullReader(config.getOptionalString('console.infra.repo') ?? 'javivillar/opennebula', config.getOptionalString('console.infra.branch') ?? 'main', ghToken, undefined, undefined, refusal), prefixes: ['console/'] },
           vms: { reader: new PullReader(config.getOptionalString('console.vms.repo') ?? 'javivillar/refresquito-services', config.getOptionalString('console.vms.branch') ?? 'main', ghToken, undefined, undefined, refusal), prefixes: ['console/vm-'] },
           portal: { reader: new PullReader(config.getOptionalString('console.vms.repo') ?? 'javivillar/refresquito-services', config.getOptionalString('console.vms.branch') ?? 'main', ghToken, undefined, undefined, refusal), prefixes: ['console/portal-'] },
+          logins: { reader: new PullReader(config.getOptionalString('console.vms.repo') ?? 'javivillar/refresquito-services', config.getOptionalString('console.vms.branch') ?? 'main', ghToken, undefined, undefined, refusal), prefixes: ['console/gateway-login-'] },
         };
         // who reads them: whoever may act from the console (console.actions.groups) may cancel any request, the rest their own
         const requester = async (r: express.Request) => {
@@ -295,6 +298,15 @@ export default createBackendPlugin({
           const of = requestPulls[String(req.query.repo)];
           return cancelHandler(of?.reader ?? requestPulls.infra.reader, () => of?.prefixes, requester, m => logger.info(`cluster: requests: ${m}`))(req, res);
         });
+        // before the parser of the rest: a file of a gateway is larger than what the other requests may send
+        router.use('/infra/gateways', gatewaysRouter({
+          infra: infraRepo, services: vmRepo, dir: infraDir, writable: !refusal, groups, readZone,
+          who: async req => {
+            const { user, admin } = await actor(req);
+            return { user, admin };
+          },
+          record: (user, target, pull) => record({ at: new Date().toISOString(), user, action: 'change the gateways', target, result: 'done', message: `pull request #${pull}` }),
+        }));
         router.use(express.json({ limit: '16kb' }));
         router.get('/overview', async (req, res) => {
           try {

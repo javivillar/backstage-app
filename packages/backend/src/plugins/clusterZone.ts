@@ -138,6 +138,15 @@ export type Inventory = {
   backupJobs: Array<{ id: string; name: string; vms: string[]; keepLast?: string; mode?: string; datastore?: string; last?: string; schedule: string[]; outdated: number; errors: number }>;
   vmBackups: Array<{ vm: string; id: string; job?: string; count: number; last?: string; persistentDisks: number }>;
 };
+/** What the VM of a gateway last told the host: the digest it works with, how its last change went, its WAF. */
+export type GatewayReport = { vm: string; applied: string; result: string; waf: string; detail: string; address?: string; at?: string };
+/** An APISIX gateway as the host has it: the digest of each file in git and as published, and why one was refused. */
+export type GatewayState = {
+  zone: string; program: string; traffic: string; published?: string; served?: string; withdrawn: boolean;
+  parts: Record<string, { git?: string; published?: string; problems: string[] }>;
+  vms: GatewayReport[];
+};
+
 export type ZoneView = {
   generated?: string;
   /** false: OpenNebula did not answer the host this time, so what is missing may exist */
@@ -155,6 +164,8 @@ export type ZoneView = {
   /** what a cluster server may be; missing when the host is older than the cluster servers */
   servers?: { policy: Partial<Record<ServerKind, ServerPolicy>> };
   consoleVms?: { applied?: string; vms: ConsoleVmStatus[] };
+  /** missing when the host is older than the gateways */
+  gateways?: GatewayState[];
   inventory?: Inventory;
   warnings: string[];
   host?: { name: string; cpus?: number; memoryGiB?: number; availableGiB?: number; supernet?: string; interfaces: Array<{ name: string; addresses: string[]; up: boolean }> };
@@ -300,6 +311,17 @@ export function inventory(raw: Raw | undefined | null): Inventory | undefined {
   };
 }
 
+const gateway = (g: Raw): GatewayState => ({
+  zone: str(g.zone),
+  program: str(g.program),
+  traffic: str(g.traffic),
+  published: g.published ? str(g.published) : undefined,
+  ...(g.served ? { served: str(g.served) } : {}),
+  withdrawn: g.withdrawn === true,
+  parts: Object.fromEntries(Object.entries((g.parts ?? {}) as Record<string, Raw>).map(([name, p]) => [name, { git: p?.git ? str(p.git) : undefined, published: p?.published ? str(p.published) : undefined, problems: Array.isArray(p?.problems) ? p.problems.map(str) : [] }])),
+  vms: (Array.isArray(g.vms) ? g.vms : []).map((v: Raw) => ({ vm: str(v.vm), applied: str(v.applied), result: str(v.result), waf: str(v.waf), detail: str(v.detail), address: v.address ? str(v.address) : undefined, at: v.at ? str(v.at) : undefined })),
+});
+
 export function summariseZone(raw: Raw): ZoneView {
   const drift: DriftItem[] = [];
   const zones: Zone[] = (raw.zones ?? [])
@@ -398,6 +420,7 @@ export function summariseZone(raw: Raw): ZoneView {
     reconcile: rc ? { started: rc.started, finished: rc.finished, error: rc.error ?? null, segregation: rc.segregation ?? null, clusters: Array.isArray(rc.clusters) ? rc.clusters : [], ...(Array.isArray(rc.servers) ? { servers: rc.servers } : {}), actions: Array.isArray(rc.actions) ? rc.actions : [] } : undefined,
     servers: serversPolicy(raw.servers),
     consoleVms: cv && Array.isArray(cv.vms) ? { applied: cv.applied ? str(cv.applied) : undefined, vms: cv.vms as ConsoleVmStatus[] } : undefined,
+    ...(Array.isArray(raw.gateways) ? { gateways: raw.gateways.filter((g: Raw) => g?.zone && g?.program && g?.traffic).map(gateway) } : {}),
     inventory: inventory(raw.inventory),
     warnings: (raw.warnings ?? []).map(str),
     host: h

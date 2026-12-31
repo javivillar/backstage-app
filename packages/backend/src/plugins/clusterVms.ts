@@ -200,6 +200,34 @@ export class GitHubFiles {
     return ((await res.json()) as Array<{ name: string; path: string; sha: string; type: string }>).filter(f => f.type === 'file');
   }
 
+  /** The last commit of the branch. */
+  async head(): Promise<string> {
+    const ref = await this.fetchFn(this.api(`git/ref/heads/${encodeURIComponent(this.branch)}`), { headers: this.headers() });
+    await this.check(ref, `branch ${this.branch}`);
+    return ((await ref.json()) as { object: { sha: string } }).object.sha;
+  }
+
+  /** The same repository as it was at a commit, for reading only. */
+  at(sha: string): GitHubFiles {
+    return new GitHubFiles(this.repo, sha, this.token, this.fetchFn, 'A past version is only read.');
+  }
+
+  /** The last commits of the branch that changed something under a path, newest first. */
+  async commits(path: string, limit = 20): Promise<Array<{ sha: string; title: string; at: string }>> {
+    const res = await this.fetchFn(this.api(`commits?sha=${encodeURIComponent(this.branch)}&path=${encodeURIComponent(path)}&per_page=${limit}`), { headers: this.headers() });
+    await this.check(res, path);
+    const list = (await res.json()) as Array<{ sha: string; commit: { message: string; committer?: { date?: string } } }>;
+    return list.map(c => ({ sha: c.sha, title: c.commit.message.split('\n')[0], at: c.commit.committer?.date ?? '' }));
+  }
+
+  /** The merged pull request a commit came with, if any; commit: the one it left in the branch. */
+  async pullOfCommit(sha: string): Promise<{ number: number; title: string; url: string; merged: string; commit?: string } | undefined> {
+    const res = await this.fetchFn(this.api(`commits/${encodeURIComponent(sha)}/pulls`), { headers: this.headers() });
+    await this.check(res, `commit ${sha}`);
+    const p = ((await res.json()) as Array<{ number: number; title: string; html_url: string; merged_at?: string | null; merge_commit_sha?: string | null }>).find(x => x.merged_at);
+    return p ? { number: p.number, title: p.title, url: p.html_url, merged: p.merged_at!, ...(p.merge_commit_sha ? { commit: p.merge_commit_sha } : {}) } : undefined;
+  }
+
   /** The sha of a file, or undefined when it does not exist. */
   async sha(path: string, branch = this.branch): Promise<string | undefined> {
     const res = await this.fetchFn(`${this.url(path)}?ref=${encodeURIComponent(branch)}`, { headers: this.headers() });
@@ -249,13 +277,12 @@ export class GitHubFiles {
    * A pull request with all its files in ONE commit (git data API: one tree with the contents inline, one commit, the
    * branch, the pull request): five requests whatever the number of files. The contents API (pullRequest) makes a
    * commit per file, and GitHub limits content creation to some 500 requests an hour: an import of thousands of files
-   * would take hours. A text of null deletes the file.
+   * would take hours. A text of null deletes the file. from: the commit the changes were made over (the last one when
+   * not said): what was merged since is then a conflict or stays, never undone.
    */
-  async pullRequestInOneCommit(branch: string, title: string, body: string, changes: FileChange[]): Promise<{ number: number; url: string; branch: string }> {
+  async pullRequestInOneCommit(branch: string, title: string, body: string, changes: FileChange[], from?: string): Promise<{ number: number; url: string; branch: string }> {
     this.assertWritable();
-    const ref = await this.fetchFn(this.api(`git/ref/heads/${encodeURIComponent(this.branch)}`), { headers: this.headers() });
-    await this.check(ref, `branch ${this.branch}`);
-    const base = ((await ref.json()) as { object: { sha: string } }).object.sha;
+    const base = from ?? (await this.head());
     const commit = await this.fetchFn(this.api(`git/commits/${base}`), { headers: this.headers() });
     await this.check(commit, `commit ${base}`);
     const baseTree = ((await commit.json()) as { tree: { sha: string } }).tree.sha;
