@@ -73,10 +73,14 @@ const TEXTS: Record<string, Texts> = {
   },
   interconnection: {
     what: ['The landing and integration zones: the way in and out of the platform, piece by piece, for people and for systems.', 'Las zonas de aterrizaje y de integración: la entrada y la salida de la plataforma, pieza a pieza, para personas y para sistemas.'],
-    how: [['Order a missing piece in Marketplace, tab Components.', 'Pide una pieza que falte en Marketplace, pestaña Componentes.']],
+    how: [
+      ['Order a missing piece in Marketplace, tab Components.', 'Pide una pieza que falte en Marketplace, pestaña Componentes.'],
+      ['Change the routes, the networks and Coraza of an APISIX in Gateways: the edits gather and leave in one pull request.', 'Cambia las rutas, las redes y Coraza de un APISIX en Pasarelas: las ediciones se juntan y salen en un solo pull request.'],
+    ],
     words: [
       ['U2M: a person who uses a system.', 'U2M: una persona que usa un sistema.'],
       ['M2M: a system that talks to another.', 'M2M: un sistema que habla con otro.'],
+      ['Coraza: the firewall that reads each request and looks for attacks.', 'Coraza: el cortafuegos que lee cada petición y busca ataques.'],
     ],
   },
   'zone-storage': {

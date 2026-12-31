@@ -200,6 +200,27 @@ export class GitHubFiles {
     return ((await res.json()) as Array<{ name: string; path: string; sha: string; type: string }>).filter(f => f.type === 'file');
   }
 
+  /** The same repository as it was at a commit, for reading only. */
+  at(sha: string): GitHubFiles {
+    return new GitHubFiles(this.repo, sha, this.token, this.fetchFn, 'A past version is only read.');
+  }
+
+  /** The last commits of the branch that changed something under a path, newest first. */
+  async commits(path: string, limit = 20): Promise<Array<{ sha: string; title: string; at: string }>> {
+    const res = await this.fetchFn(this.api(`commits?sha=${encodeURIComponent(this.branch)}&path=${encodeURIComponent(path)}&per_page=${limit}`), { headers: this.headers() });
+    await this.check(res, path);
+    const list = (await res.json()) as Array<{ sha: string; commit: { message: string; committer?: { date?: string } } }>;
+    return list.map(c => ({ sha: c.sha, title: c.commit.message.split('\n')[0], at: c.commit.committer?.date ?? '' }));
+  }
+
+  /** The merged pull request a commit came with, if any. */
+  async pullOfCommit(sha: string): Promise<{ number: number; title: string; url: string; merged: string } | undefined> {
+    const res = await this.fetchFn(this.api(`commits/${encodeURIComponent(sha)}/pulls`), { headers: this.headers() });
+    if (!res.ok) return undefined;
+    const p = ((await res.json()) as Array<{ number: number; title: string; html_url: string; merged_at?: string | null }>).find(x => x.merged_at);
+    return p ? { number: p.number, title: p.title, url: p.html_url, merged: p.merged_at! } : undefined;
+  }
+
   /** The sha of a file, or undefined when it does not exist. */
   async sha(path: string, branch = this.branch): Promise<string | undefined> {
     const res = await this.fetchFn(`${this.url(path)}?ref=${encodeURIComponent(branch)}`, { headers: this.headers() });
