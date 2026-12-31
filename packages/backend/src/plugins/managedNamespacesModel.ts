@@ -305,11 +305,12 @@ export function requestText(form: Form, cluster: string, by: string): { title: s
       `- Web address: ${form.web ? `Service \`${form.web.service}\`, port ${form.web.port}` : 'none'}`,
       `- Backup plan: ${form.plan}${form.reason ? ` (${quote(form.reason)})` : ''}`,
       '',
-      '**Merging it is the approval.** Argo CD then makes the namespaces. Two things are still by hand',
+      '**Merging it is the approval.** Argo CD then makes the namespaces. Three things are still by hand',
       '(`charts/managed-namespace-oneke/OPERATIONS.md`):',
       '',
-      `1. On the host of Harbor: \`sudo ./harbor/install-harbor.sh app ${form.name} --pull-robot --cluster ${cluster}\` (the last part lets the SBOM tab read its images)`,
+      `1. On the host of Harbor: \`sudo ./harbor/install-harbor.sh app ${form.name} --pull-robot --push-robot --cluster ${cluster}\` (the last part lets the portal read its images and their SBOM)`,
       '2. The pull secret `harbor-pull` in each namespace.',
+      `3. Give the team its credential to push images, by a safe way (\`push-robot-app-${form.name}.json\`, made by step 1).`,
     ].join('\n'),
   };
 }
