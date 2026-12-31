@@ -74,8 +74,8 @@ export const branchOf = (name: string, stamp: string) => `${branchPrefix(name)}$
 export const NAME = /^[a-z][a-z0-9]{2,30}$/;
 const SYSTEM = /^[a-z0-9][a-z0-9-]{1,62}$/;
 const OWNER = /^[a-z0-9][a-z0-9-]{0,60}[a-z0-9]$/;
-const REPOSITORY = /^https:\/\/([A-Za-z0-9.-]+(?::[0-9]+)?)\/[A-Za-z0-9._~/-]+$/;
-const FOLDER = /^[a-z0-9][A-Za-z0-9._/-]*$/;
+export const REPOSITORY = /^https:\/\/([A-Za-z0-9.-]+(?::[0-9]+)?)\/[A-Za-z0-9._~/-]+$/;
+export const FOLDER = /^[a-z0-9][A-Za-z0-9._/-]*$/;
 const SERVICE = /^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
 const CLASSIFICATION = /^[A-Z][A-Z_]{1,30}$/;
 
