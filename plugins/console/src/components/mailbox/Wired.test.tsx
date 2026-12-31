@@ -19,6 +19,8 @@ let history: AnswerName;
 let post: AnswerName | 'timeout';
 let withHost: boolean;
 let reads: boolean;
+/** git without cistest */
+let alone: boolean;
 let calls: Array<{ method: string; path: string; body?: any }>;
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 const respond = ({ status, body }: { status: number; body: unknown }) => new Response(JSON.stringify(body), { status });
@@ -36,6 +38,13 @@ const fetchFake = async (url: RequestInfo | URL, init?: RequestInit) => {
   const method = init?.method ?? 'GET';
   calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
   if (method === 'POST') return post === 'timeout' ? new Response('<html>504 Gateway Time-out</html>', { status: 504 }) : respond(answerOf(post));
+  if (path === '/infra/mailboxes' && alone) {
+    const x = JSON.parse(JSON.stringify(answerOf(list)));
+    const { parts } = x.body.mailboxes[0];
+    delete parts.cistest;
+    delete parts.zone.file.limits_mb.cistest;
+    return respond(x);
+  }
   if (path === '/infra/mailboxes') return list === 'broken-down' ? new Response('', { status: 502 }) : respond(reads ? { ...answerOf(list), body: { ...answerOf(list).body, allowed: false } } : answerOf(list));
   if (path === '/zone') return respond({ status: 200, body: zoneOf() });
   if (path.startsWith('/pulls')) return respond({ status: 200, body: { pulls: [], allowed: true } });
@@ -96,6 +105,7 @@ beforeEach(() => {
   post = 'sent';
   withHost = true;
   reads = false;
+  alone = false;
   calls = [];
 });
 afterEach(() => jest.useRealTimers());
@@ -111,6 +121,19 @@ it('a form stays when the programme in view is chosen, also from an address with
   expect(field('User name')).toHaveValue('ana');
   await click(programme('sirtap'));
   expect(screen.queryByLabelText('User name')).toBeNull();
+});
+
+it('the form of the space stays when a refresh brings a programme that goes first', async () => {
+  jest.useFakeTimers();
+  withHost = false;
+  alone = true;
+  await show('');
+  await click(button('Share the space'));
+  type('sirtap (GB)', '41');
+  alone = false;
+  await minute();
+  expect(screen.getByRole('link', { name: 'cistest' })).toBeInTheDocument();
+  expect(field('sirtap (GB)')).toHaveValue('41');
 });
 
 describe('a zone.json that is broken, and no file of a programme (W1)', () => {

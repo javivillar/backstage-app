@@ -108,8 +108,8 @@ const Pages = ({ zone, program, git, host, files, seg, state, now, vmName }: Dat
   const tab = tabs.find(x => x === asked) ?? 'overview';
   const record = tab === 'archive' ? inPath : '';
 
-  // a form is of the page that it was opened in
-  const at = `${tab} ${p?.name}`;
+  // a form is of the page that it was opened in, and of its programme; the ones of the overview are of the whole mailbox
+  const at = tab === 'overview' ? tab : `${tab} ${p?.name}`;
   if (form && form.at !== at) setForm(undefined);
   const opened = form?.at === at ? form : undefined;
   const open = (what: Opened, where = at) => setForm({ ...what, at: where });
@@ -299,7 +299,6 @@ const Absent = ({ id }: { id: string }) => {
  * may ask for one. The edits that are not sent, and a form that is open, stay while git is read again or does not answer.
  */
 const Mailbox = ({ zone, program }: { zone: string; program: string }) => {
-  const { t } = useI18n();
   const git = useMailboxes();
   const host = useZone();
   // git fails for a moment: what it said before is still the best that is known
