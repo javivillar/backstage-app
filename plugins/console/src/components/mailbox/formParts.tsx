@@ -50,7 +50,7 @@ export const Say = ({ tone, title, children, stops }: { tone: 'neg' | 'warn' | '
 };
 
 /** The sizes of a problem are in MB. */
-const SIZES: Record<string, string[]> = { 'limits.over': ['total', 'limit'], 'quota.tooSmall': ['least'], 'outbox.tooSmall': ['least'] };
+const SIZES: Record<string, string[]> = { 'limits.over': ['total', 'limit'], 'quota.tooSmall': ['least'], 'outbox.tooSmall': ['least'], 'form.needs': ['least'] };
 export function useProblemText() {
   const { t } = useI18n();
   return (p: FormProblem) => t(`mbf.p.${p.key}`, { ...p.vars, ...Object.fromEntries((SIZES[p.key] ?? []).map(v => [v, sizeText(Number(p.vars?.[v]))])) });

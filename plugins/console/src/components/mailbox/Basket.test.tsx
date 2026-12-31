@@ -55,10 +55,14 @@ const Page = ({ writable, first, waiting, pullsKnown }: { pullsKnown?: boolean; 
     </BasketProvider>
   );
 };
-const show = ({ writable = true, git = gitParts() as GitParts | undefined, pulls = [] as Array<typeof PULL>, pullsKnown = undefined as boolean | undefined } = {}) =>
+const show = ({ writable = true, git = gitParts() as GitParts | undefined, pulls = [] as Array<typeof PULL>, pullsKnown = undefined as boolean | undefined, twice = false } = {}) =>
   renderInTestApp(
     <TestApiProvider apis={[[discoveryApiRef, { getBaseUrl: async (id: string) => `http://b/api/${id}` }], [fetchApiRef, { fetch: async (url: any, init: any) => { posts.push({ url: String(url), body: JSON.parse(init.body) }); return answer(); } }]]}>
-      <Page writable={writable} first={git} waiting={pulls} pullsKnown={pullsKnown} />
+      {(twice ? ['page 1', 'page 2'] : ['page']).map(name => (
+        <section key={name} aria-label={name}>
+          <Page writable={writable} first={git} waiting={pulls} pullsKnown={pullsKnown} />
+        </section>
+      ))}
     </TestApiProvider>,
     { routeEntries: [`${PATH}?programme=sirtap`] },
   );
@@ -133,7 +137,7 @@ it('the base of a new file is empty', async () => {
   expect(screen.getByRole('alert')).toHaveTextContent('The user edge is not there');
   expect(send()).toBeDisabled();
   expect(posts).toEqual([]);
-  expect(baskets.get(PATH)!.sirtap.base).toBe('');
+  expect(baskets.get(PATH).slots.sirtap.base).toBe('');
 });
 
 describe('taking out', () => {
@@ -149,7 +153,7 @@ describe('taking out', () => {
     expect(posts[0].body.edits).toEqual([HOURS]);
   });
   it('asks before it takes out also what needs it', async () => {
-    baskets.set(PATH, { sirtap: { base: 'sirtap-1', file: formParts().sirtap, edits: [{ kind: 'user.add', name: 'ana', keys: [KEYS.fresh] }, { kind: 'member.set', channel: 'orders', name: 'ana', permission: 'r' }] } });
+    baskets.update(PATH, { slots: { sirtap: { base: 'sirtap-1', file: formParts().sirtap, edits: [{ kind: 'user.add', name: 'ana', keys: [KEYS.fresh] }, { kind: 'member.set', channel: 'orders', name: 'ana', permission: 'r' }] } } });
     await show();
     click('Review and send');
     click('Take out: Add ana');
@@ -197,7 +201,7 @@ describe('when it cannot be sent', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent(text);
     expect(alert).toHaveTextContent('Your edits are still here.');
-    expect(baskets.get(PATH)!.sirtap.edits).toEqual([KEY]);
+    expect(baskets.get(PATH).slots.sirtap.edits).toEqual([KEY]);
     expect(send()).toBeEnabled();
   });
   it.each(['sirtap', 'zone'])('sends nothing while the file of %s cannot be read', async part => {
@@ -220,7 +224,7 @@ describe('when it cannot be sent', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Try again later. Your edits are still here.');
     expect(alert).not.toHaveTextContent('some cause');
-    expect(baskets.get(PATH)!.sirtap.edits).toEqual([KEY]);
+    expect(baskets.get(PATH).slots.sirtap.edits).toEqual([KEY]);
   });
   it('can look again after a refusal', async () => {
     answer = async () => new Response('{"code":"changed","error":"x"}', { status: 409 });
@@ -245,7 +249,7 @@ describe('when it cannot be sent', () => {
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('It may have been opened or not');
     expect(alert).not.toHaveTextContent('was not opened');
-    expect(baskets.get(PATH)!.sirtap.edits).toEqual([KEY]);
+    expect(baskets.get(PATH).slots.sirtap.edits).toEqual([KEY]);
     expect(screen.queryByText(/Pull request #/)).toBeNull();
   });
   it('has words for edits that are too large to send', async () => {
@@ -264,7 +268,7 @@ describe('when it cannot be sent', () => {
   it('takes no edit while another one is being sent, and says it', async () => {
     let done: (r: Response) => void = () => undefined;
     answer = () => new Promise(r => { done = r; });
-    baskets.set(PATH, { cistest: { base: 'cistest-1', file: formParts().cistest, edits: [{ kind: 'channel.change', name: 'exchange', keep_hours: 90 }] } });
+    baskets.update(PATH, { slots: { cistest: { base: 'cistest-1', file: formParts().cistest, edits: [{ kind: 'channel.change', name: 'exchange', keep_hours: 90 }] } } });
     await show();
     click('ask key');
     await waitFor(() => expect(posts).toHaveLength(1));
@@ -375,7 +379,7 @@ describe('when the file changed meanwhile', () => {
     expect(screen.queryByText(/could not be done any more/)).toBeNull();
   });
   it('asks again when the files would now go sooner than in the new file', async () => {
-    baskets.set(PATH, { sirtap: { base: 'sirtap-1', file: formParts().sirtap, edits: [HOURS_BACK] } });
+    baskets.update(PATH, { slots: { sirtap: { base: 'sirtap-1', file: formParts().sirtap, edits: [HOURS_BACK] } } });
     await show();
     await waitFor(() => setGit(other()));
     click('Review and send');
@@ -383,6 +387,21 @@ describe('when the file changed meanwhile', () => {
     expect(send()).toBeDisabled();
     fireEvent.click(screen.getByRole('checkbox', { name: 'I understand that files already in orders are deleted sooner' }));
     expect(send()).toBeEnabled();
+  });
+  it('asks nothing of an edit that was taken out after it was accepted', async () => {
+    await show();
+    click('add key');
+    click('add hours');
+    const next = other();
+    (next.sirtap.file as any).channels.orders.keep_hours = 100;
+    await waitFor(() => setGit(next));
+    click('Review and send');
+    click('Put my edits on the file of now');
+    fireEvent.click(screen.getByRole('checkbox', { name: /deleted sooner/ }));
+    click('Take out: Change the channel orders');
+    fireEvent.click(send());
+    expect(await screen.findByText(/Pull request #12 opened/)).toBeInTheDocument();
+    expect(posts[0].body.edits).toEqual([KEY]);
   });
   it('leaves the focus in the review', async () => {
     await show();
@@ -405,6 +424,86 @@ describe('when the file changed meanwhile', () => {
   });
 });
 
+describe('a request that is on its way', () => {
+  let done: (r: Response) => void;
+  const opened = () => new Response('{"pull":{"number":12,"url":"https://github.com/x/pull/12"}}');
+  const start = async (page: Awaited<ReturnType<typeof show>>) => {
+    answer = () => new Promise(r => { done = r; });
+    click('ask key');
+    await waitFor(() => expect(posts).toHaveLength(1));
+    return page;
+  };
+  it('is still on its way when the page is left and opened again, and loses nothing', async () => {
+    const { unmount } = await start(await show());
+    unmount();
+    await show();
+    expect(screen.getByLabelText('sending')).toHaveTextContent('sirtap');
+    expect(screen.getByText('The change of sirtap is being sent.')).toBeInTheDocument();
+    click('add to cistest');
+    expect(taken).toBe(false);
+    reload.mockReset();
+    done(opened());
+    expect(await screen.findByText(/Pull request #12 opened/)).toBeInTheDocument();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/not sent yet/)).toBeNull();
+    click('add to cistest');
+    expect(taken).toBe(true);
+    answer = async () => new Response('{"pull":{"number":13,"url":"https://github.com/x/pull/13"}}');
+    click('ask space');
+    expect(await screen.findByText(/Pull request #13 opened/)).toBeInTheDocument();
+    expect(posts.map(p => p.body.part)).toEqual(['sirtap', 'zone']);
+    expect(screen.getByText('1 edit of cistest not sent yet.')).toBeInTheDocument();
+  });
+  it('that is refused says so in the page that was opened again', async () => {
+    const { unmount } = await start(await show());
+    unmount();
+    await show();
+    done(new Response('{"code":"noSpace","error":"x"}', { status: 400 }));
+    await waitFor(() => expect(screen.getByLabelText('sending')).toHaveTextContent('nothing'));
+    click('Review and send');
+    expect(screen.getByRole('alert')).toHaveTextContent('Share the space first');
+  });
+  it('that ends while no page is open is told by the next one, once', async () => {
+    const { unmount } = await start(await show());
+    unmount();
+    done(opened());
+    await waitFor(() => expect(baskets.get(PATH).sending).toBeUndefined());
+    const again = await show();
+    expect(screen.getByText(/Pull request #12 opened/)).toBeInTheDocument();
+    again.unmount();
+    await show();
+    expect(screen.queryByText(/Pull request #12 opened/)).toBeNull();
+  });
+  it('is the same for two pages of the mailbox', async () => {
+    answer = () => new Promise(r => { done = r; });
+    await show({ twice: true });
+    const [one, two] = ['page 1', 'page 2'].map(name => within(screen.getByRole('region', { name })));
+    fireEvent.click(one.getByRole('button', { name: 'add to cistest' }));
+    expect(two.getByText('1 edit of cistest not sent yet.')).toBeInTheDocument();
+    fireEvent.click(two.getByRole('button', { name: 'ask key' }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(one.getByLabelText('sending')).toHaveTextContent('sirtap');
+    fireEvent.click(one.getByRole('button', { name: 'ask space' }));
+    expect(posts).toHaveLength(1);
+    // a review of the same edits closes in both when they leave
+    fireEvent.click(one.getByRole('button', { name: 'open review' }));
+    expect(one.getByRole('region', { name: 'Review and send' })).toBeInTheDocument();
+    done(opened());
+    expect(await one.findByText(/Pull request #12 opened/)).toBeInTheDocument();
+    expect(two.getByText(/Pull request #12 opened/)).toBeInTheDocument();
+    expect([one, two].map(p => p.getByText('the page'))).toHaveLength(2);
+    expect(one.getByText('1 edit of cistest not sent yet.')).toBeInTheDocument();
+  });
+  it('that was forgotten changes nothing when it ends', async () => {
+    const { unmount } = await start(await show());
+    unmount();
+    baskets.clear();
+    done(opened());
+    await new Promise(r => { setTimeout(r, 20); });
+    expect(baskets.get(PATH)).toEqual({ slots: {} });
+  });
+});
+
 describe('leaving with edits', () => {
   it.each([['cistest', `${PATH}?programme=cistest`], ['Other page', '/console/other']])('to %s asks first', async (link, to) => {
     await show();
@@ -417,7 +516,7 @@ describe('leaving with edits', () => {
     go(link);
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Discard them' }));
     await waitFor(() => expect(address()).toBe(to));
-    expect(baskets.get(PATH)?.sirtap).toBeUndefined();
+    expect(baskets.get(PATH).slots.sirtap).toBeUndefined();
   });
   it('asks nothing without edits', async () => {
     await show();
@@ -445,18 +544,6 @@ describe('leaving with edits', () => {
     await show();
     expect(screen.getByText('1 edit of sirtap not sent yet.')).toBeInTheDocument();
   });
-  it('what ends after the page was left does not touch the edits made since', async () => {
-    let done: (r: Response) => void = () => undefined;
-    answer = () => new Promise(r => { done = r; });
-    const { unmount } = await show();
-    click('ask key');
-    await waitFor(() => expect(posts).toHaveLength(1));
-    unmount();
-    await show();
-    click('add to cistest');
-    done(new Response('{"pull":{"number":12,"url":"https://github.com/x/pull/12"}}'));
-    await waitFor(() => expect(Object.keys(baskets.get(PATH)!)).toEqual(['cistest']));
-  });
   it('closes the review when a tab is chosen', async () => {
     await show();
     click('add key');
@@ -467,12 +554,12 @@ describe('leaving with edits', () => {
 });
 
 it('a reader has no basket', async () => {
-  baskets.set(PATH, { sirtap: { base: 'sirtap-1', file: formParts().sirtap, edits: [KEY] } });
+  baskets.update(PATH, { slots: { sirtap: { base: 'sirtap-1', file: formParts().sirtap, edits: [KEY] } } });
   await show({ writable: false });
   click('ask key');
   click('open review');
   expect(screen.queryByText(/not sent yet/)).toBeNull();
   expect(screen.queryByRole('region', { name: 'Review and send' })).toBeNull();
-  expect(baskets.get(PATH)!.sirtap.edits).toEqual([KEY]);
+  expect(baskets.get(PATH).slots.sirtap.edits).toEqual([KEY]);
   expect(posts).toEqual([]);
 });

@@ -370,6 +370,7 @@ export const MAILBOX_FORMS: Messages = {
   'mbf.p.form.programmeThere': { en: '{name} is already above', es: '{name} ya está arriba' },
   'mbf.p.form.noArchive': { en: 'The programme has no archive yet', es: 'El programa no tiene archivado todavía' },
   'mbf.p.form.unread': { en: 'Cannot be read: {files}. Go back to a good version in git first, in Changes', es: 'No se puede leer: {files}. Vuelve antes a una versión buena de git, en Cambios' },
+  'mbf.p.form.needs': { en: 'It needs {least} at least: that is what its channels and its outbox take', es: 'Necesita al menos {least}: es lo que ocupan sus canales y su bandeja de salida' },
   'mbf.p.form.limitUnread': { en: 'The file of {name} cannot be read ({name}.json), so it is not known how much it takes: its space cannot go down', es: 'El fichero de {name} no se puede leer ({name}.json), así que no se sabe cuánto ocupa: su espacio no puede bajar' },
   'mbf.p.form.tooManyEdits': { en: 'One pull request takes {most} edits at most: take some out and send them later', es: 'Un pull request admite {most} cambios como máximo: quita algunos y envíalos después' },
   'mbf.p.form.noIdentity': { en: 'It is not known which mailbox this is: neither git nor the host says its name', es: 'No se sabe qué buzón es: ni git ni el host dicen su nombre' },

@@ -9,7 +9,7 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import Typography from '@mui/material/Typography';
-import { createContext, type PropsWithChildren, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, type PropsWithChildren, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useHref } from 'react-router-dom';
 import { useI18n } from '../../i18n';
 import { editName, fileNames, type FormProblem, rebase, reviewOf, startFile, takeOut } from '../../mailboxForms';
@@ -23,11 +23,40 @@ export type GitParts = Record<string, { file?: MailboxFile; rev?: string; unread
 /** The edits of one part, with the file that they were made over: its version (rev, empty for a new file) and what it had. */
 type Slot = { edits: Edit[]; base: string; file?: MailboxFile; /** channels whose files would go sooner than in the file it was put over: to accept again */ sooner?: string[] };
 type Slots = Record<string, Slot>;
-/** What is not sent yet of each mailbox, by the address of its page: it is still there after Back and forth. Only in memory. */
-export const baskets = new Map<string, Slots>();
-
 /** Why it was not sent. code: of the backend; said: its words; neither when it is not known whether it was opened; later: something cannot be known now. */
 type Failure = { part: string; code?: string; said?: string; later?: boolean; tooBig?: boolean; problems: FormProblem[]; /** the edit that cannot be done */ edit?: Edit };
+/** What is not sent yet of a mailbox, what is on its way, and how the last one ended. */
+type Kept = {
+  slots: Slots;
+  sending?: { part: string; edits: Edit[] };
+  failure?: Failure; sent?: { number: number; url: string }; news?: { part: string; lost: Edit[] };
+};
+const EMPTY: Kept = { slots: {} };
+/**
+ * That of each mailbox, by the address of its page. Only in memory, and outside the page: a request does not stop because the
+ * page was left, so the one that is opened again (or another one that is open) goes on from here.
+ */
+const kept = new Map<string, Kept>();
+const pages = new Set<() => void>();
+const tell = () => pages.forEach(f => f());
+export const baskets = {
+  get: (path: string): Kept => kept.get(path) ?? EMPTY,
+  update(path: string, change: Partial<Kept>) {
+    kept.set(path, { ...baskets.get(path), ...change });
+    tell();
+  },
+  clear() {
+    kept.clear();
+    tell();
+  },
+};
+const follow = (page: () => void) => {
+  pages.add(page);
+  return () => { pages.delete(page); };
+};
+/** How many pages of each mailbox are open. */
+const opened = new Map<string, number>();
+
 type Basket = {
   writable: boolean;
   edits: (part: string) => Edit[];
@@ -52,8 +81,7 @@ type Basket = {
 };
 type Inside = Basket & {
   zone: string; program: string; identity?: Omit<Identity, 'part'>;
-  slots: Slots; pullsKnown: boolean; failure?: Failure;
-  sent?: { number: number; url: string }; news?: { part: string; lost: Edit[] }; seen: () => void;
+  slots: Slots; pullsKnown: boolean; failure?: Failure; sent?: Kept['sent']; news?: Kept['news']; seen: () => void;
   moved: (part: string) => boolean; waiting: (part: string) => ConsolePull | undefined;
   send: (part: string) => void; take: (part: string, index: number) => void; rebaseOn: (part: string) => void; reload: () => void;
 };
@@ -111,77 +139,85 @@ const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writab
   const { t } = useI18n();
   const post = useClusterPost();
   const here = useHref(path);
-  const [slots, setSlots] = useState<Slots>(() => baskets.get(path) ?? {});
-  // what was kept a moment ago, for what runs in the same event
-  const now = useRef(slots);
-  const busy = useRef(false);
-  const [reviewing, setReviewing] = useState<string>();
-  const [sending, setSending] = useState<string>();
-  const [failure, setFailure] = useState<Failure>();
-  const [sent, setSent] = useState<Inside['sent']>();
-  const [news, setNews] = useState<Inside['news']>();
+  const { slots, sending: way, failure, sent, news } = useSyncExternalStore(follow, () => baskets.get(path));
+  const sending = way?.part;
+  // what is kept at this moment, for what runs in the same event
+  const now = () => baskets.get(path);
+  const update = (change: Partial<Kept>) => baskets.update(path, change);
+  const [open, setReviewing] = useState<string>();
+  // its edits may have left from another page
+  const reviewing = open !== undefined && slots[open] ? open : undefined;
   const [leaving, setLeaving] = useState<{ parts: string[]; go: () => void }>();
 
   const keep = (part: string, slot: Slot | undefined) => {
-    // from what is kept, and not from here: this may end after the page was left and opened again
-    const { [part]: _, ...rest } = baskets.get(path) ?? {};
-    now.current = slot?.edits.length ? { ...rest, [part]: slot } : rest;
-    baskets.set(path, now.current);
-    setSlots(now.current);
-    if (!slot?.edits.length) setReviewing(r => (r === part ? undefined : r));
+    const { [part]: _, ...rest } = now().slots;
+    update({ slots: slot?.edits.length ? { ...rest, [part]: slot } : rest });
   };
   const revOf = (part: string) => parts?.[part]?.rev ?? '';
   const partsOf = (part: string): Parts => {
     const { [part]: mine, ...others } = filesOf(parts);
-    const file = now.current[part] ? now.current[part].file : mine;
+    const file = now().slots[part] ? now().slots[part].file : mine;
     return file ? { ...others, [part]: file } : others;
   };
   const unread = Object.keys(parts ?? {}).filter(p => parts![p].unread);
-  const moved = (part: string) => !!parts && !!now.current[part] && now.current[part].base !== revOf(part);
+  const moved = (part: string) => !!parts && !!now().slots[part] && now().slots[part].base !== revOf(part);
   const waiting = (part: string) => pulls.find(p => p.part === part && !p.merged);
   const ready = (part: string) => {
-    const slot = now.current[part];
+    const slot = now().slots[part];
     if (!writable || !parts || !slot || cannotRead(unread, part).length || moved(part) || waiting(part)) return false;
     const r = reviewOf(partsOf(part), part, slot.edits, identity, unread);
     return r.changes && !r.problems.length;
   };
 
   const put = (part: string, edit: Edit) => {
-    const slot = now.current[part] ?? { edits: [], base: revOf(part), file: parts?.[part]?.file };
+    const slot = now().slots[part] ?? { edits: [], base: revOf(part), file: parts?.[part]?.file };
     // the space has all the limits: a new one takes the place of the one before
     keep(part, { ...slot, edits: part === 'zone' ? [edit] : [...slot.edits, edit] });
-    setSent(undefined);
-    setNews(undefined);
-    setFailure(undefined);
+    update({ sent: undefined, news: undefined, failure: undefined });
   };
   /** The space is of the zone, and only it. Nothing enters while something is being sent: it would go out with it. */
-  const fits = (part: string, edit: Edit) => writable && !busy.current && (part === 'zone') === (edit.kind === 'space.set');
+  const fits = (part: string, edit: Edit) => writable && !now().sending && (part === 'zone') === (edit.kind === 'space.set');
   const send = async (part: string) => {
-    if (busy.current || !ready(part)) return;
-    busy.current = true;
-    setSending(part);
-    setFailure(undefined);
-    const { base, edits } = now.current[part];
+    if (now().sending || !ready(part)) return;
+    const { base, edits } = now().slots[part];
+    const mine = { part, edits };
+    update({ sending: mine, failure: undefined });
+    const end = (change: Partial<Kept>) => { if (now().sending === mine) update({ ...change, sending: undefined }); };
     try {
       const { pull } = await post('/infra/mailboxes', { zone, program, part, base, edits });
       if (!pull?.number) throw new Error('an answer without a pull request');
-      keep(part, undefined);
-      setNews(undefined);
-      setSent(pull);
+      // only what was sent leaves
+      const { [part]: slot, ...rest } = now().slots;
+      const left = slot?.edits.filter(e => !edits.includes(e)) ?? [];
+      end({ slots: left.length ? { ...rest, [part]: { ...slot, edits: left } } : rest, news: undefined, sent: pull });
     } catch (e) {
       // the edits stay; what git has now says whether the file changed or something is waiting
-      setFailure(failureOf(part, edits, e));
-    } finally {
-      busy.current = false;
-      setSending(undefined);
-      reload();
+      end({ failure: failureOf(part, edits, e) });
     }
   };
+  // when something ends every open page reads git again, also one that was opened meanwhile
+  const again = useRef(reload);
+  again.current = reload;
+  const was = useRef(sending);
+  useEffect(() => {
+    if (was.current && !sending) again.current();
+    was.current = sending;
+  }, [sending]);
+  // how it ended is told until the last page is left; what is on its way, by the next one
+  useEffect(() => {
+    opened.set(path, (opened.get(path) ?? 0) + 1);
+    return () => {
+      opened.set(path, opened.get(path)! - 1);
+      const { slots: left, sending: going } = baskets.get(path);
+      if (!opened.get(path) && !going) baskets.update(path, { slots: left, sent: undefined, news: undefined, failure: undefined });
+    };
+  }, [path]);
+  useEffect(() => { if (open !== undefined && !reviewing) setReviewing(undefined); }, [open, reviewing]);
 
   const value: Inside = {
     zone, program, identity, writable, slots, known: !!parts, pullsKnown, reviewing, sending, failure, sent, news, moved, waiting, partsOf, unread, reload, send,
     edits: part => slots[part]?.edits ?? [],
-    seen: () => setNews(undefined),
+    seen: () => update({ news: undefined }),
     add: (part, edit) => {
       if (!fits(part, edit)) return false;
       put(part, edit);
@@ -189,34 +225,33 @@ const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writab
     },
     ask: (part, edit) => {
       if (!fits(part, edit)) return false;
-      const first = !now.current[part];
+      const first = !now().slots[part];
       put(part, edit);
       setReviewing(part);
       if (first) send(part);
       return true;
     },
-    review: part => { setSent(undefined); setReviewing(part); },
+    review: part => { update({ sent: undefined }); setReviewing(part); },
     close: () => setReviewing(undefined),
     guard: (go, only) => {
-      const lost = Object.keys(now.current).filter(p => !only || only.includes(p));
+      const lost = Object.keys(now().slots).filter(p => !only || only.includes(p));
       if (writable && lost.length) setLeaving({ parts: lost, go });
       else go();
     },
     take: (part, index) => {
-      const slot = now.current[part];
+      const slot = now().slots[part];
       const start = startFile(partsOf(part), part, identity);
-      if (!slot || !start || busy.current) return;
-      setFailure(undefined);
+      if (!slot || !start || now().sending) return;
+      update({ failure: undefined });
       keep(part, { ...slot, edits: takeOut(start, slot.edits, index).edits });
     },
     rebaseOn: part => {
-      const slot = now.current[part];
+      const slot = now().slots[part];
       const next = startFile(filesOf(parts), part, identity);
       const old = startFile(partsOf(part), part, identity);
-      if (!slot || !next || !old || busy.current) return;
+      if (!slot || !next || !old || now().sending) return;
       const { edits, lost, sooner } = rebase(old, next, slot.edits);
-      setFailure(undefined);
-      setNews({ part, lost });
+      update({ failure: undefined, news: { part, lost } });
       keep(part, { edits, base: revOf(part), file: parts?.[part]?.file, sooner });
     },
   };
@@ -242,7 +277,7 @@ const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writab
       if (!to.protocol.startsWith('http')) return;
       const stays = to.origin === window.location.origin && (to.pathname === here || to.pathname.startsWith(`${here}/`));
       const programme = to.searchParams.get('programme');
-      const lost = writable ? Object.keys(now.current).filter(p => !stays || (programme !== null && p !== programme && p !== 'zone')) : [];
+      const lost = writable ? Object.keys(baskets.get(path).slots).filter(p => !stays || (programme !== null && p !== programme && p !== 'zone')) : [];
       if (!lost.length) {
         setReviewing(undefined);
         return;
@@ -253,14 +288,14 @@ const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writab
     };
     document.addEventListener('click', look, true);
     return () => document.removeEventListener('click', look, true);
-  }, [here, writable]);
+  }, [here, path, writable]);
 
   // what it asked about was sent meanwhile
   const asksNothing = !!leaving && !sending && !leaving.parts.some(p => slots[p]);
   useEffect(() => { if (asksNothing) setLeaving(undefined); }, [asksNothing]);
 
   const discard = () => {
-    if (busy.current) return;
+    if (now().sending) return;
     const { parts: lost, go } = leaving!;
     lost.forEach(p => keep(p, undefined));
     setLeaving(undefined);
@@ -420,7 +455,7 @@ const Review = ({ part }: { part: string }) => {
     here.current?.focus();
   };
   const said = news?.part === part ? news : undefined;
-  const stopped = !!sending || !readable || agreed !== early || b.moved(part) || !!b.waiting(part) || !!review.problems.length || !review.changes;
+  const stopped = !!sending || !readable || (!!early && agreed !== early) || b.moved(part) || !!b.waiting(part) || !!review.problems.length || !review.changes;
   return (
     <Box ref={here} tabIndex={-1} role="region" aria-label={t('mbf.r.title')} sx={{ outline: 'none', minWidth: 0 }}>
       <TwoColumns>

@@ -106,14 +106,17 @@ function overOf(parts: Parts, programme: string): FormProblem | undefined {
   const total = channels + outbox;
   return limit !== null && total > limit ? { key: 'limits.over', vars: { programme, total, limit } } : undefined;
 }
-/** The space never goes down for a programme that is over it already, nor for one that nobody knows how much it takes. */
-function lowered(start: MailboxFile, after: MailboxFile, parts: Parts, unread: string[]): Found[] {
+/**
+ * The space never goes down for a programme that nobody knows how much it takes; and one that is over it already has to get all
+ * that it takes, or stay as it is: the backend refuses anything between.
+ */
+function notEnough(start: MailboxFile, after: MailboxFile, parts: Parts, unread: string[]): Found[] {
   if (start.part !== 'zone') return [];
   const [was, now] = [start, after].map(f => obj((f as ZoneFile).limits_mb));
-  return Object.keys(was).filter(p => own(now, p) < was[p]).flatMap((p): Found[] => {
-    if (unread.includes(p)) return [{ part: 'zone', problem: { key: 'form.limitUnread', vars: { name: shown(p) } } }];
-    const problem = overOf({ ...parts, zone: after }, p);
-    return problem ? [{ part: p, problem }] : [];
+  return Object.keys(was).filter(p => own(now, p) !== was[p]).flatMap((p): Found[] => {
+    if (unread.includes(p)) return own(now, p) < was[p] ? [{ part: 'zone', problem: { key: 'form.limitUnread', vars: { name: shown(p) } } }] : [];
+    const over = overOf({ ...parts, zone: start }, p) && overOf({ ...parts, zone: after }, p);
+    return over ? [{ part: p, problem: { key: 'form.needs', vars: { programme: p, least: over.vars!.total } } }] : [];
   });
 }
 /** What stops a pull request for one part: all that is wrong in it, and what it breaks in the others. */
@@ -124,7 +127,7 @@ function blocking(before: Parts, start: MailboxFile, file: MailboxFile, unread: 
   const mine = now.filter(p => p.part === part);
   const twice = mine.some(p => p.problem.key === 'key.otherProgramme');
   const found = [...mine, ...fresh(now.filter(p => p.part !== part), all(before)).filter(p => !(twice && p.problem.key === 'key.otherProgramme'))];
-  return [...found, ...lowered(start, file, before, unread).filter(p => !found.some(f => same(f, p)))];
+  return [...found, ...notEnough(start, file, before, unread)];
 }
 
 // ---- what changes
@@ -575,7 +578,7 @@ function checksOf(kind: FormKind, input: FormInput, ready: Ready, a: Ask): Check
     case 'space.set': {
       const names = ready.fields.filter(f => f.id.startsWith('limit:') && f.help !== 'limitNone').map(f => f.id);
       const limits = Object.values(obj((a.after as ZoneFile | undefined)?.limits_mb));
-      const given = check('allGiven', names, ['limits.over', 'quota.notWhole']);
+      const given = check('allGiven', names, ['limits.over', 'form.needs', 'quota.notWhole']);
       const over = a.after ? Object.keys(obj((a.after as ZoneFile).limits_mb)).filter(p => overOf({ ...input.parts, zone: a.after! }, p)) : [];
       const all_ = (): Check => {
         if (given.state !== 'ok') return given;

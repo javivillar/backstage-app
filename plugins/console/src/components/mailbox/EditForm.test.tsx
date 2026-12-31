@@ -52,6 +52,14 @@ it('the space always goes alone', async () => {
   expect(asked).toHaveBeenCalledWith({ kind: 'space.set', limits_mb: { sirtap: 45000, cistest: 20000 } });
 });
 
+it('says how much a programme over its space needs', async () => {
+  const parts = formParts();
+  parts.zone.limits_mb.sirtap = 30000;
+  await show({ kind: 'space.set', parts });
+  type('sirtap (GB)', '31');
+  expect(screen.getByLabelText('sirtap (GB)')).toHaveAccessibleDescription('It needs 33.24 GB at least: that is what its channels and its outbox take');
+});
+
 it('says the MB of a size, and does not send what changes nothing', async () => {
   await show({ kind: 'channel.change', target: { channel: 'orders' } });
   expect(screen.getByLabelText('Space (GB)')).toHaveValue('10.24');

@@ -152,12 +152,18 @@ describe('what is wrong, and where', () => {
     const parts = () => { const p = formParts(); p.zone.limits_mb.sirtap = 30000; return p; };
     const space = (v: Values) => check(input('space.set', undefined, { parts: parts() }), v);
     it('cannot go down more', () => {
-      expect(space({ 'limit:sirtap': '29' })).toMatchObject({ canAsk: false, byField: { 'limit:sirtap': [{ key: 'limits.over' }] } });
+      expect(space({ 'limit:sirtap': '29' })).toMatchObject({ canAsk: false, byField: { 'limit:sirtap': [{ key: 'form.needs', vars: { programme: 'sirtap', least: 33240 } }] } });
       expect(state(space({ 'limit:sirtap': '29' }), 'allGiven')).toBe('bad');
-      expect(keysOf(reviewOf(parts(), 'zone', [{ kind: 'space.set', limits_mb: { sirtap: 29000, cistest: 20000 } }]).problems)).toEqual(['limits.over']);
+      expect(keysOf(reviewOf(parts(), 'zone', [{ kind: 'space.set', limits_mb: { sirtap: 29000, cistest: 20000 } }]).problems)).toEqual(['form.needs']);
     });
-    it('can go up a little, or stay, and there is no green check', () => {
-      for (const v of [{ 'limit:sirtap': '31' }, { 'limit:cistest': '21' }] as Values[]) {
+    it('cannot go up to less than it takes: the backend refuses it', () => {
+      const c = space({ 'limit:sirtap': '31' });
+      expect(c).toMatchObject({ canAsk: false, byField: { 'limit:sirtap': [{ key: 'form.needs', vars: { programme: 'sirtap', least: 33240 } }] } });
+      expect(state(c, 'allGiven')).toBe('bad');
+      expect(space({ 'limit:sirtap': '33.24' }).canAsk).toBe(true);
+    });
+    it('can stay while another one changes, and there is no green check', () => {
+      for (const v of [{ 'limit:cistest': '21' }, { 'limit:cistest': '19' }] as Values[]) {
         const c = space(v);
         expect(c.canAsk).toBe(true);
         expect(c.checks.find(x => x.key === 'overStill')).toEqual({ key: 'overStill', vars: { programmes: 'sirtap' }, state: 'warn' });
