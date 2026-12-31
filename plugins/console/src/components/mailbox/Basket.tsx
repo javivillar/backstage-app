@@ -29,7 +29,7 @@ type Failure = { part: string; /** it was to go back to this version, and not to
 type Kept = {
   slots: Slots;
   sending?: { part: string };
-  failure?: Failure; sent?: { number: number; url: string }; news?: { part: string; lost: Edit[] };
+  failure?: Failure; sent?: { number: number; url: string; /** it goes back to this version */ back?: Basket['restoring'] }; news?: { part: string; lost: Edit[] };
 };
 const EMPTY: Kept = { slots: {} };
 /**
@@ -88,7 +88,9 @@ type Basket = {
   waiting: (part: string) => ConsolePull | undefined;
   /** the last pull request that was opened here */
   opened?: number;
-  /** forget how the last one ended, and read git again */
+  /** the version that the last one goes back to, if it does */
+  restored?: Basket['restoring'];
+  /** forget how the last one ended, also the one that was opened, and read git again */
   look: () => void;
   /** do something that loses the edits, asking first; parts: which ones (all, if it does not say) */
   guard: (go: () => void, parts?: string[]) => void;
@@ -150,6 +152,8 @@ export const Sending = ({ part }: { part: string }) => {
 /** The files that stop a part when they cannot be read: its own, and the one of the zone. */
 const cannotRead = (unread: string[], part: string) => unread.filter(p => p === part || p === 'zone');
 
+const sameVersion = (a: Basket['restoring'], b: Basket['restoring']) => !!a && a.part === b?.part && a.commit === b.commit;
+
 const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writable, identity, reload, children }: Props) => {
   const { t } = useI18n();
   const post = useClusterPost();
@@ -162,7 +166,14 @@ const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writab
   const [open, setReviewing] = useState<string>();
   // its edits may have left from another page
   const reviewing = open !== undefined && slots[open] ? open : undefined;
-  const [restoring, setRestoring] = useState<Basket['restoring']>();
+  // had: what had been asked for when it was opened
+  const back = sent?.back;
+  const [version, setRestoring] = useState<{ part: string; commit: string; had?: Basket['restoring'] }>();
+  // its pull request closes it, also in a page that was opened while it was on its way; opened after that, it stays
+  const ended = !!version && version.had !== back && sameVersion(version, back);
+  // while drawing, as React asks for: hidden alone, it would be there again when what was sent is forgotten
+  if (ended) setRestoring(undefined);
+  const restoring = writable && !ended ? version : undefined;
   const [leaving, setLeaving] = useState<{ parts: string[]; go: () => void }>();
 
   const keep = (part: string, slot: Slot | undefined) => {
@@ -185,11 +196,13 @@ const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writab
     return r.changes && !r.problems.length;
   };
 
+  /** An edit says nothing of a return to a version that may have been opened or not: it stays until it is looked at. */
+  const doubt = () => { const { failure: last } = now(); return last?.commit && last.said === undefined ? last : undefined; };
   const put = (part: string, edit: Edit) => {
     const slot = now().slots[part] ?? { edits: [], base: revOf(part), file: parts?.[part]?.file };
     // the space has all the limits: a new one takes the place of the one before
     keep(part, { ...slot, ended: slot.ended === 'unknown' ? slot.ended : undefined, edits: part === 'zone' ? [edit] : [...slot.edits, edit] });
-    update({ sent: undefined, news: undefined, failure: undefined });
+    update({ sent: undefined, news: undefined, failure: doubt() });
   };
   /** The space is of the zone, and only it. Nothing enters while something is being sent: it would go out with it. */
   const fits = (part: string, edit: Edit) => writable && !now().sending && (part === 'zone') === (edit.kind === 'space.set');
@@ -197,7 +210,7 @@ const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writab
   const request = async (part: string, base: string, what: { edits: Edit[]; commit?: undefined } | { commit: string; edits?: undefined }) => {
     const { edits, commit } = what;
     const mine = { part };
-    update({ sending: mine, failure: undefined, sent: undefined });
+    update({ sending: mine, failure: commit ? undefined : doubt(), sent: undefined });
     const end = (change: Partial<Kept>) => { if (now().sending === mine) update({ ...change, sending: undefined }); };
     // the edits stay; what git has now says whether the file changed or something is waiting
     const failed = (why: Failure) => {
@@ -208,14 +221,13 @@ const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writab
     try {
       const { pull } = await post(commit ? '/infra/mailboxes/restore' : '/infra/mailboxes', { zone, program, part, base, ...what });
       if (!pull?.number) throw new Error('an answer without a pull request');
-      if (edits) {
+      if (commit === undefined) {
         // only what was sent leaves
         const { [part]: slot, ...rest } = now().slots;
         const left = slot?.edits.filter(e => !edits.includes(e)) ?? [];
         end({ slots: left.length ? { ...rest, [part]: { ...slot, edits: left, ended: undefined } } : rest, news: undefined, sent: pull });
       } else {
-        setRestoring(at => (at?.part === part && at.commit === commit ? undefined : at));
-        end({ sent: pull });
+        end({ sent: { ...pull, back: { part, commit } } });
       }
     } catch (e) {
       failed(failureOf(part, edits ?? [], e));
@@ -265,11 +277,12 @@ const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writab
     },
     review: part => { update({ sent: undefined }); setRestoring(undefined); setReviewing(part); },
     close: () => setReviewing(undefined),
-    restoring: writable ? restoring : undefined,
-    goBack: to => { update({ sent: undefined }); setReviewing(undefined); setRestoring(to); },
+    restoring,
+    goBack: to => { if (to && !sameVersion(to, now().sent?.back)) update({ sent: undefined }); setReviewing(undefined); setRestoring(to && { ...to, had: now().sent?.back }); },
     restore: (part, commit, base) => { if (writable && !now().sending && !waiting(part)) request(part, base, { commit }); },
     opened: sent?.number,
-    look: () => { update({ failure: undefined }); reload(); },
+    restored: back,
+    look: () => { update({ failure: undefined, sent: undefined }); reload(); },
     guard: (go, only) => {
       const lost = Object.keys(now().slots).filter(p => !only || only.includes(p));
       if (writable && lost.length) setLeaving({ parts: lost, go });
@@ -279,7 +292,7 @@ const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writab
       const slot = now().slots[part];
       const start = startFile(partsOf(part), part, identity);
       if (!slot || !start || now().sending) return;
-      update({ failure: undefined });
+      update({ failure: doubt() });
       keep(part, { ...slot, edits: takeOut(start, slot.edits, index).edits });
     },
     rebaseOn: part => {
@@ -288,7 +301,7 @@ const Provider = ({ zone, program, path, parts, pulls, pullsKnown = true, writab
       const old = startFile(partsOf(part), part, identity);
       if (!slot || !next || !old || now().sending) return;
       const { edits, lost, sooner } = rebase(old, next, slot.edits);
-      update({ failure: undefined, news: { part, lost } });
+      update({ failure: doubt(), news: { part, lost } });
       keep(part, { edits, base: revOf(part), file: parts?.[part]?.file, sooner, ended: slot.ended });
     },
   };

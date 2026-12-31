@@ -1,7 +1,7 @@
 import { discoveryApiRef, fetchApiRef } from '@backstage/core-plugin-api';
 import type { Edit } from '@internal/backstage-plugin-mailbox-common';
 import { renderInTestApp, TestApiProvider } from '@backstage/test-utils';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { I18nProvider } from '../../i18n';
 import { gitParts, KEYS } from '../../mailboxFormsFixture';
 import type { ChangePull } from '../../pulls';
@@ -152,7 +152,7 @@ describe('the list', () => {
   it('a mailbox without a folder in git (404) has no version, and it is not an error', async () => {
     history = async () => json({ error: 'There is no such mailbox' }, 404);
     await show();
-    expect(await screen.findByText('No version yet')).toBeInTheDocument();
+    expect(await screen.findByText('There are no files of this mailbox in git now')).toBeInTheDocument();
     expect(screen.queryByText(/not known/)).toBeNull();
   });
   it('tells apart two commits of one pull request', async () => {
@@ -164,7 +164,7 @@ describe('the list', () => {
     expect(within(b).getByRole('button')).toBeInTheDocument();
   });
   it.each<[string, () => Promise<Response>]>([
-    ['known: false', async () => json({ known: false })], ['an error', async () => json({ error: 'x' }, 502)], ['no answer', async () => { throw new TypeError('x'); }], ['an answer that is not a history', async () => json({ known: true })],
+    ['known: false', async () => json({ known: false })], ['an error', async () => json({ error: 'x' }, 502)], ['no answer', async () => { throw new TypeError('x'); }], ['a 404 of Backstage', async () => json({ error: { name: 'NotFoundError', message: 'x' } }, 404)], ['a 404 of somebody in the middle', async () => new Response('<html>', { status: 404 })], ['an answer that is not a history', async () => json({ known: true })],
   ])('%s: the versions are not known, and can be asked for again', async (_, what) => {
     history = what;
     await show();
@@ -195,6 +195,28 @@ describe('the list', () => {
     expect(await screen.findByText('First files')).toBeInTheDocument();
     expect(screen.getByText(why)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Go back/ })).toBeNull();
+  });
+  it('git that cannot be read says nothing of what this person may do', async () => {
+    const { unmount } = await show({ known: false });
+    expect(await back('sirtap.json', 'bbbbbbb')).toBeInTheDocument();
+    expect(screen.queryByText(/whether you may/)).toBeNull();
+    unmount();
+    await show({ known: false, allowed: false });
+    expect(await screen.findByText(/Only the administrators of the platform/)).toBeInTheDocument();
+  });
+  it.each<[string, () => Response]>([['versions', () => json({ known: true, versions: [versions()[2]] })], ['an error', () => json({ error: 'x' }, 502)]])('an answer that comes late does not take the place of a newer one: %s', async (_, late) => {
+    pulls = [open];
+    let first: (x: Response) => void = () => {};
+    history = () => new Promise(done => { first = done; });
+    await show();
+    await waitFor(() => expect(asked).toContain(HISTORY));
+    history = async () => json({ known: true, versions: versions() });
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, cancel it' }));
+    expect(await screen.findByText(versions()[0].title)).toBeInTheDocument();
+    await act(async () => { first(late()); await new Promise(done => { setTimeout(done, 20); }); });
+    expect(screen.getByText(versions()[0].title)).toBeInTheDocument();
+    expect(screen.queryByText(/read some time ago/)).toBeNull();
   });
   it('speaks Spanish', async () => {
     await show({ lang: 'es', allowed: false });
@@ -231,6 +253,8 @@ describe('going back', () => {
     await openPanel();
     pulls = [{ ...open, title: 'the new one' }];
     fireEvent.click(send());
+    // in two steps: the effects of the list that is drawn again run when the first wait ends
+    await screen.findByText(/Pull request #251 opened/);
     expect(await screen.findByText('the new one')).toBeInTheDocument();
   });
   it('without marks gives no warning', async () => {
@@ -284,6 +308,66 @@ describe('going back', () => {
     fireEvent.click(await back('sirtap.json', 'bbbbbbb'));
     expect(await panel()).toHaveTextContent('Looking at what would change');
     expect(send()).toBeDisabled();
+  });
+  it('a preview that comes late is not shown for another version', async () => {
+    history = async () => json({ known: true, versions: [...versions(), { ...versions()[1], sha: sha('d'), parts: ['sirtap'], now: [] }] });
+    let late: (x: Response) => void = () => {};
+    preview = () => new Promise(done => { late = done; });
+    await show();
+    fireEvent.click(await back('sirtap.json', 'bbbbbbb'));
+    await waitFor(() => expect(asked).toContain(`${HISTORY}/${sha('b')}?part=sirtap`));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the list' }));
+    preview = async () => json({ ...PREVIEW, title: 'the one of d', base: 'sirtap-d' });
+    fireEvent.click(await back('sirtap.json', 'ddddddd'));
+    await screen.findByText('the one of d');
+    await act(async () => { late(json(PREVIEW)); await new Promise(done => { setTimeout(done, 20); }); });
+    expect(screen.getByText('the one of d')).toBeInTheDocument();
+    expect(screen.queryByText(PREVIEW.title)).toBeNull();
+    fireEvent.click(send());
+    await waitFor(() => expect(posts.map(p => p.body)).toEqual([expect.objectContaining({ commit: sha('d'), base: 'sirtap-d' })]));
+  });
+  it('a preview that comes late does not take the place of the one of "Look again"', async () => {
+    let late: (x: Response) => void = () => {};
+    preview = () => new Promise(done => { late = done; });
+    await show({ waiting: ['sirtap'] });
+    fireEvent.click(await back('sirtap.json', 'bbbbbbb'));
+    await waitFor(() => expect(asked).toContain(`${HISTORY}/${sha('b')}?part=sirtap`));
+    preview = async () => json({ ...PREVIEW, title: 'the one of now' });
+    fireEvent.click(screen.getByRole('button', { name: 'Look again' }));
+    await screen.findByText('the one of now');
+    await act(async () => { late(json(PREVIEW)); await new Promise(done => { setTimeout(done, 20); }); });
+    expect(screen.getByText('the one of now')).toBeInTheDocument();
+  });
+  it('is not sent twice when the page was left and opened again meanwhile', async () => {
+    let done: (x: Response) => void = () => {};
+    restore = () => new Promise(ok => { done = ok; });
+    const { unmount } = await show();
+    await openPanel();
+    fireEvent.click(send());
+    await waitFor(() => expect(posts).toHaveLength(1));
+    unmount();
+    await show();
+    await openPanel();
+    expect(screen.getByRole('button', { name: 'Opening the pull request…' })).toBeDisabled();
+    done(json({ pull: gh(251) }));
+    // it closes, as in the page that sent it
+    expect(await screen.findByText(/Pull request #251 opened/)).toBeInTheDocument();
+    await openPanel();
+    expect(send()).toBeDisabled();
+    expect(screen.getByText(/Pull request #251 opened/)).toBeInTheDocument();
+    expect(posts).toHaveLength(1);
+  });
+  it('can be sent again when its pull request was cancelled', async () => {
+    await show();
+    await openPanel();
+    pulls = [open];
+    fireEvent.click(send());
+    await screen.findByText(/Pull request #251 opened/);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, cancel it' }));
+    await waitFor(() => expect(screen.queryByText(/Pull request #251 opened/)).toBeNull());
+    await openPanel();
+    expect(send()).toBeEnabled();
   });
   it('says what happens with the edits that are not sent, and keeps them', async () => {
     await show();
@@ -371,6 +455,22 @@ describe('a refusal', () => {
     expect(alert).toHaveTextContent('It may have been opened or not');
     expect(alert).not.toHaveTextContent('was not opened');
     expect(screen.queryByText(/Pull request #/)).toBeNull();
+  });
+  it.each<[string, () => Response, boolean]>([['an unknown end', () => new Response('<html>', { status: 504 }), true], ['a refusal', () => json({ code: 'same', error: 'x' }, 400), false]])('%s: one more edit makes forgotten only the refusal', async (_, what, stays) => {
+    restore = async () => what();
+    await show();
+    await openPanel();
+    fireEvent.click(send());
+    await screen.findByRole('alert');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to the list' }));
+    fireEvent.click(screen.getByRole('button', { name: 'add key' }));
+    expect(screen.queryAllByText(/It may have been opened or not/)).toHaveLength(stays ? 1 : 0);
+    // nor does sending the edits
+    restore = async () => json({ pull: gh(252) });
+    fireEvent.click(screen.getByRole('button', { name: 'Review and send' }));
+    fireEvent.click(send());
+    expect(await screen.findByText(/Pull request #252 opened/)).toBeInTheDocument();
+    expect(screen.queryAllByText(/It may have been opened or not/)).toHaveLength(stays ? 1 : 0);
   });
   it('is told by the bar when the panel is not there any more, and is not of the edits', async () => {
     let done: (r: Response) => void = () => {};

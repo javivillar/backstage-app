@@ -391,6 +391,7 @@ export const MAILBOX_FORMS: Messages = {
   'mbf.v.back': { en: 'Go back to this version', es: 'Volver a esta versión' },
   'mbf.v.backOf': { en: 'Go back to this version of {file}: {commit}', es: 'Volver a esta versión de {file}: {commit}' },
   'mbf.v.none': { en: 'No version yet', es: 'Todavía no hay ninguna versión' },
+  'mbf.v.noFiles': { en: 'There are no files of this mailbox in git now', es: 'Ahora no hay ficheros de este buzón en git' },
   'mbf.v.noneWhy': { en: 'The first one is here when a pull request of this mailbox is accepted.', es: 'La primera aparecerá cuando se acepte un pull request de este buzón.' },
   'mbf.v.unknown': { en: 'The versions are not known now', es: 'Ahora no se conocen las versiones' },
   'mbf.v.unknownWhy': { en: 'GitHub or the console does not answer. Nothing was changed.', es: 'GitHub o la consola no responden. No se ha cambiado nada.' },

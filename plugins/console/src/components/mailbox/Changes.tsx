@@ -34,14 +34,18 @@ const short = (sha: string) => sha.slice(0, 7);
 /** The versions, read again every minute; what was read stays while it cannot be read again. */
 function useHistory(zone: string, program: string) {
   const read = useRef(useClusterRead());
-  const [state, setState] = useState<{ loading: boolean; versions?: Version[]; cut?: boolean; failed?: boolean }>({ loading: true });
+  const [state, setState] = useState<{ loading: boolean; versions?: Version[]; cut?: boolean; failed?: boolean; noFiles?: boolean }>({ loading: true });
+  const last = useRef(0);
   const reload = useCallback(async () => {
+    // a slow answer must not take the place of one that was asked for later
+    const mine = ++last.current;
+    const tell = (next: Parameters<typeof setState>[0]) => { if (mine === last.current) setState(next); };
     try {
       const h = (await read.current(`/infra/mailboxes/${encodeURIComponent(zone)}/${encodeURIComponent(program)}/history`)) as History;
-      setState(h.known === true && Array.isArray(h.versions) ? { loading: false, versions: h.versions, cut: h.cut } : s => ({ ...s, loading: false, failed: true }));
+      tell(h.known === true && Array.isArray(h.versions) ? { loading: false, versions: h.versions, cut: h.cut } : s => ({ ...s, loading: false, failed: true }));
     } catch (e) {
-      // no folder in git: it has no change yet
-      setState(e instanceof PostError && e.status === 404 ? { loading: false, versions: [] } : s => ({ ...s, loading: false, failed: true }));
+      // only the backend itself says that there is no folder in git: any other 404 is of a route or of somebody in the middle
+      tell(e instanceof PostError && e.status === 404 && typeof e.answer.error === 'string' ? { loading: false, versions: [], noFiles: true } : s => ({ ...s, loading: false, failed: true }));
     }
   }, [zone, program]);
   useEffect(() => {
@@ -94,6 +98,8 @@ const GoBack = ({ zone, program, part, commit, version, now, onLook }: { zone: s
 
   const { preview, failure } = found;
   const sent = b.failure?.part === part && b.failure.commit === commit ? b.failure : undefined;
+  // its pull request is open: the list of them may not say it yet
+  const opened = b.restored?.part === part && b.restored.commit === commit;
   const pull = b.waiting(part);
   const edits = b.edits(part).length;
   const file = fileNames([part]);
@@ -152,7 +158,7 @@ const GoBack = ({ zone, program, part, commit, version, now, onLook }: { zone: s
             {edits > 0 && <Say tone="info"><span><b><Count part={part} n={edits} /></b> {t('mbf.v.edits')}</span></Say>}
             {b.sending !== undefined && b.sending !== part && <Say tone="info"><Sending part={b.sending} /></Say>}
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
-              <Button variant="contained" disabled={!preview || !!sent || !!pull || b.sending !== undefined} onClick={() => b.restore(part, commit, preview!.base)}>{t(b.sending === part ? 'mbf.r.sending' : 'mbf.ask')}</Button>
+              <Button variant="contained" disabled={!preview || !!sent || opened || !!pull || b.sending !== undefined} onClick={() => b.restore(part, commit, preview!.base)}>{t(b.sending === part ? 'mbf.r.sending' : 'mbf.ask')}</Button>
               <Button variant="outlined" onClick={() => b.goBack()}>{t('mbf.v.list')}</Button>
             </Box>
             <Typography variant="caption" color="text.secondary">{t('mbf.approve')}</Typography>
@@ -207,12 +213,12 @@ type Props = {
 const Page = ({ zone, program, answer }: Props) => {
   const { t } = useI18n();
   const b = useBasket();
-  const { versions, cut, loading, failed, reload } = useHistory(zone, program);
+  const { versions, cut, loading, failed, noFiles, reload } = useHistory(zone, program);
   if (b.restoring) {
     const { part, commit } = b.restoring;
     return <GoBack key={`${commit} ${part}`} zone={zone} program={program} part={part} commit={commit} version={versions?.find(v => v.sha === commit)} now={versions?.find(v => v.now.includes(part))} onLook={reload} />;
   }
-  const why = choose([[!answer || answer.known === false, 'unknown'], [!answer?.allowed, 'reader'], [!answer?.writable, 'readOnly']], '');
+  const why = choose([[!answer, 'unknown'], [!answer?.allowed, 'reader'], [!answer?.writable, 'readOnly']], '');
   return (
     <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 2.5 }}>
       {(!answer || answer.known === false || answer.pullsKnown === false) && <Say tone="warn">{t('mbf.v.pullsUnknown')}</Say>}
@@ -221,7 +227,7 @@ const Page = ({ zone, program, answer }: Props) => {
         {loading && <Progress />}
         {!loading && !versions && <EmptyState title={t('mbf.v.unknown')} action={<Button size="small" variant="outlined" onClick={reload}>{t('mbf.r.refresh')}</Button>}>{t('mbf.v.unknownWhy')}</EmptyState>}
         {versions && failed && <Say tone="warn">{t('mbf.v.old')}</Say>}
-        {versions?.length === 0 && <EmptyState title={t('mbf.v.none')}>{t('mbf.v.noneWhy')}</EmptyState>}
+        {versions?.length === 0 && <EmptyState title={t(noFiles ? 'mbf.v.noFiles' : 'mbf.v.none')}>{t('mbf.v.noneWhy')}</EmptyState>}
         {!!versions?.length && (
           <>
             <Typography variant="body2" color="text.secondary">{t('mbf.v.sub')}</Typography>
