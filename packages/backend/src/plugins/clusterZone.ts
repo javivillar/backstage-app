@@ -54,6 +54,8 @@ export type ClusterServer = {
   addresses: { public?: string; common?: string; backup?: string; admin?: string }; aliases: string[]; checks: ServerCheck[];
   /** jump: the administrator networks that reach its port 22, its operators by name, the fingerprint of its key towards the cluster */
   adminCidrs?: string[]; operators?: string[]; keyFingerprint?: string;
+  /** the operators with the fingerprint of the key the VM carries; missing from an older host */
+  operatorKeys?: Array<{ name: string; fingerprint: string }>;
 };
 /** The portal of a cluster, installed by the host from its list in git (configuration/portal.py of opennebula). */
 export type PortalState = 'none' | 'waiting' | 'installing' | 'installed' | 'failed';
@@ -231,6 +233,7 @@ function server(x: Raw | null | undefined): ClusterServer | undefined {
     checks: list(x.checks).map(c => ({ id: str(c.id), label: str(c.label) || str(c.id), ok: typeof c.ok === 'boolean' ? c.ok : null, detail: c.detail ? str(c.detail) : undefined })),
     ...(Array.isArray(x.admin_cidrs) ? { adminCidrs: strs(x.admin_cidrs) } : {}),
     ...(Array.isArray(x.operators) ? { operators: x.operators.map((o: Raw) => (o && typeof o === 'object' ? str(o.name) : str(o))) } : {}),
+    ...(Array.isArray(x.operator_keys) ? { operatorKeys: list(x.operator_keys).map(k => ({ name: str(k.name), fingerprint: str(k.fingerprint) })) } : {}),
     ...(x.key_fingerprint ? { keyFingerprint: str(x.key_fingerprint) } : {}),
   };
 }
