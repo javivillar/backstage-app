@@ -61,7 +61,7 @@ export type ClusterServer = {
 };
 export type BucketState = {
   name: string; lock: string; vault: boolean; identity: boolean; objects?: number; bytes?: number; lastWrite?: string; lastGeneration?: string;
-  /** made from git; key: missing | delivered | stopped */
+  /** made from git; key: missing | delivered | stopped | stopped-there (by hand, on the server) */
   managed: boolean; key?: string;
 };
 export type PendingItem = { what: string; name?: string; why?: string; daily?: number; weekly?: number; at?: string };
@@ -69,6 +69,10 @@ export type PendingItem = { what: string; name?: string; why?: string; daily?: n
 export type ServerConfigState = {
   digest: string; result: string; detail: string; at?: string; countedAt?: string; pending: PendingItem[]; copies?: { daily: number; weekly: number };
   buckets: BucketState[]; disks: Array<{ mount: string; pct: number }>; alerts: string[]; lastVerify?: { at: string; ok: boolean };
+  /** its store works */
+  running?: boolean;
+  /** the sections it could not make, with the reason: their figures are not known */
+  missing?: { backup?: string; archive?: string };
 };
 /** The portal of a cluster, installed by the host from its list in git (configuration/portal.py of opennebula). */
 export type PortalState = 'none' | 'waiting' | 'installing' | 'installed' | 'failed';
@@ -232,7 +236,7 @@ const disk = (d: Raw): ServerDisk => ({ name: str(d.name), gb: Number(d.gb ?? 0)
 /** A cluster server as the host publishes it (servers.view of the host), or undefined when the programme has none. */
 const num = (v: unknown) => (typeof v === 'number' ? v : undefined);
 function serverConfig(x: Raw): ServerConfigState {
-  const { copies, last_verify: verify } = x;
+  const { copies, last_verify: verify, missing } = x;
   // JSON of what is not there is null: it is left out
   const some = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== '')) as T;
   return {
@@ -243,6 +247,8 @@ function serverConfig(x: Raw): ServerConfigState {
     disks: list(x.disks).map(d => ({ mount: str(d.mount), pct: Number(d.pct) || 0 })),
     alerts: strs(x.alerts),
     ...(verify && typeof verify === 'object' ? { lastVerify: { at: str(verify.at), ok: verify.ok === true } } : {}),
+    ...(typeof x.running === 'boolean' ? { running: x.running } : {}),
+    ...(missing && typeof missing === 'object' && (missing.backup || missing.archive) ? { missing: some({ backup: str(missing.backup), archive: str(missing.archive) }) } : {}),
   };
 }
 function server(x: Raw | null | undefined): ClusterServer | undefined {

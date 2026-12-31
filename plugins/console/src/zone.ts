@@ -56,6 +56,10 @@ export type ServerConfigState = {
   digest: string; result: string; detail: string; at?: string; countedAt?: string;
   pending: Array<{ what: string; name?: string; why?: string; daily?: number; weekly?: number; at?: string }>;
   copies?: CopiesKept; buckets: BucketState[]; disks: Array<{ mount: string; pct: number }>; alerts: string[]; lastVerify?: { at: string; ok: boolean };
+  /** its store works */
+  running?: boolean;
+  /** what it could not say, and why */
+  missing?: { backup?: string; archive?: string };
 };
 /** The portal of a cluster, installed by the host from its list of services in git (backend clusterZone.ts). */
 export type PortalState = 'none' | 'waiting' | 'installing' | 'installed' | 'failed';

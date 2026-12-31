@@ -65,6 +65,41 @@ describe('what a backup server has', () => {
     await show({ config: configOf({ pending: [{ what: 'copies', daily: 7, weekly: 4, at: '2027-01-07T10:00:00Z' }] }) });
     expect(screen.getByText(/From 1\/7\/2027: 7 daily and 4 weekly\. The older copies are deleted then/)).toBeInTheDocument();
   });
+  it('gives no all-clear when the server does not know', async () => {
+    await show({ config: configOf({ missing: { backup: 'too slow' }, buckets: [], alerts: [], disks: [], copies: undefined, lastVerify: undefined, countedAt: undefined }) });
+    expect(screen.getAllByText('Not known: too slow').length).toBeGreaterThanOrEqual(3);
+    for (const text of ['None', 'None yet', 'It has no buckets.', 'On its way']) expect(screen.queryByText(text)).toBeNull();
+    expect(row('reports').getByText('Not known')).toBeInTheDocument();
+    expect(screen.getByText(/cannot be changed until the server says what it has/)).toBeInTheDocument();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+  it('says that its store is down', async () => {
+    await show({ config: configOf({ running: false, buckets: [], alerts: ['ALERT store-down'] }), file: null });
+    expect(screen.getByText('Not known: its store is down')).toBeInTheDocument();
+    expect(screen.queryByText('It has no buckets.')).toBeNull();
+    expect(screen.getByText('store-down')).toBeInTheDocument();
+  });
+  it('says that a key was stopped on the server', async () => {
+    await show({ config: configOf({ buckets: [bucket('reports', { managed: true, key: 'stopped-there', identity: false, lock: 'locked(compliance,30d)' })] }) });
+    expect(row('reports').getByText('Key stopped on the server')).toBeInTheDocument();
+  });
+  it('keeps the buckets of before when git has no file any more', async () => {
+    await show({ file: null });
+    click('Add a bucket');
+    type(/^Name/, 'extra');
+    expect(screen.queryByText(/reports: its key stops/)).toBeNull();
+    fireEvent.click(send());
+    await screen.findByText(/Pull request #12 created/);
+    expect(JSON.parse(posts[0].body.buckets)).toEqual([{ name: 'reports', lock_days: 30 }, { name: 'extra' }]);
+    expect(posts[0].body.copies).toBeUndefined();
+  });
+  it('says what more copies cost', async () => {
+    await show();
+    type('Daily copies', '60');
+    expect(screen.getByText(/More copies take more room\. Now: \/srv\/backup 41 %/)).toBeInTheDocument();
+    type('Daily copies', '14');
+    expect(screen.queryByText(/take more room/)).toBeNull();
+  });
   it('is only read where nothing can be changed', async () => {
     await show({ editable: false });
     expect(screen.getByText('velero')).toBeInTheDocument();

@@ -108,6 +108,8 @@ export function changeBackup(view: ZoneView, files: GitConfig[], pulls: Array<Pi
   const now = files.find(f => f.zone === zone && f.program === program);
   if ((now?.sha ?? '') !== req.base) return `Somebody changed the backup server of ${id} meanwhile: reload the page.`;
   if (now && !now.doc) return `The file of the backup server of ${id} in git cannot be read: correct it there first.`;
+  // what it has decides what a change takes away: without it, nobody can say it in the pull request
+  if (server.config.missing?.backup || server.config.running === false || !server.config.copies) return `The backup server of ${id} does not say what it has now: try again when it does.`;
   const errors = backupErrors(req);
   if (errors.length) return `The backup server: ${errors.join('; ')}.`;
   const copies = req.copies as CopiesKept | undefined;
@@ -125,10 +127,12 @@ export function changeBackup(view: ZoneView, files: GitConfig[], pulls: Array<Pi
 /** What the server keeps now: git may not say it. */
 const kept = (before: GitConfig | undefined, state: ServerConfigState) => state.copies ?? before?.doc?.copies;
 const isFewer = (from: CopiesKept | undefined, to: CopiesKept | undefined) => !!from && !!to && (to.daily < from.daily || to.weekly < from.weekly);
-const goneOf = (before: GitConfig | undefined, after: ConfigFile) => (after.buckets ? (before?.doc?.buckets ?? []).filter(b => !after.buckets!.some(x => x.name === b.name)) : []);
+/** The buckets with a key because of git. Without a list there (its file was withdrawn) the server keeps the ones it made. */
+const inForce = (before: GitConfig | undefined, state: ServerConfigState): Array<{ name: string }> => before?.doc?.buckets ?? state.buckets.filter(b => b.managed && b.key !== 'stopped');
+const goneOf = (before: GitConfig | undefined, after: ConfigFile, state: ServerConfigState) => (after.buckets ? inForce(before, state).filter(b => !after.buckets!.some(x => x.name === b.name)) : []);
 
 export function backupMessage(before: GitConfig | undefined, after: ConfigFile, state: ServerConfigState): string {
-  const gone = goneOf(before, after).map(b => b.name);
+  const gone = goneOf(before, after, state).map(b => b.name);
   const names = gone.length > 3 ? `${gone.slice(0, 3).join(', ')} and ${gone.length - 3} more` : gone.join(', ');
   const lost = [...(isFewer(kept(before, state), after.copies) ? ['keeps fewer copies'] : []), ...(gone.length ? [`stops the key of ${names}`] : [])];
   return `console: change the backup server of ${after.zone}/${after.program}${lost.length ? ` (${lost.join(', ')})` : ''}`;
@@ -144,9 +148,14 @@ export function backupPullText(before: GitConfig | undefined, after: ConfigFile,
   }
   for (const b of after.buckets ?? []) {
     if (before?.doc?.buckets?.some(x => x.name === b.name)) continue;
+    const has = state.buckets.find(x => x.managed && x.name === b.name);
+    if (has) {
+      lines.push(`- Bucket \`${b.name}\` ${has.key === 'stopped' ? 'gets a new key, with the data and the lock it has' : 'is in the file again, as it is'}.`);
+      continue;
+    }
     const lock = b.lock_days ? `nobody can delete a version for ${b.lock_days} days` : 'without a lock';
     lines.push(`- Bucket \`${b.name}\` is made: ${lock}, ${b.vault === false ? 'without' : 'with'} a second copy in the vault. Its key goes to OpenBao, \`platform/backup-clients/${b.name}\`.`);
   }
-  for (const b of goneOf(before, after)) lines.push(`- Bucket \`${b.name}\` leaves the file: its key stops working. Its data stays.`);
+  for (const b of goneOf(before, after, state)) lines.push(`- Bucket \`${b.name}\` leaves the file: its key stops working. Its data stays.`);
   return `${lines.join('\n') || '- The file says what the server has now.'}\n\nOnce merged, the host publishes it within 5 minutes, and the server applies it within 5 more and says so. A new bucket waits while OpenBao is sealed.\n`;
 }

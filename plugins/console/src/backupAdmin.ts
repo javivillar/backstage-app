@@ -37,18 +37,27 @@ export function backupChangePull(pulls: ConsolePull[], zone: string, program: st
 /** "locked(compliance,30d)" → 30; undefined without a lock. */
 export const lockDays = (lock: string) => Number(lock.match(/,(\d+)d\)$/)?.[1]) || undefined;
 
-export type BucketKind = 'platform' | 'hand' | 'delivered' | 'missing' | 'stopped' | 'asked';
+/** Whether the server says what it has. If not, a missing figure is not a zero, and nothing can be changed. */
+export const known = (config: ServerConfigState) => !config.missing?.backup && config.running !== false && !!config.copies;
+/** What the file says, or would say: without a list in git the server keeps the buckets that it made from it. */
+export const askedBuckets = (config: ServerConfigState | undefined, file: ServerConfigFile | undefined): BucketAsk[] =>
+  file?.buckets ??
+  (config?.buckets ?? []).filter(b => b.managed && b.key !== 'stopped').map(b => ({ name: b.name, ...(lockDays(b.lock) ? { lock_days: lockDays(b.lock) } : {}), ...(b.vault ? {} : { vault: false }) }));
+
+export type BucketKind = 'platform' | 'hand' | 'delivered' | 'missing' | 'stopped' | 'halted' | 'asked' | 'unknown';
 export type BucketRow = BucketState & { kind: BucketKind; /** it is in the file of git */ inFile: boolean };
 /** The buckets the server has, and the ones of git that it does not have yet. */
 export function bucketRows(config: ServerConfigState | undefined, file: ServerConfigFile | undefined): BucketRow[] {
-  const asked = file?.buckets ?? [];
+  const asked = askedBuckets(config, file);
+  const kind: BucketKind = config && !known(config) ? 'unknown' : 'asked';
   const kindOf = (b: BucketState): BucketKind => {
+    if (b.managed && b.key === 'stopped-there') return 'halted';
     if (b.managed) return b.key === 'delivered' || b.key === 'stopped' ? b.key : 'missing';
     return PLATFORM_BUCKETS.includes(b.name) ? 'platform' : 'hand';
   };
   const has = (config?.buckets ?? []).map(b => ({ ...b, kind: kindOf(b), inFile: asked.some(a => a.name === b.name) }));
   const coming = asked.filter(a => !has.some(b => b.name === a.name));
-  return [...has, ...coming.map(a => ({ name: a.name, lock: a.lock_days ? `locked(compliance,${a.lock_days}d)` : 'unlocked', vault: a.vault !== false, identity: false, managed: true, kind: 'asked' as const, inFile: true }))];
+  return [...has, ...coming.map(a => ({ name: a.name, lock: a.lock_days ? `locked(compliance,${a.lock_days}d)` : 'unlocked', vault: a.vault !== false, identity: false, managed: true, kind, inFile: true }))];
 }
 
 export type NewBucket = { id: number; name: string; days: string; vault: boolean };

@@ -65,6 +65,24 @@ describe('the change of a backup server', () => {
     expect(change({ copies: { daily: 3, weekly: 8 } })).toContain('daily');
     expect(change({ buckets: 'x' })).toContain('list');
   });
+  it('changes nothing of a server that does not say what it has', () => {
+    for (const more of [{ missing: { backup: 'the store is down' } }, { running: false }, { copies: undefined }]) {
+      const view = viewOf({ ...backup, config: { ...backup.config!, ...more } });
+      expect(change({ copies: { daily: 30, weekly: 8 } }, { view })).toBe('The backup server of nato/sirtap does not say what it has now: try again when it does.');
+    }
+  });
+  it('knows what was made from git when git has no list any more', () => {
+    const state = backup.config!;
+    const first = change({ base: '', copies: undefined, buckets: [{ name: 'extra' }] }, { files: [] }) as never;
+    expect(backupMessage(undefined, first, state)).toBe('console: change the backup server of nato/sirtap (stops the key of reports)');
+    expect(backupPullText(undefined, first, state)).toContain('- Bucket `reports` leaves the file: its key stops working.');
+    const whole = change({ base: '', copies: undefined, buckets: [{ name: 'reports', lock_days: 30 }, { name: 'extra' }] }, { files: [] }) as never;
+    expect(backupMessage(undefined, whole, state)).toBe('console: change the backup server of nato/sirtap');
+    expect(backupPullText(undefined, whole, state)).toContain('- Bucket `reports` is in the file again, as it is.');
+    const stopped = { ...state, buckets: [row('reports', { managed: true, key: 'stopped', identity: false, lock: 'locked(compliance,30d)' })] };
+    expect(backupMessage(undefined, first, stopped)).toBe('console: change the backup server of nato/sirtap');
+    expect(backupPullText(undefined, whole, stopped)).toContain('- Bucket `reports` gets a new key, with the data and the lock it has.');
+  });
   it('says in the title what is lost', () => {
     const title = (more: Partial<BackupChange>) => backupMessage(git, change(more) as never, backup.config!);
     expect(title({ copies: { daily: 30, weekly: 8 } })).toBe('console: change the backup server of nato/sirtap');
@@ -93,11 +111,12 @@ describe('what is read', () => {
   });
   it('takes the report of topology.json', () => {
     const config = { digest: 'abc', result: 'waiting', detail: 'OpenBao is sealed', at: NOW, counted_at: NOW, pending: [{ what: 'bucket', name: 'x-1', why: 'OpenBao is sealed' }, { what: 'copies', daily: 7, weekly: 4, at: NOW }], copies: { daily: 14, weekly: 8 },
-      buckets: [{ name: 'velero', lock: 'unlocked', vault: true, identity: true, objects: null, bytes: 5, last_write: null, last_generation: 'gen-2026-12-30', managed: false, key: null }], disks: [{ mount: '/srv/backup', pct: 41 }], alerts: ['ALERT x'], last_verify: { at: NOW, ok: true } };
+      buckets: [{ name: 'velero', lock: 'unlocked', vault: true, identity: true, objects: null, bytes: 5, last_write: null, last_generation: 'gen-2026-12-30', managed: false, key: null }], disks: [{ mount: '/srv/backup', pct: 41 }], alerts: ['ALERT x'], last_verify: { at: NOW, ok: true }, running: false, missing: { backup: 'why', other: 4 } };
     const view = summariseZone({ zones: [{ name: 'nato', programs: [{ name: 'sirtap', servers: { backup: { name: 'v', kind: 'backup', state: 'RUNNING', config } } }] }] } as never);
     const got = view.zones[0].programs[0].servers!.backup!.config!;
     expect(got).toMatchObject({ digest: 'abc', result: 'waiting', countedAt: NOW, copies: { daily: 14, weekly: 8 }, lastVerify: { at: NOW, ok: true }, disks: [{ mount: '/srv/backup', pct: 41 }] });
     expect(got.buckets).toEqual([{ name: 'velero', lock: 'unlocked', vault: true, identity: true, bytes: 5, lastGeneration: 'gen-2026-12-30', managed: false }]);
     expect(got.pending).toEqual(config.pending);
+    expect([got.running, got.missing]).toEqual([false, { backup: 'why' }]);
   });
 });

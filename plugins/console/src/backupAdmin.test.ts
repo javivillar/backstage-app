@@ -1,8 +1,8 @@
-import { askOf, backupChangePull, backupDelivery, bucketRows, daysProblem, isFewer, lockDays, nameProblem } from './backupAdmin';
+import { askedBuckets, askOf, backupChangePull, backupDelivery, bucketRows, daysProblem, isFewer, known, lockDays, nameProblem } from './backupAdmin';
 import type { ConsolePull, ServerConfigFile, ServerConfigState } from './zone';
 
 const NOW = new Date('2026-12-31T10:00:00Z');
-const config = (more: Partial<ServerConfigState> = {}): ServerConfigState => ({ digest: 'a', result: 'ok', detail: '', at: '2026-12-31T09:56:00Z', pending: [], buckets: [], disks: [], alerts: [], ...more });
+const config = (more: Partial<ServerConfigState> = {}): ServerConfigState => ({ digest: 'a', result: 'ok', detail: '', at: '2026-12-31T09:56:00Z', copies: { daily: 14, weekly: 8 }, pending: [], buckets: [], disks: [], alerts: [], ...more });
 const file = (more: Partial<ServerConfigFile> = {}): ServerConfigFile => ({ zone: 'nato', program: 'sirtap', component: 'backup', rev: 's', digest: 'a', readable: true, ...more });
 const bucket = (name: string, more = {}) => ({ name, lock: 'unlocked', vault: true, identity: true, managed: false, ...more });
 
@@ -27,6 +27,20 @@ describe('what the backup server says', () => {
     expect(rows.map(r => [r.name, r.kind, r.inFile])).toEqual([['velero', 'platform', false], ['old', 'hand', false], ['a-1', 'delivered', true], ['b-1', 'stopped', false], ['c-1', 'missing', true], ['d-1', 'asked', true]]);
     expect(rows[5].objects).toBeUndefined();
     expect(lockDays(rows[5].lock)).toBe(9);
+  });
+  it('does not say that a bucket is on its way when nobody knows', () => {
+    for (const more of [{ missing: { backup: 'too slow' } }, { running: false }]) {
+      const c = config({ copies: { daily: 14, weekly: 8 }, ...more });
+      expect(known(c)).toBe(false);
+      expect(bucketRows(c, file({ buckets: [{ name: 'a-1' }] })).map(r => r.kind)).toEqual(['unknown']);
+    }
+    expect(known(config({ copies: { daily: 14, weekly: 8 } }))).toBe(true);
+  });
+  it('keeps what was made from git when git has no list', () => {
+    const c = config({ buckets: [bucket('hand'), bucket('a-1', { managed: true, key: 'delivered', lock: 'locked(compliance,9d)', vault: false }), bucket('b-1', { managed: true, key: 'stopped' }), bucket('c-1', { managed: true, key: 'stopped-there', identity: false })] });
+    expect(askedBuckets(c, undefined)).toEqual([{ name: 'a-1', lock_days: 9, vault: false }, { name: 'c-1' }]);
+    expect(askedBuckets(c, file({ buckets: [] }))).toEqual([]);
+    expect(bucketRows(c, undefined).map(r => [r.kind, r.inFile])).toEqual([['hand', false], ['delivered', true], ['stopped', false], ['halted', true]]);
   });
   it('finds its pull request and no other', () => {
     const pull = (branch: string) => [{ number: 1, title: '', url: '', branch, created: '' }] as ConsolePull[];

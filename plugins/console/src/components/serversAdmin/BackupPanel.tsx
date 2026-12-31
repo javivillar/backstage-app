@@ -7,7 +7,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { type ReactNode, useEffect, useState } from 'react';
 import {
-  askOf, type BackupDelivery, backupChangePull, backupDelivery, type BucketKind, type BucketRow, bucketRows, copiesProblem, DAILY, daysProblem, FEWER_DAYS, isFewer, lockDays, MAX_BUCKETS, nameProblem, type NewBucket,
+  askedBuckets, askOf, type BackupDelivery, backupChangePull, backupDelivery, type BucketKind, type BucketRow, bucketRows, copiesProblem, DAILY, daysProblem, FEWER_DAYS, isFewer, known, lockDays, MAX_BUCKETS, nameProblem, type NewBucket,
   type Problem, WEEKLY,
 } from '../../backupAdmin';
 import { useI18n } from '../../i18n';
@@ -19,7 +19,7 @@ import { ResultNote, useChange } from '../Requests';
 import { Facts, Id, Pill, type Tone } from '../ui';
 
 const DELIVERY_TONE: Record<BackupDelivery, Tone> = { applied: 'pos', waiting: 'warn', pending: 'info', refused: 'neg', failed: 'neg', unknown: 'neu' };
-const KIND_TONE: Record<BucketKind, Tone> = { platform: 'neu', hand: 'neu', delivered: 'pos', missing: 'warn', stopped: 'neu', asked: 'info' };
+const KIND_TONE: Record<BucketKind, Tone> = { platform: 'neu', hand: 'neu', delivered: 'pos', missing: 'warn', stopped: 'neu', halted: 'warn', asked: 'info', unknown: 'neu' };
 
 const Buckets = ({ rows, action }: { rows: BucketRow[]; action?: (b: BucketRow) => ReactNode }) => {
   const { t, lang } = useI18n();
@@ -46,6 +46,8 @@ const Buckets = ({ rows, action }: { rows: BucketRow[]; action?: (b: BucketRow) 
   );
 };
 
+const disksOf = (config: ServerConfigState) => config.disks.map(d => `${d.mount} ${d.pct} %`).join(' · ') || '—';
+
 /** What the server says of itself: read by everybody, also when nothing can be changed. */
 const State = ({ config, file }: { config: ServerConfigState; file?: ServerConfigFile }) => {
   const { t, lang } = useI18n();
@@ -53,6 +55,7 @@ const State = ({ config, file }: { config: ServerConfigState; file?: ServerConfi
   const day = (iso: string) => new Date(iso).toLocaleDateString(lang);
   const fewer = config.pending.find(p => p.what === 'copies' && p.at);
   const verify = config.lastVerify;
+  const gap = config.missing?.backup ? t('sad.bk.notKnown', { why: config.missing.backup }) : undefined;
   const items: Array<[ReactNode, ReactNode]> = [
     [
       t('sad.f.delivery'),
@@ -65,10 +68,10 @@ const State = ({ config, file }: { config: ServerConfigState; file?: ServerConfi
         t('sad.bk.noFile')
       ),
     ],
-    [t('sad.bk.f.copies'), config.copies ? t('sad.bk.copies', config.copies) : '—'],
+    [t('sad.bk.f.copies'), config.copies ? t('sad.bk.copies', config.copies) : gap ?? '—'],
     ...(fewer ? ([[t('sad.bk.f.fewer'), t('sad.bk.fewerAt', { daily: fewer.daily ?? '—', weekly: fewer.weekly ?? '—', date: day(fewer.at!) })]] as Array<[ReactNode, ReactNode]>) : []),
-    [t('sad.bk.f.disks'), config.disks.length ? config.disks.map(d => `${d.mount} ${d.pct} %`).join(' · ') : '—'],
-    [t('sad.bk.f.verify'), verify ? <span key="v"><Pill tone={verify.ok ? 'pos' : 'neg'}>{t(verify.ok ? 'sad.bk.verified' : 'sad.bk.notVerified')}</Pill> {when(verify.at, t, lang)}</span> : t('sad.bk.neverVerified')],
+    [t('sad.bk.f.disks'), config.disks.length ? disksOf(config) : gap ?? '—'],
+    [t('sad.bk.f.verify'), verify ? <span key="v"><Pill tone={verify.ok ? 'pos' : 'neg'}>{t(verify.ok ? 'sad.bk.verified' : 'sad.bk.notVerified')}</Pill> {when(verify.at, t, lang)}</span> : gap ?? t('sad.bk.neverVerified')],
     [
       t('sad.bk.f.alerts'),
       config.alerts.length ? (
@@ -78,7 +81,7 @@ const State = ({ config, file }: { config: ServerConfigState; file?: ServerConfi
           ))}
         </Box>
       ) : (
-        t('sad.bk.noAlerts')
+        gap ?? t('sad.bk.noAlerts')
       ),
     ],
     [t('sad.bk.f.counted'), when(config.countedAt, t, lang)],
@@ -110,7 +113,7 @@ const BackupForm = ({ zone, program, config, file, onDone }: FormProps) => {
   const said = note && (sent || !note.ok) ? note : undefined;
 
   const rows = bucketRows(config, file);
-  const asked = file?.buckets ?? [];
+  const asked = askedBuckets(config, file);
   const now = copiesOf(config, file);
   const copies = { daily: Number(form.daily), weekly: Number(form.weekly) };
   const touched = !now || now.daily !== copies.daily || now.weekly !== copies.weekly;
@@ -119,6 +122,7 @@ const BackupForm = ({ zone, program, config, file, onDone }: FormProps) => {
   const blank = !now && !form.daily && !form.weekly;
   const copiesOk = blank || (!bad.daily && !bad.weekly);
   const fewer = copiesOk && touched && !blank && isFewer(config.copies, copies);
+  const raised = copiesOk && touched && !blank && !fewer;
   const problems = form.fresh.map((b, i) => ({ name: nameProblem(b.name, [...rows.filter(r => r.inFile || r.kind !== 'stopped').map(r => r.name), ...form.fresh.slice(0, i).map(x => x.name.trim())]), days: daysProblem(b.days) }));
   const back = (b: NewBucket) => rows.find(r => r.kind === 'stopped' && r.name === b.name.trim());
   // one that comes back has what was chosen when it was made
@@ -145,7 +149,7 @@ const BackupForm = ({ zone, program, config, file, onDone }: FormProps) => {
           zone, program, base: form.base,
           // only what is asked for goes to the file: the rest is not managed from git
           ...(file?.copies || (touched && !blank) ? { copies: JSON.stringify(copies) } : {}),
-          ...(file?.buckets || form.fresh.length ? { buckets: JSON.stringify(buckets) } : {}),
+          ...(file?.buckets || form.fresh.length || form.stop.length ? { buckets: JSON.stringify(buckets) } : {}),
         }),
       a => t('sad.form.sent', { n: a.pull?.number ?? '' }),
     );
@@ -197,6 +201,7 @@ const BackupForm = ({ zone, program, config, file, onDone }: FormProps) => {
           ))}
         </Box>
         {fewer && <Typography role="alert">{t('sad.bk.fewer', { date, days: FEWER_DAYS })}</Typography>}
+        {raised && <Typography color="text.secondary">{t('sad.bk.more', { disks: disksOf(config) })}</Typography>}
       </Box>
       <Box aria-live="polite">
         <Typography sx={{ fontWeight: 500 }}>{t('sad.form.changes')}</Typography>
@@ -238,7 +243,9 @@ export const BackupPanel = ({ zone, program, config, file, pulls, editable, onDo
   const { t } = useI18n();
   if (!config) return <Typography color="text.secondary">{t('sad.bk.older')}</Typography>;
   const waiting = backupChangePull(pulls, zone, program);
-  const form = editable && !waiting && file?.readable !== false;
+  const knows = known(config);
+  const form = editable && !waiting && file?.readable !== false && knows;
+  const rows = bucketRows(config, file);
   return (
     <Box sx={{ display: 'grid', gap: 2, minWidth: 0 }}>
       <State config={config} file={file} />
@@ -251,7 +258,13 @@ export const BackupPanel = ({ zone, program, config, file, pulls, editable, onDo
           </Typography>
         </Box>
       )}
-      {form ? <BackupForm zone={zone} program={program} config={config} file={file} onDone={onDone} /> : <Buckets rows={bucketRows(config, file)} />}
+      {form ? <BackupForm zone={zone} program={program} config={config} file={file} onDone={onDone} /> : (
+        <>
+          {config.running === false && !config.missing?.backup && <Typography>{t('sad.bk.notKnown', { why: t('sad.bk.storeDown') })}</Typography>}
+          {(knows || rows.length > 0) && <Buckets rows={rows} />}
+          {editable && !knows && <Typography color="text.secondary">{t('sad.bk.cannot')}</Typography>}
+        </>
+      )}
     </Box>
   );
 };
