@@ -269,6 +269,16 @@ function otherPulls(pulls: ConsolePull[], id: Id): string {
   return `\nOther changes of this mailbox are open: ${others.slice(0, 20).join(', ')}${others.length > 20 ? ` and ${others.length - 20} more` : ''}. Each one is good alone, and together the host may refuse them.\n`;
 }
 
+/** Which mailbox a page asks for, and which programme and days: undefined when it is not one that can exist. */
+export function askedMailbox(params: Record<string, unknown>, query: Record<string, unknown>): { zone: string; program: string; programme?: string; days: 1 | 7 } | undefined {
+  const { zone, program } = params;
+  const { programme, days = '1' } = query;
+  if (typeof zone !== 'string' || typeof program !== 'string' || !FOLDER.test(`${zone}-${program}`) || program !== 'landing') return undefined;
+  if (programme !== undefined && (typeof programme !== 'string' || programme.length > 32 || programme === ZONE || !FILE.test(`${programme}.json`))) return undefined;
+  if (days !== '1' && days !== '7') return undefined;
+  return { zone, program, ...(programme === undefined ? {} : { programme }), days: days === '7' ? 7 : 1 };
+}
+
 // ---- reading and changing
 
 export class MailboxAdmin {
@@ -327,6 +337,20 @@ export class MailboxAdmin {
   /** Every mailbox with files in git, at most a minute old. whole: with its keys, for who may change them. */
   async read(whole: boolean): Promise<MailboxFolder[]> {
     return (await this.once('folders', () => this.folders())).map(f => folderView(f.dir, f.zone, f.program, f.files, whole));
+  }
+
+  /**
+   * A mailbox of git, at most a minute old: its VM, and its programmes, that are the ones with space and the ones with a good
+   * file. undefined: there is none. vm: as the console names a component, which is its host name and the one of its agent of
+   * Wazuh; missing while no file can be read.
+   */
+  async box(zone: string, program: string): Promise<{ vm?: string; programmes: string[] } | undefined> {
+    const files = (await this.once('folders', () => this.folders())).find(f => f.zone === zone && f.program === program)?.files;
+    if (!files) return undefined;
+    const good = [...files].filter(([, p]) => p.file);
+    const named = files.get(ZONE)?.file?.name ?? good[0]?.[1].file?.name;
+    const programmes = new Set([...Object.keys(limitsOf(files.get(ZONE)?.file)), ...good.map(([part]) => part).filter(part => part !== ZONE)]);
+    return { ...(named ? { vm: `vm-${zone}-${program}-${named}` } : {}), programmes: [...programmes] };
   }
 
   private async folders() {

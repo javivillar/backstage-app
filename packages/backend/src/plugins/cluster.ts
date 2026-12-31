@@ -13,7 +13,9 @@ import { gatewaysRouter } from './gatewaysRouter';
 import { actionRequest, addSegregation, type ClusterFile, clusterFileName, deleteCluster, refuseCluster, removeSegregation, scaleCluster, segregationNetworks, segregationPullText } from './clusterInfra';
 import { askPortal, portalListsIn, readPortals } from './clusterPortal';
 import { changeJump, jumpFields, jumpMessage, jumpPullText, jumpSetSlug, withFingerprints } from './jumpLists';
-import { MailboxAdmin } from './mailboxAdmin';
+import { type Activity, mailboxActivity, withoutNames } from './mailboxActivity';
+import { askedMailbox, MailboxAdmin } from './mailboxAdmin';
+import { wazuhReader } from './wazuhReader';
 import { deleteServer, jumpListsOf, refuseServer, serverDeleteMessage, type ServerFile, serverDeletePullText, serverFileName, serverMessage, serverPullText, serverSlug } from './clusterServers';
 import { type ClusterOverview, prometheusQuery, type Query, readOverview } from './clusterOverview';
 import { NAMESPACE_NAME, type NamespaceLive, readNamespace } from './clusterNamespace';
@@ -139,13 +141,16 @@ async function readNetwork(kc: KubeConfig, query?: Query): Promise<ClusterNetwor
  *   GET  /api/cluster/infra/mailboxes          { mailboxes, known, writable, allowed, pulls, pullsKnown }: the files of each SFTP mailbox in git, at most a minute old (mailboxAdmin.ts)
  *   POST /api/cluster/infra/mailboxes          { zone, program, part, base, edits }   PR changing one file of a mailbox
  *   POST /api/cluster/infra/mailboxes/restore  { zone, program, part, base, commit }  PR with that file as a commit of main left it
+ *   GET  /api/cluster/infra/mailboxes/:zone/:program/activity?programme=&days=1|7   what Wazuh saw in it (mailboxActivity.ts):
+ *        figures and events; the names, files and addresses only for backstage-admin
  *   POST /api/cluster/infra/actions  { kind, zone, program, vm? }  one-off: vm-poweroff|resume|reboot, cluster-stop|start|restart
  *                                     (file of configuration/actions committed to main; the host runs it once)
  *        In console.infra.repo (javivillar/opennebula), console.infra.dir (configuration): the host follows main
  *        (configuration.py reconcile) and applies them. Only console.actions.groups (backstage-admin).
  *        Actions: only the groups of console.actions.groups (default backstage-admin), through Argo CD.
  *
- * Config: costs.prometheusUrl (the same Prometheus as the costs). Without it /overview answers 503. /network reads the
+ * Config: console.wazuh.<zone> { url, user, password, ca }: the Wazuh of a zone (wazuhReader.ts); without it, "not-configured".
+ * costs.prometheusUrl (the same Prometheus as the costs). Without it /overview answers 503. /network reads the
  * Kubernetes API with the service account of Backstage (read-only ClusterRole of the chart) when it runs in a cluster.
  */
 export default createBackendPlugin({
@@ -844,6 +849,50 @@ export default createBackendPlugin({
           };
           const [read, pulls] = await Promise.all([mailboxes.read(admin).catch(notKnown), mailboxes.pulls().catch(notKnown)]);
           res.json({ mailboxes: read ?? [], known: !!read, writable: !refusal, allowed: admin, pulls: pulls ?? [], pullsKnown: !!pulls });
+        });
+        /** What is seen of one mailbox: only of one that is in git, and of a programme that is in it. */
+        const ofMailbox = (
+          what: string,
+          run: (ask: NonNullable<ReturnType<typeof askedMailbox>>, box: NonNullable<Awaited<ReturnType<typeof mailboxes.box>>>, admin: boolean) => Promise<object>,
+        ) =>
+          router.get(`/infra/mailboxes/:zone/:program/${what}`, async (req, res) => {
+            const no = (status: number, error: string) => {
+              res.status(status).json({ error });
+            };
+            res.set('Cache-Control', 'no-store');
+            let admin: boolean;
+            try {
+              ({ admin } = await actor(req));
+            } catch {
+              no(401, 'Sign in to read the mailboxes');
+              return;
+            }
+            const ask = askedMailbox(req.params, req.query);
+            if (!ask) {
+              no(400, 'Ask for a zone, its landing, a programme and 1 or 7 days.');
+              return;
+            }
+            try {
+              const box = await mailboxes.box(ask.zone, ask.program);
+              if (!box) no(404, 'There is no such mailbox.');
+              else if (ask.programme && !box.programmes.includes(ask.programme)) no(404, 'There is no such programme in this mailbox.');
+              else res.json(await run(ask, box, admin));
+            } catch (e) {
+              logger.warn(`cluster: mailboxes: ${(e as Error).message}`);
+              no(502, 'The files of the mailboxes cannot be read now: try again later.');
+            }
+          });
+        ofMailbox('activity', async ({ zone, programme, days }, { vm, programmes }, admin): Promise<Activity> => {
+          const search = wazuhReader(config, zone);
+          if (!search) return { known: false, why: 'not-configured' };
+          if (!vm) throw new Error(`no file of the mailbox of ${zone} says its name`);
+          try {
+            const seen = await mailboxActivity(search, { vm, programmes, programme, days });
+            return admin ? seen : withoutNames(seen);
+          } catch (e) {
+            logger.warn(`cluster: mailboxes: ${(e as Error).message}`);
+            return { known: false, why: 'unreachable' };
+          }
         });
         adminAction('/infra/mailboxes', 'change SFTP mailboxes', (_b, user, raw) => mailboxes.change(raw, user));
         adminAction('/infra/mailboxes/restore', 'change SFTP mailboxes', (_b, user, raw) => mailboxes.restore(raw, user));
