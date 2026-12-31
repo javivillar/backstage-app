@@ -273,12 +273,13 @@ export class GitHubFiles {
     return files.map(f => ({ path: f.filename, sha: f.sha, removed: f.status === 'removed', ...(f.status === 'renamed' && f.previous_filename ? { from: f.previous_filename } : {}) }));
   }
 
-  /** The merged pull request a commit came with, if any; commit: the one it left in the branch. */
-  async pullOfCommit(sha: string): Promise<{ number: number; title: string; url: string; merged: string; body?: string; commit?: string } | undefined> {
+  /** The merged pull request a commit came with, if any: the one into this branch before one into another. branch: its own; commit: the one it left in the branch. */
+  async pullOfCommit(sha: string): Promise<{ number: number; title: string; url: string; merged: string; body?: string; branch?: string; commit?: string } | undefined> {
     const res = await this.fetchFn(this.api(`commits/${encodeURIComponent(sha)}/pulls`), { headers: this.headers() });
     await this.check(res, `commit ${sha}`);
-    const p = ((await res.json()) as Array<{ number: number; title: string; html_url: string; body?: string | null; merged_at?: string | null; merge_commit_sha?: string | null }>).find(x => x.merged_at);
-    return p ? { number: p.number, title: p.title, url: p.html_url, merged: p.merged_at!, ...(p.body ? { body: p.body } : {}), ...(p.merge_commit_sha ? { commit: p.merge_commit_sha } : {}) } : undefined;
+    const merged = ((await res.json()) as Array<{ number: number; title: string; html_url: string; body?: string | null; merged_at?: string | null; merge_commit_sha?: string | null; head?: { ref: string }; base?: { ref: string } }>).filter(x => x.merged_at);
+    const p = merged.find(x => x.base?.ref === this.branch) ?? merged[0];
+    return p ? { number: p.number, title: p.title, url: p.html_url, merged: p.merged_at!, ...(p.body ? { body: p.body } : {}), ...(p.head ? { branch: p.head.ref } : {}), ...(p.merge_commit_sha ? { commit: p.merge_commit_sha } : {}) } : undefined;
   }
 
   /** The sha of a file, or undefined when it does not exist. */

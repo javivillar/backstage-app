@@ -39,14 +39,14 @@ export type MailboxFolder = { dir: string; zone: string; program: string; name?:
 
 /**
  * A commit of main that touched files of a mailbox: `sha` is the one a restore takes, and `now` the parts whose content is the
- * one of git now. `by` is who asked for it in the console.
+ * one of git now, and `gone` the ones it deleted. `by` is who asked for it in the console.
  */
-export type MailboxVersion = { sha: string; at: string; title: string; by?: string; pull?: { number: number; url: string }; parts: string[]; now: string[] };
+export type MailboxVersion = { sha: string; at: string; title: string; by?: string; pull?: { number: number; url: string }; parts: string[]; now: string[]; gone?: string[] };
 export type MailboxHistory = { known: false } | { known: true; versions: MailboxVersion[]; cut?: true };
 /** What a restore would do: its title, the marks of it, and the lines of its text. base: the rev of the file of now. */
 export type RestorePreview = { title: string; marks: string[]; changes: string[]; base: string };
 /** What a commit was: the sha of the content it left in each part; none in one that it took out. */
-type Past = Omit<MailboxVersion, 'parts' | 'now'> & { left: Array<[part: string, sha: string | undefined]> };
+type Past = Omit<MailboxVersion, 'parts' | 'now' | 'gone'> & { left: Array<[part: string, sha: string | undefined]> };
 
 /** parsed: also of a file that is refused, for the rules that look at all of them; file: only of one that is good by itself. */
 type Part = { path: string; raw: Buffer; sha: string; parsed?: MailboxFile; file?: MailboxFile; own: Problem[] };
@@ -221,6 +221,7 @@ const numbers = (what: string, before: object | undefined, after: object) =>
 /** What changes, line by line: first who can enter, the users and all the keys. */
 function changesOf(before: MailboxFile | undefined, after: MailboxFile): string[] {
   const lines: string[] = [];
+  if (before && before.name !== after.name) lines.push(`- Name of the VM: \`${before.name}\` → \`${after.name}\``);
   if (after.part === ZONE) {
     const [was, is] = [limitsOf(before), limitsOf(after)];
     for (const [p, mb] of Object.entries(is)) {
@@ -266,10 +267,21 @@ function fitting(lines: string[]): string[] {
   return [...lines.slice(0, fit), '', `This list is cut: ${lines.length - fit} more changes are in the file of this pull request.`];
 }
 
+/** The content of a file without the order of its fields and lists, to compare two. */
+const sorted = (v: unknown): unknown => {
+  if (Array.isArray(v)) return v.map(x => JSON.stringify(sorted(x))).sort();
+  return isObject(v) ? Object.entries(v).map(([k, x]) => JSON.stringify([k, sorted(x)])).sort() : v;
+};
+
+/** When two files differ and there is no line for it: nobody must take it for nothing. */
+const unlisted = (before: MailboxFile | undefined, after: MailboxFile) =>
+  before && JSON.stringify(sorted(before)) === JSON.stringify(sorted(after)) ? 'Only the order of the file changes.' : 'The file differs in something that is not listed here.';
+
 /** What the pull request says that changes, line by line; a preview says the same. */
 function told(now: Part | undefined, after: MailboxFile): string[] {
   const why = now && !now.file ? ['The file of now cannot be read, so all of the new one is listed.', ''] : [];
-  return [...why, ...fitting(changesOf(now?.file, after))];
+  const lines = changesOf(now?.file, after);
+  return [...why, ...(lines.length ? fitting(lines) : [unlisted(now?.file, after)])];
 }
 
 /** The marks that titleStart puts before a title. */
@@ -412,9 +424,13 @@ export class MailboxAdmin {
       const some = commits.slice(0, MAX_VERSIONS);
       const all: Past[] = [];
       for (let i = 0; i < some.length; i += TOGETHER) all.push(...(await Promise.all(some.slice(i, i + TOGETHER).map(c => this.pastOf(dir, c)))));
-      const versions = all.filter(p => p.left.length).map(({ left, ...p }): MailboxVersion => ({
-        ...p, parts: left.map(([part]) => part), now: left.filter(([part, sha]) => sha && now.get(`${dir}/${part}.json`) === sha).map(([part]) => part),
-      }));
+      const versions = all.filter(p => p.left.length).map(({ left, ...p }): MailboxVersion => {
+        const gone = left.filter(([, sha]) => !sha).map(([part]) => part);
+        return {
+          ...p, parts: left.map(([part]) => part), now: left.filter(([part, sha]) => sha && now.get(`${dir}/${part}.json`) === sha).map(([part]) => part),
+          ...(gone.length ? { gone } : {}),
+        };
+      });
       const when = (v: MailboxVersion) => Date.parse(v.at) || 0;
       versions.sort((a, b) => when(b) - when(a));
       return { known: true, versions, ...(commits.length > MAX_VERSIONS ? { cut: true as const } : {}) };
@@ -436,7 +452,8 @@ export class MailboxAdmin {
       if (f.from) add(f.from);
       add(f.path, f.removed ? undefined : f.sha);
     }
-    const by = askedBy(pull?.body);
+    // in another pull request the text may name anybody
+    const by = pull?.branch?.startsWith(`${PR_PREFIX}mailbox-`) ? askedBy(pull.body) : undefined;
     const past: Past = {
       sha: c.sha, at: pull?.merged ?? c.at, title: pull?.title ?? c.title,
       ...(by ? { by } : {}), ...(pull ? { pull: { number: pull.number, url: pull.url } } : {}),
@@ -464,7 +481,7 @@ export class MailboxAdmin {
 
   /**
    * What `restore` would do with { zone, program, part, commit }, or why it would be refused. It opens nothing, takes no turn and
-   * empties nothing that is kept: the open pull requests may be a minute old, and the restore looks at all of it again.
+   * empties nothing that is kept. All is asked anew, the open pull requests too, and the restore looks at it again.
    */
   async preview(raw: Record<string, unknown>): Promise<RestorePreview | MailboxRefusal> {
     try {
@@ -472,7 +489,7 @@ export class MailboxAdmin {
       const { zone, program, part } = requestOf({ ...raw, base: '' });
       const id = { zone, program, part };
       const commit = this.commitOf(raw);
-      this.isFree(id, await this.once('pulls', () => this.repo.openPulls(PAGES)));
+      this.isFree(id, await this.repo.openPulls(PAGES));
       const { folder } = await this.look(zone, program);
       const { title, after } = await this.made(id, commit, folder, this.fileOf);
       const now = folder.get(part);
