@@ -1,6 +1,6 @@
 import type { ClusterServer, ZoneProgram, ZoneView } from './clusterZone';
 import { summariseZone } from './clusterZone';
-import { backupErrors, backupMessage, backupPullText, type BackupChange, changeBackup, type GitConfig, readConfig } from './serverConfig';
+import { backupAsked, backupErrors, backupMessage, backupPullText, type BackupChange, changeBackup, type GitConfig, readConfig } from './serverConfig';
 
 const NOW = '2026-12-31T10:00:00.000Z';
 const row = (name: string, more: object = {}) => ({ name, lock: 'unlocked', vault: true, identity: true, objects: 3, bytes: 900, lastWrite: undefined, lastGeneration: undefined, managed: false, key: undefined, ...more });
@@ -80,6 +80,11 @@ describe('the change of a backup server', () => {
 });
 
 describe('what is read', () => {
+  it('takes the fields of the page in JSON', () => {
+    expect(backupAsked({ copies: '{"daily":7,"weekly":4}', buckets: '[]' })).toEqual({ copies: { daily: 7, weekly: 4 }, buckets: [] });
+    expect(backupAsked({ zone: 'nato' })).toEqual({});
+    expect(backupAsked({ buckets: 'x' })).toBe('buckets must be JSON.');
+  });
   it('keeps the digest of the bytes of git, to compare with the report', () => {
     expect(readConfig('configuration/server-config/nato-sirtap/backup.json', '{}', 's')).toMatchObject({ zone: 'nato', program: 'sirtap', component: 'backup', digest: '44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a' });
     expect(readConfig('configuration/server-config/nato-a400m-2/backup.json', '{}', 's')).toMatchObject({ zone: 'nato', program: 'a400m-2' });

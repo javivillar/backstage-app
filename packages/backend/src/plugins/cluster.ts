@@ -11,7 +11,7 @@ import { cancelHandler, PullReader, pullsHandler } from './consolePulls';
 import { type ComponentRequest, componentName, type ConsolePull, GitHubFiles, ReadOnlyError, platformRefusal, refuse, refuseComponent, type VmPolicy, type VmRequest, vmFileName, workspaceState } from './clusterVms';
 import { actionRequest, addSegregation, type ClusterFile, clusterFileName, deleteCluster, refuseCluster, removeSegregation, scaleCluster, segregationNetworks, segregationPullText } from './clusterInfra';
 import { askPortal, portalListsIn, readPortals } from './clusterPortal';
-import { backupMessage, backupPullText, backupSetSlug, changeBackup, CONFIG_DIR, configFileName, type GitConfig, readConfig } from './serverConfig';
+import { backupAsked, backupMessage, backupPullText, backupSetSlug, changeBackup, CONFIG_DIR, configFileName, type GitConfig, readConfig } from './serverConfig';
 import { changeJump, jumpFields, jumpMessage, jumpPullText, jumpSetSlug, withFingerprints } from './jumpLists';
 import { deleteServer, jumpListsOf, refuseServer, serverDeleteMessage, type ServerFile, serverDeletePullText, serverFileName, serverMessage, serverPullText, serverSlug } from './clusterServers';
 import { type ClusterOverview, prometheusQuery, type Query, readOverview } from './clusterOverview';
@@ -790,11 +790,13 @@ export default createBackendPlugin({
           return { message, pull };
         });
 
-        adminAction('/infra/servers/backup', 'change backup servers', async (b, user, raw) => {
+        adminAction('/infra/servers/backup', 'change backup servers', async (b, user) => {
           const view = await readZone();
           if (!view) return 'The host has not published the topology yet.';
+          const asked = backupAsked(b);
+          if (typeof asked === 'string') return asked;
           const [files, pulls] = await Promise.all([readConfigs(), pullsOf(infraRepo)]);
-          const out = changeBackup(view, files, pulls, { zone: b.zone, program: b.program, copies: raw.copies, buckets: raw.buckets, base: b.base ?? '' }, user);
+          const out = changeBackup(view, files, pulls, { zone: b.zone, program: b.program, ...asked, base: b.base ?? '' }, user);
           if (typeof out === 'string') return out;
           const before = files.find(f => f.zone === out.zone && f.program === out.program);
           const state = view.zones.find(z => z.name === out.zone)!.programs.find(p => p.name === out.program)!.servers!.backup!.config!;

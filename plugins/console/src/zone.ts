@@ -45,6 +45,17 @@ export type ClusterServer = {
   adminCidrs?: string[]; operators?: string[]; keyFingerprint?: string;
   /** the operators with the fingerprint of the key the VM carries; missing from an older host */
   operatorKeys?: Array<{ name: string; fingerprint: string }>;
+  /** backup: what the server says it applied and has; missing until it reports */
+  config?: ServerConfigState;
+};
+/** A bucket as the backup server has it. managed: made from git; key: missing | delivered | stopped. */
+export type BucketState = { name: string; lock: string; vault: boolean; identity: boolean; objects?: number; bytes?: number; lastWrite?: string; lastGeneration?: string; managed: boolean; key?: string };
+export type CopiesKept = { daily: number; weekly: number };
+/** The report of a server (backend clusterZone.ts). digest: the sha256 of the file of git it is about, or "none". */
+export type ServerConfigState = {
+  digest: string; result: string; detail: string; at?: string; countedAt?: string;
+  pending: Array<{ what: string; name?: string; why?: string; daily?: number; weekly?: number; at?: string }>;
+  copies?: CopiesKept; buckets: BucketState[]; disks: Array<{ mount: string; pct: number }>; alerts: string[]; lastVerify?: { at: string; ok: boolean };
 };
 /** The portal of a cluster, installed by the host from its list of services in git (backend clusterZone.ts). */
 export type PortalState = 'none' | 'waiting' | 'installing' | 'installed' | 'failed';
@@ -223,8 +234,11 @@ export type ServerFile = {
   /** the version of the file in git, added by the backend: a change says which one it was made over */
   rev?: string;
 };
+/** How a server is set up in git (configuration/server-config of the infra repository). rev: the version of the file; digest: the sha256 the server reports. */
+export type BucketAsk = { name: string; lock_days?: number; vault?: boolean };
+export type ServerConfigFile = { zone: string; program: string; component: string; rev: string; digest: string; readable: boolean; copies?: CopiesKept; buckets?: BucketAsk[] };
 /** GET /api/cluster/infra: open pull requests of segregations, clusters and cluster servers, and the cluster and server files in git. */
-export const useInfra = () => useClusterGet<{ allowed: boolean; admins?: string[]; repo: string; pulls: ConsolePull[]; merged?: ConsolePull[]; clusters: ClusterFile[]; /** missing from a backend older than the cluster servers */ servers?: ServerFile[]; /** this portal may write to the repository of the host; missing from an older backend */ writable?: boolean; /** false: the server files could not be read */ serversKnown?: boolean }>('/infra', 60_000);
+export const useInfra = () => useClusterGet<{ allowed: boolean; admins?: string[]; repo: string; pulls: ConsolePull[]; merged?: ConsolePull[]; clusters: ClusterFile[]; /** missing from a backend older than the cluster servers */ servers?: ServerFile[]; /** this portal may write to the repository of the host; missing from an older backend */ writable?: boolean; /** false: the server files could not be read */ serversKnown?: boolean; /** missing when they could not be read, or from an older backend */ serverConfigs?: ServerConfigFile[] }>('/infra', 60_000);
 /** A service a portal may have: base ones always, optional ones when chosen; needs: the services it does not work without. */
 export type PortalService = { name: string; mode: 'base' | 'optional'; needs: string[] };
 /** files: the list of services in git of each cluster, by "<zone>-<programme>"; [] when it cannot be read as a list. */

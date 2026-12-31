@@ -16,6 +16,20 @@ export type ConfigFile = { zone: string; program: string; component: 'backup'; c
 export type GitConfig = { zone: string; program: string; component: 'backup'; file: string; sha: string; digest: string; doc?: ConfigFile };
 export type BackupChange = { zone: string; program: string; copies?: unknown; buckets?: unknown; base: string };
 
+/** The two fields as the page sends them, in JSON text; missing: the file does not say it. */
+export function backupAsked(b: Record<string, string | undefined>): Pick<BackupChange, 'copies' | 'buckets'> | string {
+  const out: Pick<BackupChange, 'copies' | 'buckets'> = {};
+  for (const k of ['copies', 'buckets'] as const) {
+    if (b[k] === undefined) continue;
+    try {
+      out[k] = JSON.parse(b[k]!);
+    } catch {
+      return `${k} must be JSON.`;
+    }
+  }
+  return out;
+}
+
 export const CONFIG_DIR = 'server-config';
 /** Made by the platform, or by the server itself. */
 export const RESERVED_BUCKETS = ['velero', 'core', 'secrets', 'mailbox-archive'];

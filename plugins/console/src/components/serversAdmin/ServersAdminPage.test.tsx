@@ -92,7 +92,7 @@ describe('the servers of a cluster', () => {
     expect(await card('core')).toHaveTextContent('Steps left');
     expect(section('core').getByText('Steps left, on the host')).toBeInTheDocument();
     expect(section('core').getByText('Secret store · sealed')).toBeInTheDocument();
-    expect(section('backup').getByText(/State only/)).toBeInTheDocument();
+    expect(section('backup').getByText(/It does not say what it has/)).toBeInTheDocument();
     expect(section('backup').queryByRole('button')).toBeNull();
     expect(section('jump').getByText(/Made by hand/)).toBeInTheDocument();
     // it is taken over with the fingerprints of the host, which this one does not publish

@@ -4,7 +4,7 @@ import MenuItem from '@mui/material/MenuItem';
 import TextField from '@mui/material/TextField';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { type AdminServer, adminServers, fileOf, hostSilent } from '../../clusterServersAdmin';
+import { type AdminServer, adminServers, canChange, fileOf, hostSilent } from '../../clusterServersAdmin';
 import { useConsoleConfig } from '../../config';
 import { useI18n } from '../../i18n';
 import { serverProgrammes, serverStep } from '../../servers';
@@ -12,6 +12,7 @@ import { useRq } from '../../theme/consoleTheme';
 import { type InfraView, useInfra, useZone } from '../../zone';
 import { PendingChanges } from '../PendingChanges';
 import { EmptyState, Section, TitleRow } from '../ui';
+import { BackupPanel } from './BackupPanel';
 import { JumpForm } from './JumpForm';
 import { ServerSection, SituationPill } from './ServerSection';
 
@@ -59,6 +60,11 @@ const Servers = ({ zone, program, view, zoneError }: { zone: string; program: st
   const now = new Date();
   const servers = adminServers(view, infra.data, zone, program, now);
   const gitUnread = !infra.data || infra.data.serversKnown === false;
+  const configFile = infra.data?.serverConfigs?.find(c => c.zone === zone && c.program === program && c.component === 'backup');
+  const done = () => {
+    setAsked(n => n + 1);
+    infra.reload();
+  };
   return (
     <>
       {zoneError && <WarningPanel defaultExpanded title={t('infra.unreadable')} message={zoneError} />}
@@ -75,12 +81,16 @@ const Servers = ({ zone, program, view, zoneError }: { zone: string; program: st
         {servers.map(s => (
           <ServerSection key={s.kind} s={s} zone={zone} program={program} who={infra.data} file={fileOf(infra.data?.servers, zone, program, s.kind)} step={view && serverStep(view, zone, program, s.kind)}>
             {s.kind === 'jump' && s.server && !gitUnread && (
-              <JumpForm zone={zone} program={program} file={fileOf(infra.data?.servers, zone, program, 'jump')} server={s.server} pulls={infra.data?.pulls ?? []} onDone={() => { setAsked(n => n + 1); infra.reload(); }} />
+              <JumpForm zone={zone} program={program} file={fileOf(infra.data?.servers, zone, program, 'jump')} server={s.server} pulls={infra.data?.pulls ?? []} onDone={done} />
+            )}
+            {s.kind === 'backup' && s.server && (
+              <BackupPanel zone={zone} program={program} config={s.server.config} file={configFile} pulls={infra.data?.pulls ?? []} editable={!gitUnread && !!infra.data?.serverConfigs && canChange(s, infra.data) === 'yes'} onDone={done} />
             )}
           </ServerSection>
         ))}
       </Box>
       <PendingChanges plugin="cluster" path="/pulls?repo=infra" match={`console/serverset-${zone}-${program}-jump-`} refresh={asked} applies={t('sad.applies')} always={!!infra.data?.writable && servers.some(s => s.kind === 'jump' && s.server)} onCancelled={infra.reload} />
+      <PendingChanges plugin="cluster" path="/pulls?repo=infra" match={`console/servercfg-${zone}-${program}-backup-`} refresh={asked} applies={t('sad.bk.applies')} onCancelled={infra.reload} />
     </>
   );
 };
