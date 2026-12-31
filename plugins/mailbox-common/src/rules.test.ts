@@ -57,8 +57,8 @@ describe('the same answer as mailboxlib.py', () => {
     );
     expect(
       PROBLEM_KEYS.filter(key => !key.startsWith('edit.') && !seen.has(key)),
-      // the size is a limit of the host, not of the library
-    ).toEqual(['file.tooLarge']);
+      // the host tells these ones: its limit of size, and the name that it published
+    ).toEqual(['file.tooLarge', 'identity.nameFixed']);
     expect(new Set(PROBLEM_KEYS).size).toBe(PROBLEM_KEYS.length);
   });
 });

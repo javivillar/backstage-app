@@ -814,6 +814,31 @@ describe('the space of the programmes', () => {
       expect((await change('zone', space({ sirtap: 40000 }))).status).toBe(200);
       expect(JSON.parse(hub.written[0].text).name).toBe('sftpgo-0');
     });
+    it('is refused with another name than the one that the host published, which never changes', async () => {
+      const seen = JSON.parse(topology());
+      seen.mailboxes = [{ zone: 'nato', program: 'landing', name: 'sftpgo-0', parts: {} }];
+      mockHost.topology = JSON.stringify(seen);
+      hub.vms = { ...hub.vms, ...vm('sftpgo-1', 'sftpgo') };
+      const { change } = await start();
+      const res = await change('zone', space({ sirtap: 40000 }));
+      expect(res.body).toMatchObject({ code: 'problems', problems: { zone: [{ key: 'identity.nameFixed', vars: { name: 'sftpgo-0' } }] } });
+      nothingWritten();
+      // never published: nothing is fixed
+      seen.mailboxes[0].name = null;
+      mockHost.topology = JSON.stringify(seen);
+      expect((await (await start()).change('zone', space({ sirtap: 40000 }))).status).toBe(200);
+    });
+    it('a zone.json of another name does not come back', async () => {
+      const good = hub.commit({ [`${BOX}/zone.json`]: text(zoneFile()) });
+      const old = hub.commit({ [`${BOX}/zone.json`]: text({ ...zoneFile(), name: 'sftpgo-9' }) });
+      hub.commit({ [`${BOX}/zone.json`]: null });
+      const seen = JSON.parse(topology());
+      seen.mailboxes = [{ zone: 'nato', program: 'landing', name: 'sftpgo-0', parts: {} }];
+      mockHost.topology = JSON.stringify(seen);
+      const { restore } = await start();
+      expect((await restore('zone', old)).body).toMatchObject({ code: 'problems', problems: { zone: [{ key: 'identity.nameFixed' }] } });
+      expect((await restore('zone', good)).status).toBe(200);
+    });
     it('does not say that there is none while one of the two cannot be asked', async () => {
       const { change } = await start();
       hub.fails = 'contents/charts';

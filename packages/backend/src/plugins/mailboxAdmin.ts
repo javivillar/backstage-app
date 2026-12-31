@@ -600,7 +600,11 @@ export class MailboxAdmin {
     // one that is too large already can still be made smaller: that is the way out
     const large = oversize(file);
     if (large && !(now?.file && sizeOf(file) < sizeOf(now.file))) return bad({ [id.part]: [large] });
-    if (id.part === ZONE) this.nobodyOut(folder, file);
+    if (id.part === ZONE) {
+      const fixed = await this.publishedName(id);
+      if (fixed !== undefined && fixed !== file.name) return bad({ [ZONE]: [{ key: 'identity.nameFixed', vars: { name: shown(fixed) } }] });
+      this.nobodyOut(folder, file);
+    }
     await this.ofTheZone(id, folder, file);
 
     // a file of another part that was bad before does not stop this one, as in the host; one that gets worse does
@@ -617,6 +621,12 @@ export class MailboxAdmin {
     // one that is too large already can still be made smaller
     if (total > MAX_TOGETHER && total > size(files)) refuse('tooLarge', `The files of the mailbox of ${id.zone}/${id.program} would be too large together: the host serves 1 MB at most.`);
     return file;
+  }
+
+  /** The name of the mailbox for the host, which never lets it change once it was published; undefined when it was not, or it is not known. */
+  private async publishedName({ zone, program }: Id): Promise<string | undefined> {
+    const view = await this.readZone().catch(() => undefined);
+    return view?.mailboxes?.find(m => m.zone === zone && m.program === program)?.name ?? undefined;
   }
 
   /** zone.json never puts out a programme of today, and takes no space from one whose use of it is not known. */

@@ -50,6 +50,7 @@ export const PROBLEM_KEYS = [
   'file.wrongPart',
   'identity.badName',
   'identity.differs',
+  'identity.nameFixed',
   'field.unknown',
   'field.notObject',
   'field.onlyInZone',
