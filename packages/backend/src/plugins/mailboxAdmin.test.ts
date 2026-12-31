@@ -33,6 +33,13 @@ const sirtap = () => ({
   channels: { invoices: { quota_mb: 10000, members: { jperez: 'w', orders: 'r' } } } as Record<string, any>,
   archive: { public_key: PGP, collector_key: keyOf('c'), outbox_mb: 5000, limit_gb: 100 },
 });
+/** One file over the 256 KB that the host takes; é takes 6 bytes where the host writes it. */
+const over = () => {
+  const f = sirtap();
+  f.users.jperez.keys.push(keyOf('d', 'é'.repeat(60_000)));
+  return f;
+};
+const TOO_LARGE = { key: 'file.tooLarge', vars: { most: '256 KB' } };
 type Files = Record<string, string | Buffer>;
 const base = (): Files => ({ [`${BOX}/zone.json`]: text(zoneFile()), [`${BOX}/sirtap.json`]: text(sirtap()), 'configuration/mailboxes/README.md': '# mailboxes' });
 const shaOf = (raw: string | Buffer) => createHash('sha1').update(raw).digest('hex');
@@ -402,7 +409,16 @@ describe('GET /api/cluster/infra/mailboxes', () => {
     large.users.jperez.keys = [keyOf('a', 'x'.repeat(1024 * 1024))];
     hub.commit({ [`${BOX}/sirtap.json`]: text(large) });
     const { get } = await start();
-    expect((await get()).body.mailboxes[0].parts.sirtap).toMatchObject({ unread: true, problems: [{ key: 'file.tooLarge', vars: { most: 1 } }] });
+    expect((await get()).body.mailboxes[0].parts.sirtap).toMatchObject({ unread: true, problems: [{ key: 'file.tooLarge', vars: { most: '1 MB' } }] });
+  });
+
+  it('does not give as good a file that the host refuses for its size', async () => {
+    hub.commit({ [`${BOX}/sirtap.json`]: text(over()) });
+    const { get } = await start();
+    const { parts } = (await get()).body.mailboxes[0];
+    expect(parts.sirtap.problems).toEqual([TOO_LARGE]);
+    expect(parts.sirtap.file).toBeDefined();
+    expect(parts.zone).not.toHaveProperty('problems');
   });
 });
 
@@ -643,29 +659,61 @@ describe('the pull request', () => {
     expect(hub.deleted).toEqual([`git/${hub.branches[0]}`]);
   });
 
-  it('is refused when the files would not fit together in what the host serves', async () => {
-    hub.commit({ [`${BOX}/cistest.json`]: text({ part: 'cistest', ...id, users: { eva: { keys: [keyOf('e', 'x'.repeat(950_000))] } } }) });
+  it('is refused when its file would be over what the host takes of one', async () => {
+    const large = sirtap();
+    large.users.jperez.keys.push(keyOf('d', 'x'.repeat(200_000)));
+    hub.commit({ [`${BOX}/sirtap.json`]: text(large) });
     const { change } = await start();
-    const large = PGP.replace('example', 'x'.repeat(60_000));
+    const res = await change('sirtap', [{ kind: 'archive.set', public_key: PGP.replace('example', 'x'.repeat(62_000)) }]);
+    expect(res.body).toMatchObject({ code: 'problems', problems: { sirtap: [TOO_LARGE] } });
+    nothingWritten();
+    expect((await change('sirtap', quota(9000))).status).toBe(200);
+    expect(hub.pulls[0].body).not.toContain('256 KB');
+  });
+
+  it('is refused when the files would not fit together in what the host serves', async () => {
+    const part = (name: string, letter: string, size: number) => ({ [`${BOX}/${name}.json`]: text({ part: name, ...id, users: { eva: { keys: [keyOf(letter, 'x'.repeat(size))] } } }) });
+    hub.commit({ ...part('cistest', 'e', 250_000), ...part('two', 'f', 250_000), ...part('three', 'g', 250_000), ...part('four', 'h', 170_000) });
+    const { change } = await start();
+    const large = PGP.replace('example', 'x'.repeat(64_000));
     const res = await change('sirtap', [{ kind: 'archive.set', public_key: large }]);
     expect([res.status, res.body.code]).toEqual([400, 'tooLarge']);
     nothingWritten();
     expect((await change('sirtap', quota(9000))).status).toBe(200);
   });
 
-  it('can make smaller a mailbox that was too large', async () => {
-    const huge = sirtap();
-    huge.users.jperez.keys.push(keyOf('d', 'x'.repeat(500_000)));
-    hub.commit({
-      [`${BOX}/sirtap.json`]: text(huge),
-      [`${BOX}/cistest.json`]: text({ part: 'cistest', ...id, users: { eva: { keys: [keyOf('e', 'é'.repeat(100_000))] } } }),
-    });
+  it('is not stopped by the file of another that the host does not take', async () => {
+    hub.commit({ [`${BOX}/cistest.json`]: text({ part: 'cistest', ...id, users: { eva: { keys: [keyOf('e', 'x'.repeat(950_000))] } } }) });
     const { change } = await start();
-    // é takes 6 bytes where the host writes it
-    expect((await change('sirtap', [{ kind: 'user.key.add', name: 'jperez', key: keyOf('f') }])).body.code).toBe('tooLarge');
+    expect((await change('sirtap', [{ kind: 'archive.set', public_key: PGP.replace('example', 'x'.repeat(60_000)) }])).status).toBe(200);
+  });
+
+  it('can make smaller a file that is too large, and says while the host still refuses it', async () => {
+    const huge = over();
+    hub.commit({ [`${BOX}/sirtap.json`]: text(huge) });
+    const { change } = await start();
+    const still = 'The file is still over 256 KB as the host writes it, so the host will refuse it';
+    expect((await change('sirtap', [{ kind: 'user.key.add', name: 'jperez', key: keyOf('f') }])).body).toMatchObject({ code: 'problems', problems: { sirtap: [TOO_LARGE] } });
+    nothingWritten();
     // smaller, and still too large
-    expect((await change('sirtap', [{ kind: 'user.key.remove', name: 'jperez', index: 0, key: huge.users.jperez.keys[0] }])).status).toBe(200);
+    expect((await change('sirtap', [{ kind: 'user.remove', name: 'orders' }])).status).toBe(200);
+    expect(hub.pulls[0].body).toContain(still);
     expect((await change('sirtap', [{ kind: 'user.remove', name: 'jperez' }])).status).toBe(200);
+    expect(hub.pulls[1].body).not.toContain(still);
+  });
+
+  it('does not go back to a version that the host would refuse for its size', async () => {
+    const old = hub.commit({ [`${BOX}/sirtap.json`]: text(over()) });
+    hub.commit({ [`${BOX}/sirtap.json`]: text(sirtap()) });
+    const { restore, history } = await start();
+    expect((await restore('sirtap', old)).body).toMatchObject({ code: 'problems', problems: { sirtap: [TOO_LARGE] } });
+    expect((await history(`/${old}?part=sirtap`)).body).toMatchObject({ code: 'problems', problems: { sirtap: [TOO_LARGE] } });
+    // over it too, but less than the one of now
+    const more = over();
+    more.users.jperez.keys.push(keyOf('g', 'x'.repeat(1000)));
+    hub.commit({ [`${BOX}/sirtap.json`]: text(more) });
+    expect((await history(`/${old}?part=sirtap`)).body.changes[0]).toContain('still over 256 KB');
+    nothingWritten();
   });
 
   it('gives the SHA256 of an OpenPGP key that changes, and marks the keys of the archive', async () => {

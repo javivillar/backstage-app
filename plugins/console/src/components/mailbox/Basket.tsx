@@ -573,6 +573,7 @@ const Review = ({ part }: { part: string }) => {
             <Stops part={part} onRebase={() => { setAgreed(''); b.rebaseOn(part); here.current?.focus(); }} />
             {b.known && !b.pullsKnown && !sending && <Say tone="info">{t('mbf.r.pullsUnknown')}</Say>}
             {readable && review.problems.length > 0 && <Say tone="neg" stops title={t('mbf.stops')}><Problems list={review.problems} /></Say>}
+            {readable && review.still && <Say tone="warn">{t('mbf.c.sizeStill', { most: review.still })}</Say>}
             {readable && !review.problems.length && !review.changes && <Say tone="warn" stops>{t('mbf.r.nothing')}</Say>}
             {early && (
               <Say tone="warn">

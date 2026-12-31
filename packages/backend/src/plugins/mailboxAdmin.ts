@@ -7,7 +7,7 @@
  */
 import { createHash } from 'node:crypto';
 import {
-  applyEdits, type Edit, LIMITS, type MailboxFile, newKeys, NOT_SHOWN, parseFile, type Problem, problems, type ProgrammeFile, shown, titleOf, titleStart, type ZoneFile,
+  applyEdits, type Edit, isMailbox, LIMITS, type MailboxFile, newKeys, NOT_SHOWN, oversize, parseFile, type Problem, problems, type ProgrammeFile, shown, sizeOf, titleOf, titleStart, type ZoneFile,
 } from '@internal/backstage-plugin-mailbox-common';
 import { hasPull } from './clusterServers';
 import { ChangedError, type ConsolePull, type GitHubFiles, PR_PREFIX, type VmRequest } from './clusterVms';
@@ -137,7 +137,7 @@ function editsOf(raw: unknown): Edit[] {
 
 function requestOf(raw: Record<string, unknown>): Id & { base: string } {
   const { zone, program, part, base = '' } = raw;
-  if (typeof zone !== 'string' || typeof program !== 'string' || !FOLDER.test(`${zone}-${program}`) || program !== 'landing') return refuse('request', 'There is no such mailbox.');
+  if (typeof zone !== 'string' || typeof program !== 'string' || !isMailbox(zone, program)) return refuse('request', 'There is no such mailbox.');
   if (typeof part !== 'string' || part.length > 32 || !FILE.test(`${part}.json`)) return refuse('request', 'The part is "zone" or the name of a programme.');
   if (typeof base !== 'string' || !/^([0-9a-f]{40})?$/.test(base)) return refuse('request', 'The base is the rev of the file, or empty when there was none.');
   return { zone, program, part, base };
@@ -147,7 +147,7 @@ function requestOf(raw: Record<string, unknown>): Id & { base: string } {
 
 /** A file judged alone, with the names that its folder and its own name say. */
 function judge(id: Id, raw: Buffer, cut = false): Pick<Part, 'parsed' | 'file' | 'own'> {
-  if (cut) return { own: [{ key: 'file.tooLarge', vars: { most: LIMITS.fileBytes / 2 ** 20 } }] };
+  if (cut) return { own: [{ key: 'file.tooLarge', vars: { most: `${LIMITS.fileBytes / 2 ** 20} MB` } }] };
   const read = parseFile(raw);
   if ('problem' in read) return { own: [read.problem] };
   const parsed = read.file;
@@ -161,9 +161,6 @@ function judge(id: Id, raw: Buffer, cut = false): Pick<Part, 'parsed' | 'file' |
 function together(files: Iterable<[string, MailboxFile | undefined]>): Record<string, Problem[]> {
   return problems(Object.fromEntries([...files].flatMap(([part, file]) => (file ? [[part, file]] : []))));
 }
-
-/** The bytes of a file as the host writes it: with no spaces, and in ASCII. */
-const weight = (file: MailboxFile) => JSON.stringify(file).replace(/[\u007f-\uffff]/g, '\\u0000').length;
 
 const own = <T>(obj: Record<string, T> | undefined, k: string): T | undefined => (obj && Object.prototype.hasOwnProperty.call(obj, k) ? obj[k] : undefined);
 const limitsOf = (file: MailboxFile | undefined) => (file as ZoneFile | undefined)?.limits_mb ?? {};
@@ -197,7 +194,8 @@ function folderView(dir: string, zone: string, program: string, folder: Folder, 
   const parts = [...folder].map(([part, p]): [string, MailboxPart] => {
     if (!p.file) return [part, { rev: p.sha, unread: true, problems: p.own }];
     // with a zone.json that cannot be read, nobody knows whether the programme has a limit
-    const list = (own(found, part) ?? []).filter(x => !(blind && x.key === 'limits.noLimit'));
+    const large = oversize(p.file);
+    const list = [...(own(found, part) ?? []).filter(x => !(blind && x.key === 'limits.noLimit')), ...(large ? [large] : [])];
     return [part, {
       file: whole ? p.file : withoutKeys(p.file), rev: p.sha,
       ...(list.length ? { problems: list } : {}),
@@ -280,6 +278,8 @@ const unlisted = (before: MailboxFile | undefined, after: MailboxFile) =>
 /** What the pull request says that changes, line by line; a preview says the same. */
 function told(now: Part | undefined, after: MailboxFile): string[] {
   const why = now && !now.file ? ['The file of now cannot be read, so all of the new one is listed.', ''] : [];
+  const large = oversize(after);
+  if (large) why.push(`The file is still over ${large.vars!.most} as the host writes it, so the host will refuse it and go on with its last good one: it has to be made smaller.`, '');
   const lines = changesOf(now?.file, after);
   return [...why, ...(lines.length ? fitting(lines) : [unlisted(now?.file, after)])];
 }
@@ -315,7 +315,7 @@ function otherPulls(pulls: ConsolePull[], id: Id): string {
 export function askedMailbox(params: Record<string, unknown>, query: Record<string, unknown>): { zone: string; program: string; programme?: string; days: 1 | 7 } | undefined {
   const { zone, program } = params;
   const { programme, days = '1' } = query;
-  if (typeof zone !== 'string' || typeof program !== 'string' || !FOLDER.test(`${zone}-${program}`) || program !== 'landing') return undefined;
+  if (typeof zone !== 'string' || typeof program !== 'string' || !isMailbox(zone, program)) return undefined;
   if (programme !== undefined && (typeof programme !== 'string' || programme.length > 32 || programme === ZONE || !FILE.test(`${programme}.json`))) return undefined;
   if (days !== '1' && days !== '7') return undefined;
   return { zone, program, ...(programme === undefined ? {} : { programme }), days: days === '7' ? 7 : 1 };
@@ -595,6 +595,9 @@ export class MailboxAdmin {
     const { file, own: alone } = judge(id, raw, cut);
     if (!file) return bad({ [id.part]: alone });
     if (now?.file && JSON.stringify(now.file) === JSON.stringify(file)) return refuse('same', `Nothing changes in the file of ${id.part}.`);
+    // one that is too large already can still be made smaller: that is the way out
+    const large = oversize(file);
+    if (large && !(now?.file && sizeOf(file) < sizeOf(now.file))) return bad({ [id.part]: [large] });
     if (id.part === ZONE) this.nobodyOut(folder, file);
     await this.ofTheZone(id, folder, file);
 
@@ -606,7 +609,8 @@ export class MailboxAdmin {
     const worse = Object.entries(after).filter(([part, list]) => part === id.part || list.some(p => !said(part).has(JSON.stringify(p))));
     if (worse.length) return bad(Object.fromEntries(worse));
 
-    const size = (some: Array<[string, MailboxFile | undefined]>) => some.reduce((sum, [, f]) => sum + (f ? weight(f) : 0), 0);
+    // in the place of one that is too large the host serves its last good one
+    const size = (some: Array<[string, MailboxFile | undefined]>) => some.reduce((sum, [, f]) => sum + (f ? Math.min(sizeOf(f), LIMITS.partBytes) : 0), 0);
     const total = size([...files.filter(([part]) => part !== id.part), [id.part, file]]);
     // one that is too large already can still be made smaller
     if (total > MAX_TOGETHER && total > size(files)) refuse('tooLarge', `The files of the mailbox of ${id.zone}/${id.program} would be too large together: the host serves 1 MB at most.`);

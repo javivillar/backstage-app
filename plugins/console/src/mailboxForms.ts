@@ -1,5 +1,5 @@
 import {
-  applyEdits, COLLECTOR, DEFAULTS, type Edit, type Identity, isName, type MailboxFile, type Member, NOT_SHOWN, type Parts, type Problem, problems, type ProgrammeFile, room, shown, titleOf, type ZoneFile,
+  applyEdits, COLLECTOR, DEFAULTS, type Edit, type Identity, isName, type MailboxFile, type Member, NOT_SHOWN, oversize, type Parts, type Problem, problems, type ProgrammeFile, room, shown, sizeOf, titleOf, type ZoneFile,
 } from '@internal/backstage-plugin-mailbox-common';
 
 /**
@@ -119,6 +119,12 @@ function notEnough(start: MailboxFile, after: MailboxFile, parts: Parts, unread:
     return over ? [{ part: p, problem: { key: 'form.needs', vars: { programme: p, least: over.vars!.total } } }] : [];
   });
 }
+/** One file has a size that the host refuses. An edit that makes it smaller can be sent, because there is no other way out; still: what it is over, then. */
+function largeOf(start: MailboxFile, after: MailboxFile): { stops?: Problem; still?: string } {
+  const large = oversize(after);
+  if (!large) return {};
+  return sizeOf(after) < sizeOf(start) ? { still: String(large.vars!.most) } : { stops: large };
+}
 /** What stops a pull request for one part: all that is wrong in it, and what it breaks in the others. */
 function blocking(before: Parts, start: MailboxFile, file: MailboxFile, unread: string[]): Found[] {
   const { part } = start;
@@ -127,7 +133,8 @@ function blocking(before: Parts, start: MailboxFile, file: MailboxFile, unread: 
   const mine = now.filter(p => p.part === part);
   const twice = mine.some(p => p.problem.key === 'key.otherProgramme');
   const found = [...mine, ...fresh(now.filter(p => p.part !== part), all(before)).filter(p => !(twice && p.problem.key === 'key.otherProgramme'))];
-  return [...found, ...notEnough(start, file, before, unread)];
+  const { stops } = largeOf(start, file);
+  return [...found, ...(stops ? [{ part, problem: stops }] : []), ...notEnough(start, file, before, unread)];
 }
 
 // ---- what changes
@@ -264,7 +271,7 @@ export const marksOf = (title: string) => MARKS.filter(m => (/^(\[[a-z ]+\] )*/.
 const marksIn = (title: string, start?: MailboxFile) => marksOf(title).map(m => (m === 'archive key' && !(start as ProgrammeFile | undefined)?.archive ? 'archive first' : m));
 
 /** A pull request before it is asked for: its title, what each edit changes, and what stops it. */
-export type Review = { title: string; marks: string[]; items: Array<{ edit: Edit; lines: Line[] }>; problems: FormProblem[]; /** the edit that cannot be done */ failed?: number; changes: boolean };
+export type Review = { title: string; marks: string[]; items: Array<{ edit: Edit; lines: Line[] }>; problems: FormProblem[]; /** the edit that cannot be done */ failed?: number; changes: boolean; /** it gets smaller, and the host still refuses it because it is over this */ still?: string };
 export function reviewOf(parts: Parts, part: string, edits: Edit[], identity?: Omit<Identity, 'part'>, unread: string[] = []): Review {
   const start = startFile(parts, part, identity);
   const title = edits.length ? titleOf(part, edits, start) : '';
@@ -287,7 +294,7 @@ export function reviewOf(parts: Parts, part: string, edits: Edit[], identity?: O
   });
   const found: FormProblem[] = stop ? [stop] : blocking(parts, start, now, unread).map(p => said(p, part));
   if (edits.length > MOST_EDITS) found.push({ key: 'form.tooManyEdits', vars: { most: MOST_EDITS } });
-  return { title, marks, items, problems: found, failed, changes: failed === undefined && linesOf(start, now).length > 0 };
+  return { title, marks, items, problems: found, failed, changes: failed === undefined && linesOf(start, now).length > 0, still: failed === undefined ? largeOf(start, now).still : undefined };
 }
 
 // ---- the forms
@@ -492,8 +499,8 @@ function fieldOf(kind: FormKind, found: Found, input: FormInput, v: Values): str
 
 const KEY_SHAPE = ['key.notText', 'key.private', 'key.lineBreak', 'key.badType', 'key.notBase64', 'key.truncated', 'key.typeMismatch', 'key.malformed', 'key.rsaBits', 'key.rsaExponent'];
 const KEY_FREE = ['key.repeated', 'key.otherProgramme'];
-/** What only shows when each file is good by itself. */
-const TOGETHER = ['limits.over', 'limits.noLimit', 'key.otherProgramme'];
+/** What only shows when each file is good by itself, or says nothing of the rest. */
+const TOGETHER = ['limits.over', 'limits.noLimit', 'key.otherProgramme', 'file.tooLarge'];
 
 type Ask = { after?: MailboxFile; parts: Parts; v: Values; blank: string[]; byField: Record<string, FormProblem[]>; general: FormProblem[]; ownBad: boolean };
 
@@ -634,10 +641,11 @@ export function checkForm(input: FormInput, typed: Values): Checked | undefined 
   const full = !blank.length && !twice && lines.length > 0;
   const total = after ? linesOf(start, after).length > 0 : false;
   const title = titleOf(part, [edit], file);
+  const still = after && largeOf(start, after).still;
   return {
     edit, lines, byField, general, blank, title,
     marks: marksIn(title, file),
-    checks: checksOf(kind, input, ready, { after, parts: input.parts, v, blank, byField, general, ownBad }),
+    checks: [...checksOf(kind, input, ready, { after, parts: input.parts, v, blank, byField, general, ownBad }), ...(still ? [{ key: 'sizeStill', vars: { most: still }, state: 'warn' } as Check] : [])],
     confirm: confirmOf(ready.variant, input, file as ProgrammeFile, v),
     canAdd: full && !worse.length,
     canAsk: full && total && !found.length,

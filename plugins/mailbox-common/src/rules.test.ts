@@ -69,7 +69,7 @@ describe('a file that is too large', () => {
     const file = JSON.stringify({ part: 'x' });
     const large = file + ' '.repeat(most - file.length);
     expect(parseFile(large)).toEqual({ file: { part: 'x' } });
-    const problem = { key: 'file.tooLarge', vars: { most: 1 } };
+    const problem = { key: 'file.tooLarge', vars: { most: '1 MB' } };
     expect(parseFile(`${large} `)).toEqual({ problem });
     expect(parseFile(new TextEncoder().encode(`${large} `))).toEqual({
       problem,

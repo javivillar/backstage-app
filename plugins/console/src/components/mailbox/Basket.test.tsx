@@ -30,6 +30,7 @@ const Tools = () => {
       <output aria-label="address">{at.pathname + at.search}</output>
       <button onClick={() => b.add('sirtap', KEY)}>add key</button>
       <button onClick={() => b.add('sirtap', HOURS)}>add hours</button>
+      <button onClick={() => b.add('sirtap', { kind: 'user.remove', name: 'core' })}>add shorter</button>
       <button onClick={() => { taken = b.add('cistest', { kind: 'channel.change', name: 'exchange', keep_hours: 80 }); }}>add to cistest</button>
       <output aria-label="sending">{b.sending ?? 'nothing'}</output>
       <button onClick={() => b.ask('sirtap', KEY)}>ask key</button>
@@ -598,4 +599,14 @@ it('a reader has no basket', async () => {
   expect(screen.queryByRole('region', { name: 'Review and send' })).toBeNull();
   expect(baskets.get(PATH).slots.sirtap.edits).toEqual([KEY]);
   expect(posts).toEqual([]);
+});
+
+it('a file that is smaller and still too large can be sent, and the review says that the host refuses it', async () => {
+  const parts = formParts();
+  parts.sirtap.users!.edge.keys.push(`${KEYS.other} ${'x'.repeat(300_000)}`);
+  await show({ git: gitParts(parts) });
+  click('add shorter');
+  click('open review');
+  expect(screen.getByText('The file is still over 256 KB: the host refuses it, and goes on with its last good one, until it is smaller')).toBeInTheDocument();
+  expect(send()).toBeEnabled();
 });

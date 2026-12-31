@@ -140,6 +140,7 @@ export const MAILBOX_FORMS: Messages = {
   'mbf.c.allGiven': { en: 'No programme has less than it has given out', es: 'Ningún programa tiene menos de lo que ha repartido' },
   'mbf.c.overStill': { en: '{programmes} still has less than it has given out', es: '{programmes} sigue teniendo menos de lo que ha repartido' },
   'mbf.c.disk': { en: 'Together, {total}. The mailbox refuses it if its disk is not enough: that is not known here', es: 'En total, {total}. El buzón lo rechaza si no caben en su disco: aquí no se sabe' },
+  'mbf.c.sizeStill': { en: 'The file is still over {most}: the host refuses it, and goes on with its last good one, until it is smaller', es: 'El fichero sigue pasando de {most}: el host lo rechaza, y sigue con el último bueno, hasta que sea más pequeño' },
   'mbf.c.is.ok': { en: 'Good', es: 'Bien' },
   'mbf.c.is.bad': { en: 'Wrong', es: 'Mal' },
   'mbf.c.is.warn': { en: 'To know', es: 'A tener en cuenta' },
@@ -317,7 +318,7 @@ export const MAILBOX_FORMS: Messages = {
   'mbf.s.fill': { en: 'Fill in what is between < > before you run it.', es: 'Rellena lo que está entre < > antes de ejecutarla.' },
 
   // why something is refused: every key of PROBLEM_KEYS
-  'mbf.p.file.tooLarge': { en: 'The file is over {most} MB, and the mailbox does not read it', es: 'El fichero pasa de {most} MB, y el buzón no lo lee' },
+  'mbf.p.file.tooLarge': { en: 'The file is over {most}: the host refuses it, so nothing new in it reaches the mailbox until it is smaller', es: 'El fichero pasa de {most}: el host lo rechaza, así que nada nuevo de él llega al buzón hasta que sea más pequeño' },
   'mbf.p.file.notJson': { en: 'The file cannot be read: it is not valid JSON', es: 'El fichero no se puede leer: no es JSON válido' },
   'mbf.p.file.notObject': { en: 'The file does not say which part of the mailbox it is', es: 'El fichero no dice qué parte del buzón es' },
   'mbf.p.file.wrongPart': { en: 'The file of {part} says that it is of {other}', es: 'El fichero de {part} dice que es de {other}' },

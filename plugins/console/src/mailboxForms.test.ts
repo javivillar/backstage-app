@@ -335,3 +335,26 @@ describe('edits over another file', () => {
 });
 
 it('only a name goes into a command', () => expect(['sirtap', 'a-1', 'zone', '', 'a b', '$(x)', 'A', '-x', 'a.b'].map(isProgramme)).toEqual([true, true, false, false, false, false, false, false, false]));
+
+describe('a file over what the host takes of one', () => {
+  const big = (n: number) => { const parts = formParts(); parts.sirtap.users!.edge.keys.push(`${KEYS.other} ${'x'.repeat(n)}`); return parts; };
+  const LARGE = { key: 'file.tooLarge', vars: { most: '256 KB' } };
+  it('cannot be sent nor added when the edit makes it so', () => {
+    const parts = big(256 * 1024 - 1500 - JSON.stringify(formParts().sirtap).length);
+    const small = check(input('user.key.add', { user: 'edge' }, { parts }), { key: KEYS.fresh });
+    expect([small.general, small.canAsk, small.checks.some(c => c.key === 'sizeStill')]).toEqual([[], true, false]);
+    const c = check(input('archive.key', undefined, { parts }), { public_key: pgp('x'.repeat(5000)) });
+    expect([c.general, c.canAdd, c.canAsk]).toEqual([[LARGE], false, false]);
+    expect(reviewOf(parts, 'sirtap', [c.edit]).problems).toEqual([LARGE]);
+  });
+  it('can be made smaller, and it is said that the host still refuses it', () => {
+    const parts = big(300_000);
+    const c = check(input('user.remove', { user: 'core' }, { parts }));
+    expect([c.general, c.canAdd, c.canAsk, state(c, 'sizeStill')]).toEqual([[], true, true, 'warn']);
+    expect(reviewOf(parts, 'sirtap', [c.edit])).toMatchObject({ problems: [], still: '256 KB' });
+    const all = check(input('user.remove', { user: 'edge' }, { parts }));
+    expect([all.canAsk, state(all, 'sizeStill')]).toEqual([true, undefined]);
+    expect(reviewOf(parts, 'sirtap', [all.edit]).still).toBeUndefined();
+    expect(reviewOf(parts, 'sirtap', [{ kind: 'user.key.add', name: 'core', key: KEYS.fresh }]).problems).toEqual([LARGE]);
+  });
+});
