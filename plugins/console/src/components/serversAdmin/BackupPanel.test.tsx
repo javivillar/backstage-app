@@ -114,6 +114,15 @@ describe('the change of a backup server', () => {
     await screen.findByText(/Pull request #12 created/);
     expect(posts[0].body.buckets).toBe('[]');
   });
+  it('offers not to make one that is not made yet', async () => {
+    await show({ file: { ...file, buckets: [...file.buckets!, { name: 'fresh-1' }] } });
+    click('Do not make fresh-1');
+    expect(screen.getByText('Bucket fresh-1 is not made')).toBeInTheDocument();
+    expect(screen.queryByText(/fresh-1: its key stops/)).toBeNull();
+    fireEvent.click(send());
+    await screen.findByText(/Pull request #12 created/);
+    expect(JSON.parse(posts[0].body.buckets)).toEqual([{ name: 'reports', lock_days: 30 }]);
+  });
   it('gives the key back to one that was here, with what was chosen for it', async () => {
     await show();
     click('Add a bucket');

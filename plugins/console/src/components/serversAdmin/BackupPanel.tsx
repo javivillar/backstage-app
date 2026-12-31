@@ -129,10 +129,11 @@ const BackupForm = ({ zone, program, config, file, onDone }: FormProps) => {
     return { name: was.name, ...(days ? { lock_days: days } : {}), ...(was.vault ? {} : { vault: false }) };
   };
   const buckets = [...asked.filter(b => !form.stop.includes(b.name)), ...form.fresh.map(wantedOf)];
+  const notMade = (name: string) => rows.some(r => r.name === name && r.kind === 'asked');
   const changes = [
     ...(touched && !blank && copiesOk ? [t('sad.bk.c.copies', copies)] : []),
     ...form.fresh.filter((_, i) => !problems[i].name).map(b => t(back(b) ? 'sad.bk.c.back' : 'sad.bk.c.new', { name: b.name.trim() })),
-    ...form.stop.map(name => t('sad.bk.c.stop', { name })),
+    ...form.stop.map(name => t(notMade(name) ? 'sad.bk.c.drop' : 'sad.bk.c.stop', { name })),
   ];
   const ready = changes.length > 0 && copiesOk && !moved && buckets.length <= MAX_BUCKETS && problems.every(p => !p.name && !p.days);
   const set = (id: number, more: Partial<NewBucket>) => setForm(f => ({ ...f, fresh: f.fresh.map(b => (b.id === id ? { ...b, ...more } : b)) }));
@@ -153,9 +154,10 @@ const BackupForm = ({ zone, program, config, file, onDone }: FormProps) => {
   const toggle = (b: BucketRow): ReactNode => {
     if (!b.inFile) return b.kind === 'stopped' ? t('sad.bk.dataKept') : '—';
     const stopped = form.stop.includes(b.name);
+    const verb = notMade(b.name) ? 'drop' : 'stop';
     return (
-      <Button size="small" aria-label={t(stopped ? 'sad.bk.keepOf' : 'sad.bk.stopOf', { name: b.name })} onClick={() => setForm(f => ({ ...f, stop: stopped ? f.stop.filter(n => n !== b.name) : [...f.stop, b.name] }))}>
-        {t(stopped ? 'sad.bk.keep' : 'sad.bk.stop')}
+      <Button size="small" aria-label={t(stopped ? 'sad.bk.keepOf' : `sad.bk.${verb}Of`, { name: b.name })} onClick={() => setForm(f => ({ ...f, stop: stopped ? f.stop.filter(n => n !== b.name) : [...f.stop, b.name] }))}>
+        {t(stopped ? 'sad.bk.keep' : `sad.bk.${verb}`)}
       </Button>
     );
   };
