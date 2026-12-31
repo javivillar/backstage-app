@@ -1,6 +1,6 @@
 # Cluster console: administration of the jump, backup and core servers
 
-Date: 2026-12-31 · Status: draft, awaiting the owner's approval · Repos: backstage-app (console), opennebula (host),
+Date: 2026-12-31 · Status: approved by the owner on 2026-12-31 · Repos: backstage-app (console), opennebula (host),
 refresquito-images (core and backup images) · Mock-up: `~/claude/servers-admin-mockup`
 
 The "later design" announced in `2026-12-29-apisix-admin-design.md` for the servers of one cluster.
@@ -18,6 +18,7 @@ cluster level.
 - **Option A**: each server collects its configuration and applies it itself (2026-12-31).
 - **Everything goes by pull request, also adding and removing people** in Keycloak groups. Access control will be
   reconsidered in the future (2026-12-31).
+- The forms work only in the platform portal, with the cluster chosen; the other consoles show and link (2026-12-31).
 - The mock-up is a good start (2026-12-31). It is a guide to the content, not a pixel reference.
 
 ## Goals
@@ -156,7 +157,7 @@ request with one more state: *merged, server not updated yet*, until the reporte
 **Who.** The administrators of the cluster ask; everybody else of the console reads. **The platform team approves** (my call): the
 core holds the identity of the whole cluster, and the requester should not approve their own change.
 
-**Where a change is asked for: OPEN, for the owner.** Proposal: the page exists in the console of every cluster, and there it
+**Where a change is asked for (decided by the owner, 2026-12-31).** The page exists in the console of every cluster, and there it
 shows the state; the forms work in the **platform portal, with that cluster chosen**, which is the only one with a write
 token. The button of the other consoles leads there. Reason: with no branch protection, a write token in each cluster would
 let any of them change `main`, and so every cluster, within 5 minutes. The price: with the platform portal stopped, changes are
