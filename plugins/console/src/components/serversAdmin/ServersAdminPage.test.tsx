@@ -77,6 +77,8 @@ describe('the servers of a cluster', () => {
     expect(section('backup').getByText(/State only/)).toBeInTheDocument();
     expect(section('backup').queryByRole('button')).toBeNull();
     expect(section('jump').getByText(/Made by hand/)).toBeInTheDocument();
+    // it is taken over with the fingerprints of the host, which this one does not publish
+    expect(section('jump').getByText(/Update the tooling of the host/)).toBeInTheDocument();
   });
   it('stays up when the host or GitHub do not answer', async () => {
     zone = undefined;
@@ -99,6 +101,20 @@ describe('the servers of a cluster', () => {
     await page({ cluster: { id: 'nato-sirtap', zone: 'nato', program: 'sirtap' } });
     await card('jump');
     expect(section('jump').getByText('Changes are asked for in the platform portal.')).toBeInTheDocument();
+    expect(section('jump').queryByRole('button')).toBeNull();
+  });
+  it('changes the jump server only with a file, a portal that writes and an administrator', async () => {
+    const jump = { zone: 'nato', program: 'sirtap', kind: 'jump', admin_cidrs: ['192.168.10.0/24'], operators: [{ name: 'ana', ssh_key: 'k', fingerprint: 'f' }, { name: 'luis', ssh_key: 'k', fingerprint: 'f' }] };
+    infra = git({ servers: [jump] });
+    await page({ cluster: { id: 'nato-sirtap', zone: 'nato', program: 'sirtap' } });
+    expect(await screen.findByRole('button', { name: 'Create pull request' })).toBeInTheDocument();
+    expect(section('jump').getByText('Cannot be checked: the host is older')).toBeInTheDocument();
+  });
+  it('does not offer the change to who cannot ask', async () => {
+    infra = git({ allowed: false });
+    await page({ cluster: { id: 'nato-sirtap', zone: 'nato', program: 'sirtap' } });
+    await card('jump');
+    expect(section('jump').getByText('Only a platform administrator can ask for changes.')).toBeInTheDocument();
     expect(section('jump').queryByRole('button')).toBeNull();
   });
   it('follows a server that is asked, being created or failed', async () => {

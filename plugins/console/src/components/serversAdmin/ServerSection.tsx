@@ -92,7 +92,10 @@ export const ServerSection = ({ s, zone, program, who, file, step, children }: {
     if (delivery) items.push([t('sad.f.delivery'), <span key="d"><Pill tone={DELIVERY_TONE[delivery]}>{t(`sad.dl.${delivery}`)}</Pill>{delivery === 'failed' && step?.detail ? ` ${t('sad.hostSays', { detail: step.detail })}` : ''}</span>]);
   }
   if (server.checks.length) {
-    const tone = (ok: boolean | null): Tone => (ok === null ? 'neu' : ok ? 'pos' : 'neg');
+    const tone = (ok: boolean | null): Tone => {
+      if (ok === null) return 'neu';
+      return ok ? 'pos' : 'neg';
+    };
     items.push([
       t('sad.f.checks'),
       <Box key="ch" sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap' }}>

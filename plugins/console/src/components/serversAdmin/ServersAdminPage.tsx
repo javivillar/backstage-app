@@ -11,6 +11,7 @@ import { useRq } from '../../theme/consoleTheme';
 import { type InfraView, useInfra, useZone } from '../../zone';
 import { PendingChanges } from '../PendingChanges';
 import { EmptyState, Section, TitleRow } from '../ui';
+import { JumpForm } from './JumpForm';
 import { ServerSection, SituationPill } from './ServerSection';
 
 /** What each server is in one line: the figures it has, "—" for the ones nobody knows. */
@@ -62,7 +63,11 @@ const Servers = ({ zone, program, view, zoneError }: { zone: string; program: st
       </Box>
       <Box>
         {servers.map(s => (
-          <ServerSection key={s.kind} s={s} zone={zone} program={program} who={infra.data} file={fileOf(infra.data?.servers, zone, program, s.kind)} step={view && serverStep(view, zone, program, s.kind)} />
+          <ServerSection key={s.kind} s={s} zone={zone} program={program} who={infra.data} file={fileOf(infra.data?.servers, zone, program, s.kind)} step={view && serverStep(view, zone, program, s.kind)}>
+            {s.kind === 'jump' && s.server && !gitUnread && (
+              <JumpForm zone={zone} program={program} file={fileOf(infra.data?.servers, zone, program, 'jump')} server={s.server} pulls={infra.data?.pulls ?? []} onDone={infra.reload} />
+            )}
+          </ServerSection>
         ))}
       </Box>
       <PendingChanges plugin="cluster" path="/pulls?repo=infra" match={`console/serverset-${zone}-${program}-`} applies={t('sad.applies')} />

@@ -86,3 +86,9 @@ export function canChange(s: AdminServer, infra: { allowed: boolean; writable?: 
   if (!infra?.writable) return 'here-not';
   return infra.allowed ? 'yes' : 'not-you';
 }
+
+/** The open pull request that changes the lists of the jump server of exactly that cluster (a programme name may hold "-"). */
+export function jumpChangePull(pulls: ConsolePull[], zone: string, program: string): ConsolePull | undefined {
+  const prefix = `console/serverset-${zone}-${program}-jump-`;
+  return pulls.find(p => !p.merged && p.branch.startsWith(prefix) && /^[0-9a-z]+$/.test(p.branch.slice(prefix.length)));
+}
