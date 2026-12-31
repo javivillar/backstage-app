@@ -9,7 +9,7 @@ import Typography from '@mui/material/Typography';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useI18n } from '../../i18n';
-import { type Form, instance, type Named, namespaceOf, PaasError, type PaasView, type Size, type Stage, STAGES, usePaas, usePaasCall } from '../../paas';
+import { type Form, instance, type Named, namespaceOf, PaasError, type PaasView, type Size, type Stage, STAGES, usePaas, usePaasCall, useRepositoryCheck } from '../../paas';
 import { useRq } from '../../theme/consoleTheme';
 import { FormCard, StepsBar } from '../businessMap/formParts';
 import { Flow } from '../Flow';
@@ -17,6 +17,7 @@ import { Card } from '../NamespaceSections';
 import { EmptyState, Facts, Id, Pill, TitleRow } from '../ui';
 import { BLOCKS, CLASSIFICATIONS, type Draft, draftOf, emptyDraft, FORMATS, formOfDraft, PLANS, problemsOf, sizeText, STEPS, stepOf, TIERS, toggleStage } from './paasFormModel';
 import { Choices } from './parts';
+import { RepositoryNotice } from './RepositoryNotice';
 
 const TWO = { display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 } as const;
 const titleOf = (items: Named[], name: string) => items.find(i => i.name === name)?.title ?? name;
@@ -109,6 +110,10 @@ const PaasForm = ({ view, before, version }: { view: PaasView; before?: Form; ve
   const hosts = view.hosts.join(', ');
   const step = STEPS[at];
   const local = problemsOf(step, d, view.hosts);
+  // what the repository has is a warning, in the step that asks for it and before sending: it stops nothing
+  const looks = (step === 'where' || step === 'review') && !Object.keys(problemsOf('where', d, view.hosts)).length;
+  const found = useRepositoryCheck(looks ? d : undefined);
+  const notice = looks && <RepositoryNotice d={d} loading={found.loading} check={found.check} />;
   const err = (field: string): string | undefined => refused[field] ?? (tried && local[field] ? t(`paas.err.${local[field]}`, { hosts }) : undefined);
   const set = (patch: Partial<Draft>, ...fields: string[]) => {
     setD(x => ({ ...x, ...patch }));
@@ -204,6 +209,7 @@ const PaasForm = ({ view, before, version }: { view: PaasView; before?: Form; ve
             return { id: s, title: s, disabled: kept, text: kept ? t('paas.f.stages.locked') : t('paas.f.stages.d', { folder: `${d.path}/${s}` }) };
           })}
         />
+        {notice}
         <Choices
           name="size" label={t('paas.f.size')} value={[d.size]} error={err('size')} help={t('paas.f.size.h')} onPick={s => set({ size: s as Size })}
           items={(Object.keys(view.sizes) as Size[]).map(s => ({ id: s, title: s, text: t('paas.f.size.d', { cpu: size(s).cpu, memory: size(s).memoryGi, disk: size(s).diskGi }) }))}
@@ -259,6 +265,7 @@ const PaasForm = ({ view, before, version }: { view: PaasView; before?: Form; ve
       return (
         <>
           <Typography color="text.secondary">{t('paas.d.review')}</Typography>
+          {notice}
           <Facts
             items={lines.map(([i, key, value]) => [
               t(key),

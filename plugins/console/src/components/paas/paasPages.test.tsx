@@ -15,6 +15,7 @@ const json = (x: unknown, status = 200) => new Response(JSON.stringify(x), { sta
 let answers: { view: PaasView; state?: RequestState; may: boolean; sbom: (ref: string) => Response; send: () => Response };
 const version = (n: string, state: ImageState): ImageVersion => ({ digest: `sha256:${n}`, tags: [`1.${n}`], pushed: '2026-12-30T08:00:00Z', size: 60e6, state, sbom: true, critical: state === 'critical' ? 1 : 0, high: 0, medium: 0 });
 let images: ProjectImages;
+let repository: () => Response;
 let sent: Array<{ method: string; url: string; body: any }>;
 const fetchFake = async (url: RequestInfo | URL, init?: RequestInit) => {
   const u = String(url).replace('http://b/', '');
@@ -24,6 +25,7 @@ const fetchFake = async (url: RequestInfo | URL, init?: RequestInit) => {
   }
   if (u.startsWith('sbom/image?')) return answers.sbom(decodeURIComponent(u.split('ref=')[1]));
   if (u.startsWith('managed-namespaces/pulls')) return json({ pulls: answers.state?.pull ? [answers.state.pull] : [] });
+  if (u.startsWith('managed-namespaces/repository?')) return repository();
   if (u.endsWith('/state')) return answers.state ? json(answers.state) : json({ error: 'Nobody has asked for nothing.' }, 404);
   if (u.endsWith('/app/inventory/images')) return json(images);
   if (u === 'sbom/images') return json({ images: [{ name: 'postgres', project: 'common', repository: 'common/postgres', tags: ['18', '17'].map((tag, i) => ({ tag, pull: `harbor.x/common/postgres:${tag}`, summary: 'Database', audience: 'apps', state: i ? 'retired' : 'approved', inHarbor: true })) }] });
@@ -34,6 +36,7 @@ const fetchFake = async (url: RequestInfo | URL, init?: RequestInit) => {
 beforeEach(() => {
   images = { available: true, url: 'https://harbor.nato.example/harbor/projects/7/repositories', repositories: [{ name: 'web', more: false, versions: [version('2', 'ready'), version('1', 'ready'), version('0', 'critical')] }] };
   sent = [];
+  repository = () => json({ checked: true, stages: { dev: 'ok', pro: 'ok' }, others: [] });
   answers = { view: view(), may: true, sbom: () => json({ image: 'x', summary: { components: 1 } }), send: () => json({ pull: { number: 7 }, name: 'inventory' }) };
 });
 const show = async (path: string, lang: 'en' | 'es' = 'en') => {
@@ -129,6 +132,26 @@ describe('the form', () => {
     press('Next');
     noKeys();
   };
+
+  it('warns of a stage that the repository does not have, and still sends it', async () => {
+    repository = () => json({ checked: true, stages: { dev: 'ok', pro: 'missing' }, others: ['pre'] });
+    await toReview();
+    expect(await screen.findByText(/The repository does not have deploy\/pro\./)).toHaveTextContent('It does have deploy/dev, deploy/pre.');
+    answers.state = asked;
+    await sendWith('Ask for it');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('says that the repository has the folders, or that it could not be looked at', async () => {
+    await toReview();
+    expect(await screen.findByText('The repository has deploy/dev, deploy/pro.')).toBeInTheDocument();
+    repository = () => json({ error: 'x' }, 502);
+    press('Change: Repository');
+    type(/^Repository/, 'https://gitlab.nato.example/apps/other');
+    expect(screen.getByText('Looking at the repository…')).toBeInTheDocument();
+    expect(await screen.findByText(/could not be looked at now/)).toBeInTheDocument();
+    noKeys();
+  });
 
   it('asks for one and goes to its state', async () => {
     await toReview();

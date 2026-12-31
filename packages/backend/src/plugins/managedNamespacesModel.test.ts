@@ -166,7 +166,8 @@ describe('the pull request', () => {
 
   it('gives the whole command of Harbor: without the cluster, the SBOM tab asks for a credential', () => {
     expect(requestText(form({ name: 'hello' }), 'nato-cistest', 'user:default/ana').body)
-      .toContain('`sudo ./harbor/install-harbor.sh app hello --pull-robot --cluster nato-cistest`');
+      .toContain('`sudo ./harbor/install-harbor.sh app hello --pull-robot --push-robot --cluster nato-cistest`');
+    expect(requestText(form({ name: 'hello' }), 'nato-cistest', 'user:default/ana').body).toContain('`push-robot-app-hello.json`');
   });
 
   it('has a branch no other application can match', () => {
