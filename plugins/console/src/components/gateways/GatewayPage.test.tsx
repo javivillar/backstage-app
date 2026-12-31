@@ -222,7 +222,7 @@ describe('a change', () => {
 describe('Coraza and the versions', () => {
   it('shows what would be blocked before blocking, and makes an exception from it', async () => {
     answer.gateways[0].parts.cistest.text = textOf(file({ waf: { mode: 'DetectionOnly' } }));
-    detections = { known: true, since: ago(1440), rows: [{ part: 'cistest', route: 'petstore', rule: 942100, target: 'ARGS:q', message: 'SQL Injection Attack', count: 14, blocked: 0, clients: [] }] };
+    detections = { known: true, since: ago(1440), rows: [{ part: 'cistest', route: 'petstore', rule: 942100, target: 'ARGS:q', message: 'SQL Injection Attack', count: 14, blocked: 0 }], totals: [{ part: 'cistest', route: 'petstore', requests: 14, blocked: 0 }] };
     await page('/g/nato-landing-u2m?tab=coraza');
     await click('Start blocking on petstore');
     expect(await screen.findByText('14 request(s) would have been blocked')).toBeInTheDocument();
