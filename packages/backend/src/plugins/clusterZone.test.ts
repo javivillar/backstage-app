@@ -1,4 +1,4 @@
-import { inventory, summariseZone } from './clusterZone';
+import { inventory, summariseZone, zoneForReaders } from './clusterZone';
 
 const raw = {
   generated: '2026-11-01T10:00:00',
@@ -202,5 +202,26 @@ describe('the cluster servers in the zone view', () => {
     const p = z.zones[0].programs[0];
     expect('servers' in p || 'vmCa' in p || 'keptDisks' in p).toBe(false);
     expect(z.reconcile && 'servers' in z.reconcile).toBe(false);
+  });
+});
+
+describe('the report of a backup server for who only reads', () => {
+  const config = {
+    digest: 'd1', result: 'refused', detail: 'https://10.0.0.5:8444 said no', pending: [], buckets: [], disks: [],
+    alerts: ['ALERT store-down', 'ALERT archive-login box1 /srv/archive at 10.0.0.9 said no', 'odd /srv/x'],
+  };
+  const view = { zones: [{ zone: 'nato', programs: [{ program: 'p1', servers: { backup: { name: 'b', config } } }, { program: 'p2' }] }] } as any;
+
+  it('has which alerts there are, without their text nor the detail', () => {
+    const seen = zoneForReaders(view).zones[0].programs[0].servers!.backup!.config!;
+    expect(seen.alerts).toEqual(['ALERT store-down', 'ALERT archive-login', 'ALERT']);
+    expect(seen).toMatchObject({ digest: 'd1', result: 'refused', detail: '' });
+    expect(JSON.stringify(zoneForReaders(view))).not.toMatch(/10\.0\.0|\/srv/);
+  });
+
+  it('does not change the view, that is shared', () => {
+    zoneForReaders(view);
+    expect(view.zones[0].programs[0].servers.backup.config).toEqual(config);
+    expect(config.alerts[1]).toContain('10.0.0.9');
   });
 });

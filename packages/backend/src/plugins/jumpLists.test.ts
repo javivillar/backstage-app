@@ -70,7 +70,7 @@ describe('the change of a jump server', () => {
   });
   it('says when nothing changes, whatever the order', () => {
     expect(change({ operators: [...file.operators!].reverse(), admin_cidrs: ['192.168.10.0/24'] })).toBe('Nothing changes in the jump server of nato/sirtap.');
-    expect(change({}, { files: [{ ...git, admin_cidrs: ['192.168.10.5'] }] })).not.toContain('Nothing');
+    expect(change({}, { files: [{ ...git, admin_cidrs: ['192.168.10.5'] }] })).toMatchObject({ admin_cidrs: ['192.168.10.0/24'] });
     expect(change({ admin_cidrs: ['192.168.10.5/32'] }, { files: [{ ...git, admin_cidrs: ['192.168.10.5'] }] })).toBe('Nothing changes in the jump server of nato/sirtap.');
   });
   it('does not write what the page adds to an operator', () => {

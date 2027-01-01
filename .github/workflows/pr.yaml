@@ -54,8 +54,8 @@ jobs:
 
       - name: Test the servers and the portal of a cluster, and what a portal that only reads refuses
         run: |
-          yarn --cwd packages/backend test src/plugins/clusterServers src/plugins/clusterPortal src/plugins/consolePulls src/plugins/platformReadOnly
-          yarn --cwd plugins/console test src/components/ClusterServers src/components/ClusterPortalTab
+          yarn --cwd packages/backend test src/plugins/clusterServers src/plugins/serverConfig src/plugins/jumpLists src/plugins/clusterPortal src/plugins/consolePulls src/plugins/platformReadOnly
+          yarn --cwd plugins/console test src/components/ClusterServers src/components/serversAdmin src/backupAdmin src/clusterServersAdmin src/components/ClusterPortalTab
           yarn --cwd plugins/datahub-backend test src/vocabularyRequest
 
       - name: Test the secrets tab of an application, the changes and the SFTP mailboxes
