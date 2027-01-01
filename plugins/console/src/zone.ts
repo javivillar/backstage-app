@@ -1,3 +1,5 @@
+import type { ServerArchive } from './mailboxEvidence';
+import type { MailboxView } from './mailbox';
 import { useClusterGet } from './namespace';
 
 /** GET /api/cluster/zone (clusterZone.ts): the zone as the OpenNebula host publishes it, read-only. */
@@ -45,6 +47,8 @@ export type ClusterServer = {
   adminCidrs?: string[]; operators?: string[]; keyFingerprint?: string;
   /** the operators with the fingerprint of the key the VM carries; missing from an older host */
   operatorKeys?: Array<{ name: string; fingerprint: string }>;
+  /** backup: what it says of the archive of the SFTP mailbox of its programme; missing from an older image */
+  archive?: ServerArchive;
 };
 /** The portal of a cluster, installed by the host from its list of services in git (backend clusterZone.ts). */
 export type PortalState = 'none' | 'waiting' | 'installing' | 'installed' | 'failed';
@@ -99,6 +103,8 @@ export type ZoneView = {
   site?: { role: 'core' | 'edge' };
   consoleVms?: { applied?: string; vms: ConsoleVmStatus[] };
   inventory?: Inventory;
+  /** the SFTP mailboxes; missing from a host that does not have them switched on */
+  mailboxes?: MailboxView[];
   warnings: string[];
   host?: { name: string; cpus?: number; memoryGiB?: number; availableGiB?: number; supernet?: string; interfaces: Array<{ name: string; addresses: string[]; up: boolean }> };
   zones: Zone[];
@@ -246,6 +252,7 @@ export function pullKind(p: ConsolePull): string {
   if (b.startsWith('serverset-')) return 'Change cluster server';
   if (b.startsWith('serverdel-')) return 'Delete cluster server';
   if (b.startsWith('portal-')) return 'Cluster portal';
+  if (b.startsWith('mailbox-')) return 'Change SFTP mailbox';
   if (b.startsWith('cluster-')) return 'New cluster';
   if (b.startsWith('clusterdel-')) return 'Delete cluster';
   return 'Change';
@@ -279,6 +286,7 @@ export function lifecycle(p: ConsolePull, r?: ReconcileStatus): Lifecycle {
   if (/ (VM|component)$/.test(kind)) return { label: 'Merged', tone: 'info', detail: 'Argo CD and Crossplane do it: see the VM' };
   // the steps of the host are of the cluster itself: they say nothing of its portal, which has its own state
   if (kind === 'Cluster portal') return { label: 'Merged', tone: 'info', detail: 'the host installs it: see Marketplace › Portal' };
+  if (kind === 'Change SFTP mailbox') return { label: 'Merged', tone: 'info', detail: 'the host and the mailbox take it: see Interconnection › Administer' };
   const after = (at?: string) => !!at && Date.parse(at) >= merged;
   if (kind === 'New segregation' || kind === 'Remove segregation') {
     const s = r?.segregation;

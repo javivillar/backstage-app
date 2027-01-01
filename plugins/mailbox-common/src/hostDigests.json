@@ -1,0 +1,40 @@
+{
+  "note": "Made by Python itself: _digest and _size of configuration/mailboxes.py of the host repository (commit 104653a) over each raw text. Not by hand, and not by this package.",
+  "cases": {
+    "spaces": {
+      "raw": "{\n  \"a\" : [ 1 , 2 ],\r\n\t\"b\": \"x y\"\n}\n",
+      "digest": "7cbf9a1925627414ac77c5981864910898c7d4e7bfcb7a1f141c20abf7bd66df",
+      "size": 21
+    },
+    "names of digits only": {
+      "raw": "{\"users\": {\"b\": {}, \"7\": {\"keys\": []}, \"10\": {}, \"2\": {}, \"a\": {}}}",
+      "digest": "7061501a809abfd987767f335caa1cc10389d52142d532066e7f7fc2e1de24ce",
+      "size": 56
+    },
+    "not ASCII": {
+      "raw": "{\"\u00f1\": \"Jos\u00e9 \u20ac, \ud83d\ude00, \u007f, \u2028\"}",
+      "digest": "1d2044c589abf3b86ca54b17109aba2c695609ef180b63e434853db5085cc3cc",
+      "size": 59
+    },
+    "escapes": {
+      "raw": "{\"a\\/b\": \"\\u00e9\\u0041\\n\\t\\b\\f\\r\\\"\\\\\\/ \\ud83d\\ude00 \\u001f \\uD800\"}",
+      "digest": "d0f184a4d3477b1ad93df8018766eb6450c11c6fbdca4f670e31c7f3e7257ddd",
+      "size": 59
+    },
+    "empty and nested": {
+      "raw": "{\"a\": {}, \"b\": [], \"c\": {\"d\": {\"e\": [{}, [[]]]}}, \"f\": null, \"g\": true, \"h\": false, \"\": \"\"}",
+      "digest": "fdd4c6ba04668dbc21f2d944e297c3aa7a260b787b551c2fafb8212b64f05247",
+      "size": 75
+    },
+    "whole numbers": {
+      "raw": "{\"a\": -0, \"b\": 0, \"c\": -12, \"d\": 8796093022207, \"e\": 123456789012345678901234567890}",
+      "digest": "dde21ae6ce4254b83a707725906eb8f8253cebdc1b7d936a5435cbe52f6617c9",
+      "size": 74
+    },
+    "names of the language": {
+      "raw": "{\"__proto__\": {\"x\": 1}, \"constructor\": 1, \"toString\": \"e1 1.0 [ ] , :\"}",
+      "digest": "6ecc890065b18f03a7faaa4b431bf836bf8a5c8b0752ecc5e171d55fdcc25b21",
+      "size": 65
+    }
+  }
+}

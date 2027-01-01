@@ -1,0 +1,1320 @@
+{
+ "note": "Answers of the router of the backend (cluster.ts and mailboxAdmin.ts) to real requests, over the GitHub of mailboxAdmin.test.ts. Nothing here is made by hand. The keys are of a letter: nobody has their private half. status and body of each one.",
+ "good": {
+  "status": 200,
+  "body": {
+   "mailboxes": [
+    {
+     "dir": "nato-landing",
+     "zone": "nato",
+     "program": "landing",
+     "name": "sftpgo-0",
+     "parts": {
+      "zone": {
+       "file": {
+        "part": "zone",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "limits_mb": {
+         "sirtap": 40000,
+         "cistest": 20000
+        }
+       },
+       "rev": "956d85afd8590780f3d27604648099f5de596dbe",
+       "digest": "017b1682e990760ff9b6419dc4596abe8ac211993ac1a361365d2789ab183623"
+      },
+      "sirtap": {
+       "file": {
+        "part": "sirtap",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "users": {
+         "app-orders": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFh app@core"
+          ]
+         },
+         "j.perez": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJi laptop@edge",
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2Nj desk@edge"
+          ]
+         },
+         "m.lang": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRk laptop@core"
+          ]
+         }
+        },
+        "channels": {
+         "orders": {
+          "quota_mb": 10000,
+          "keep_hours": 48,
+          "members": {
+           "app-orders": "r",
+           "j.perez": "w"
+          }
+         },
+         "drawings": {
+          "quota_mb": 8000,
+          "max_file_mb": 1024,
+          "members": {
+           "j.perez": "rw"
+          }
+         }
+        },
+        "archive": {
+         "public_key": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nexample\n-----END PGP PUBLIC KEY BLOCK-----",
+         "collector_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVl backup@sirtap",
+         "outbox_mb": 15000,
+         "keep_days": 1825,
+         "limit_gb": 100
+        }
+       },
+       "rev": "3b67e80acb3f6084e5b9e84d46ed1b83d36ddc08",
+       "digest": "8789bc2b5aad04d5ac187ca618dbc40d7727f1700180f41e1e927db5e46fbe85",
+       "fingerprints": {
+        "users": {
+         "app-orders": [
+          "SHA256:TGIk2D1DFZBKmjWssB2+Qdiona/OUK1TSuWAAHMK+n0"
+         ],
+         "j.perez": [
+          "SHA256:tY51GDtdgY+0w0jAi5adr0DjfLY3KB1G5pQLtXMQD38",
+          "SHA256:v9MV9GL69RgzQhR5ZxNVOjZFsGkPiVFHgTfdK9uIY58"
+         ],
+         "m.lang": [
+          "SHA256:49oSfI6i5dk2M7b16/wyxUxZ6Fd/DC8LvkZMLshAgrI"
+         ]
+        },
+        "collector": "SHA256:PsQx8FoCDC9xlSGr7lQhquiYQKnRROwgWo4o7trZh1g"
+       }
+      },
+      "cistest": {
+       "file": {
+        "part": "cistest",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "users": {
+         "trial": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZm trial@edge"
+          ]
+         }
+        },
+        "channels": {
+         "exchange": {
+          "quota_mb": 4000,
+          "members": {
+           "trial": "rw"
+          }
+         }
+        },
+        "archive": {
+         "public_key": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nexample\n-----END PGP PUBLIC KEY BLOCK-----",
+         "collector_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGdnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dn backup@cistest",
+         "outbox_mb": 5000,
+         "keep_days": 365,
+         "limit_gb": 20
+        }
+       },
+       "rev": "cbff8f47b70ad6b47a350ea72084c5d3ac41d361",
+       "digest": "467b5cbcdb70676536085a047f19653eacfee04551cff723ea33c5e44e198f7a",
+       "fingerprints": {
+        "users": {
+         "trial": [
+          "SHA256:cIkYlH9rWM5DF0rEzMmlxdSnzL+MAAHogVaL1uSWll0"
+         ]
+        },
+        "collector": "SHA256:jwl1I8cXFAl20cWPXScz5d1urkd3RioH5xdYcU6f6yo"
+       }
+      }
+     }
+    }
+   ],
+   "known": true,
+   "writable": true,
+   "allowed": true,
+   "pulls": [],
+   "pullsKnown": true
+  }
+ },
+ "history": {
+  "status": 200,
+  "body": {
+   "known": true,
+   "versions": [
+    {
+     "sha": "0000000000000000000000000000000000000002",
+     "at": "2026-12-20T09:00:00Z",
+     "title": "[new user] nato/landing sirtap: Add m.lang",
+     "by": "somebody",
+     "pull": {
+      "number": 241,
+      "url": "https://github.com/o/infra/pull/241"
+     },
+     "parts": [
+      "sirtap"
+     ],
+     "now": [
+      "sirtap"
+     ]
+    },
+    {
+     "sha": "0000000000000000000000000000000000000001",
+     "at": "2026-12-18T09:00:00Z",
+     "title": "The mailbox of nato/landing",
+     "parts": [
+      "cistest",
+      "sirtap",
+      "zone"
+     ],
+     "now": [
+      "cistest",
+      "zone"
+     ]
+    }
+   ]
+  }
+ },
+ "sent": {
+  "status": 200,
+  "body": {
+   "ok": true,
+   "message": "[new user] [can send] nato/landing sirtap: Add ana: sends in orders",
+   "pull": {
+    "number": 7,
+    "url": "https://github.com/o/infra/pull/7"
+   }
+  }
+ },
+ "sentPull": {
+  "title": "[new user] [can send] nato/landing sirtap: Add ana: sends in orders",
+  "head": "console/mailbox-nato-landing-sirtap-mybhqpy7",
+  "base": "main",
+  "body": "Asked from the Refresquito console by `user:default/mock`.\n\n```json\n{\n  \"zone\": \"nato\",\n  \"program\": \"landing\",\n  \"part\": \"sirtap\"\n}\n```\n\n- New user `ana`: SHA256:KuCEUqi4KdzVIw65/FM5XgzwkfzwtCgWeZjRqcZu0ZE\n- `ana` sends in `orders`\n\nOnce merged, the host checks it and publishes it, and the mailbox takes it from there. It is applied when the mailbox says so, in its page.\n"
+ },
+ "changed": {
+  "status": 409,
+  "body": {
+   "code": "changed",
+   "error": "Somebody changed the file of sirtap meanwhile: reload the page."
+  }
+ },
+ "refused": {
+  "status": 400,
+  "body": {
+   "code": "problems",
+   "error": "The mailbox would not accept the file of sirtap: sirtap: limits.over.",
+   "problems": {
+    "sirtap": [
+     {
+      "key": "limits.over",
+      "vars": {
+       "programme": "sirtap",
+       "total": 113000,
+       "limit": 40000
+      }
+     }
+    ]
+   }
+  }
+ },
+ "waiting": {
+  "status": 200,
+  "body": {
+   "mailboxes": [
+    {
+     "dir": "nato-landing",
+     "zone": "nato",
+     "program": "landing",
+     "name": "sftpgo-0",
+     "parts": {
+      "zone": {
+       "file": {
+        "part": "zone",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "limits_mb": {
+         "sirtap": 40000,
+         "cistest": 20000
+        }
+       },
+       "rev": "956d85afd8590780f3d27604648099f5de596dbe",
+       "digest": "017b1682e990760ff9b6419dc4596abe8ac211993ac1a361365d2789ab183623"
+      },
+      "sirtap": {
+       "file": {
+        "part": "sirtap",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "users": {
+         "app-orders": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFh app@core"
+          ]
+         },
+         "j.perez": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJi laptop@edge",
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2Nj desk@edge"
+          ]
+         },
+         "m.lang": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRk laptop@core"
+          ]
+         }
+        },
+        "channels": {
+         "orders": {
+          "quota_mb": 10000,
+          "keep_hours": 48,
+          "members": {
+           "app-orders": "r",
+           "j.perez": "w"
+          }
+         },
+         "drawings": {
+          "quota_mb": 8000,
+          "max_file_mb": 1024,
+          "members": {
+           "j.perez": "rw"
+          }
+         }
+        },
+        "archive": {
+         "public_key": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nexample\n-----END PGP PUBLIC KEY BLOCK-----",
+         "collector_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVl backup@sirtap",
+         "outbox_mb": 15000,
+         "keep_days": 1825,
+         "limit_gb": 100
+        }
+       },
+       "rev": "3b67e80acb3f6084e5b9e84d46ed1b83d36ddc08",
+       "digest": "8789bc2b5aad04d5ac187ca618dbc40d7727f1700180f41e1e927db5e46fbe85",
+       "fingerprints": {
+        "users": {
+         "app-orders": [
+          "SHA256:TGIk2D1DFZBKmjWssB2+Qdiona/OUK1TSuWAAHMK+n0"
+         ],
+         "j.perez": [
+          "SHA256:tY51GDtdgY+0w0jAi5adr0DjfLY3KB1G5pQLtXMQD38",
+          "SHA256:v9MV9GL69RgzQhR5ZxNVOjZFsGkPiVFHgTfdK9uIY58"
+         ],
+         "m.lang": [
+          "SHA256:49oSfI6i5dk2M7b16/wyxUxZ6Fd/DC8LvkZMLshAgrI"
+         ]
+        },
+        "collector": "SHA256:PsQx8FoCDC9xlSGr7lQhquiYQKnRROwgWo4o7trZh1g"
+       }
+      },
+      "cistest": {
+       "file": {
+        "part": "cistest",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "users": {
+         "trial": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZm trial@edge"
+          ]
+         }
+        },
+        "channels": {
+         "exchange": {
+          "quota_mb": 4000,
+          "members": {
+           "trial": "rw"
+          }
+         }
+        },
+        "archive": {
+         "public_key": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nexample\n-----END PGP PUBLIC KEY BLOCK-----",
+         "collector_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGdnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dn backup@cistest",
+         "outbox_mb": 5000,
+         "keep_days": 365,
+         "limit_gb": 20
+        }
+       },
+       "rev": "cbff8f47b70ad6b47a350ea72084c5d3ac41d361",
+       "digest": "467b5cbcdb70676536085a047f19653eacfee04551cff723ea33c5e44e198f7a",
+       "fingerprints": {
+        "users": {
+         "trial": [
+          "SHA256:cIkYlH9rWM5DF0rEzMmlxdSnzL+MAAHogVaL1uSWll0"
+         ]
+        },
+        "collector": "SHA256:jwl1I8cXFAl20cWPXScz5d1urkd3RioH5xdYcU6f6yo"
+       }
+      }
+     }
+    }
+   ],
+   "known": true,
+   "writable": true,
+   "allowed": true,
+   "pulls": [
+    {
+     "number": 1,
+     "title": "console/mailbox-nato-landing-sirtap-mc1",
+     "url": "u",
+     "branch": "console/mailbox-nato-landing-sirtap-mc1",
+     "created": "c",
+     "body": ""
+    }
+   ],
+   "pullsKnown": true
+  }
+ },
+ "pending": {
+  "status": 409,
+  "body": {
+   "code": "pending",
+   "error": "There is already a change of sirtap in the mailbox of nato/landing waiting: finish or cancel it first."
+  }
+ },
+ "reader": {
+  "status": 200,
+  "body": {
+   "mailboxes": [
+    {
+     "dir": "nato-landing",
+     "zone": "nato",
+     "program": "landing",
+     "name": "sftpgo-0",
+     "parts": {
+      "zone": {
+       "file": {
+        "part": "zone",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "limits_mb": {
+         "sirtap": 40000,
+         "cistest": 20000
+        }
+       },
+       "rev": "956d85afd8590780f3d27604648099f5de596dbe",
+       "digest": "017b1682e990760ff9b6419dc4596abe8ac211993ac1a361365d2789ab183623"
+      },
+      "sirtap": {
+       "file": {
+        "part": "sirtap",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "users": {
+         "app-orders": {
+          "keys": [
+           "SHA256:TGIk2D1DFZBKmjWssB2+Qdiona/OUK1TSuWAAHMK+n0"
+          ]
+         },
+         "j.perez": {
+          "keys": [
+           "SHA256:tY51GDtdgY+0w0jAi5adr0DjfLY3KB1G5pQLtXMQD38",
+           "SHA256:v9MV9GL69RgzQhR5ZxNVOjZFsGkPiVFHgTfdK9uIY58"
+          ]
+         },
+         "m.lang": {
+          "keys": [
+           "SHA256:49oSfI6i5dk2M7b16/wyxUxZ6Fd/DC8LvkZMLshAgrI"
+          ]
+         }
+        },
+        "channels": {
+         "orders": {
+          "quota_mb": 10000,
+          "keep_hours": 48,
+          "members": {
+           "app-orders": "r",
+           "j.perez": "w"
+          }
+         },
+         "drawings": {
+          "quota_mb": 8000,
+          "max_file_mb": 1024,
+          "members": {
+           "j.perez": "rw"
+          }
+         }
+        },
+        "archive": {
+         "public_key": "(…)",
+         "collector_key": "SHA256:PsQx8FoCDC9xlSGr7lQhquiYQKnRROwgWo4o7trZh1g",
+         "outbox_mb": 15000,
+         "keep_days": 1825,
+         "limit_gb": 100
+        }
+       },
+       "rev": "3b67e80acb3f6084e5b9e84d46ed1b83d36ddc08",
+       "digest": "8789bc2b5aad04d5ac187ca618dbc40d7727f1700180f41e1e927db5e46fbe85",
+       "fingerprints": {
+        "users": {
+         "app-orders": [
+          "SHA256:TGIk2D1DFZBKmjWssB2+Qdiona/OUK1TSuWAAHMK+n0"
+         ],
+         "j.perez": [
+          "SHA256:tY51GDtdgY+0w0jAi5adr0DjfLY3KB1G5pQLtXMQD38",
+          "SHA256:v9MV9GL69RgzQhR5ZxNVOjZFsGkPiVFHgTfdK9uIY58"
+         ],
+         "m.lang": [
+          "SHA256:49oSfI6i5dk2M7b16/wyxUxZ6Fd/DC8LvkZMLshAgrI"
+         ]
+        },
+        "collector": "SHA256:PsQx8FoCDC9xlSGr7lQhquiYQKnRROwgWo4o7trZh1g"
+       }
+      },
+      "cistest": {
+       "file": {
+        "part": "cistest",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "users": {
+         "trial": {
+          "keys": [
+           "SHA256:cIkYlH9rWM5DF0rEzMmlxdSnzL+MAAHogVaL1uSWll0"
+          ]
+         }
+        },
+        "channels": {
+         "exchange": {
+          "quota_mb": 4000,
+          "members": {
+           "trial": "rw"
+          }
+         }
+        },
+        "archive": {
+         "public_key": "(…)",
+         "collector_key": "SHA256:jwl1I8cXFAl20cWPXScz5d1urkd3RioH5xdYcU6f6yo",
+         "outbox_mb": 5000,
+         "keep_days": 365,
+         "limit_gb": 20
+        }
+       },
+       "rev": "cbff8f47b70ad6b47a350ea72084c5d3ac41d361",
+       "digest": "467b5cbcdb70676536085a047f19653eacfee04551cff723ea33c5e44e198f7a",
+       "fingerprints": {
+        "users": {
+         "trial": [
+          "SHA256:cIkYlH9rWM5DF0rEzMmlxdSnzL+MAAHogVaL1uSWll0"
+         ]
+        },
+        "collector": "SHA256:jwl1I8cXFAl20cWPXScz5d1urkd3RioH5xdYcU6f6yo"
+       }
+      }
+     }
+    }
+   ],
+   "known": true,
+   "writable": true,
+   "allowed": false,
+   "pulls": [],
+   "pullsKnown": true
+  }
+ },
+ "readerSends": {
+  "status": 403,
+  "body": {
+   "error": "Only group:default/backstage-admin can change SFTP mailboxes."
+  }
+ },
+ "readOnly": {
+  "status": 200,
+  "body": {
+   "mailboxes": [
+    {
+     "dir": "nato-landing",
+     "zone": "nato",
+     "program": "landing",
+     "name": "sftpgo-0",
+     "parts": {
+      "zone": {
+       "file": {
+        "part": "zone",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "limits_mb": {
+         "sirtap": 40000,
+         "cistest": 20000
+        }
+       },
+       "rev": "956d85afd8590780f3d27604648099f5de596dbe",
+       "digest": "017b1682e990760ff9b6419dc4596abe8ac211993ac1a361365d2789ab183623"
+      },
+      "sirtap": {
+       "file": {
+        "part": "sirtap",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "users": {
+         "app-orders": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFh app@core"
+          ]
+         },
+         "j.perez": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJi laptop@edge",
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2Nj desk@edge"
+          ]
+         },
+         "m.lang": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRk laptop@core"
+          ]
+         }
+        },
+        "channels": {
+         "orders": {
+          "quota_mb": 10000,
+          "keep_hours": 48,
+          "members": {
+           "app-orders": "r",
+           "j.perez": "w"
+          }
+         },
+         "drawings": {
+          "quota_mb": 8000,
+          "max_file_mb": 1024,
+          "members": {
+           "j.perez": "rw"
+          }
+         }
+        },
+        "archive": {
+         "public_key": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nexample\n-----END PGP PUBLIC KEY BLOCK-----",
+         "collector_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVl backup@sirtap",
+         "outbox_mb": 15000,
+         "keep_days": 1825,
+         "limit_gb": 100
+        }
+       },
+       "rev": "3b67e80acb3f6084e5b9e84d46ed1b83d36ddc08",
+       "digest": "8789bc2b5aad04d5ac187ca618dbc40d7727f1700180f41e1e927db5e46fbe85",
+       "fingerprints": {
+        "users": {
+         "app-orders": [
+          "SHA256:TGIk2D1DFZBKmjWssB2+Qdiona/OUK1TSuWAAHMK+n0"
+         ],
+         "j.perez": [
+          "SHA256:tY51GDtdgY+0w0jAi5adr0DjfLY3KB1G5pQLtXMQD38",
+          "SHA256:v9MV9GL69RgzQhR5ZxNVOjZFsGkPiVFHgTfdK9uIY58"
+         ],
+         "m.lang": [
+          "SHA256:49oSfI6i5dk2M7b16/wyxUxZ6Fd/DC8LvkZMLshAgrI"
+         ]
+        },
+        "collector": "SHA256:PsQx8FoCDC9xlSGr7lQhquiYQKnRROwgWo4o7trZh1g"
+       }
+      },
+      "cistest": {
+       "file": {
+        "part": "cistest",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "users": {
+         "trial": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZm trial@edge"
+          ]
+         }
+        },
+        "channels": {
+         "exchange": {
+          "quota_mb": 4000,
+          "members": {
+           "trial": "rw"
+          }
+         }
+        },
+        "archive": {
+         "public_key": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nexample\n-----END PGP PUBLIC KEY BLOCK-----",
+         "collector_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGdnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dn backup@cistest",
+         "outbox_mb": 5000,
+         "keep_days": 365,
+         "limit_gb": 20
+        }
+       },
+       "rev": "cbff8f47b70ad6b47a350ea72084c5d3ac41d361",
+       "digest": "467b5cbcdb70676536085a047f19653eacfee04551cff723ea33c5e44e198f7a",
+       "fingerprints": {
+        "users": {
+         "trial": [
+          "SHA256:cIkYlH9rWM5DF0rEzMmlxdSnzL+MAAHogVaL1uSWll0"
+         ]
+        },
+        "collector": "SHA256:jwl1I8cXFAl20cWPXScz5d1urkd3RioH5xdYcU6f6yo"
+       }
+      }
+     }
+    }
+   ],
+   "known": true,
+   "writable": false,
+   "allowed": true,
+   "pulls": [],
+   "pullsKnown": true
+  }
+ },
+ "down": {
+  "status": 200,
+  "body": {
+   "mailboxes": [],
+   "known": false,
+   "writable": true,
+   "allowed": true,
+   "pulls": [],
+   "pullsKnown": true
+  }
+ },
+ "pullsDown": {
+  "status": 200,
+  "body": {
+   "mailboxes": [
+    {
+     "dir": "nato-landing",
+     "zone": "nato",
+     "program": "landing",
+     "name": "sftpgo-0",
+     "parts": {
+      "zone": {
+       "file": {
+        "part": "zone",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "limits_mb": {
+         "sirtap": 40000,
+         "cistest": 20000
+        }
+       },
+       "rev": "956d85afd8590780f3d27604648099f5de596dbe",
+       "digest": "017b1682e990760ff9b6419dc4596abe8ac211993ac1a361365d2789ab183623"
+      },
+      "sirtap": {
+       "file": {
+        "part": "sirtap",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "users": {
+         "app-orders": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFh app@core"
+          ]
+         },
+         "j.perez": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJi laptop@edge",
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2Nj desk@edge"
+          ]
+         },
+         "m.lang": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRk laptop@core"
+          ]
+         }
+        },
+        "channels": {
+         "orders": {
+          "quota_mb": 10000,
+          "keep_hours": 48,
+          "members": {
+           "app-orders": "r",
+           "j.perez": "w"
+          }
+         },
+         "drawings": {
+          "quota_mb": 8000,
+          "max_file_mb": 1024,
+          "members": {
+           "j.perez": "rw"
+          }
+         }
+        },
+        "archive": {
+         "public_key": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nexample\n-----END PGP PUBLIC KEY BLOCK-----",
+         "collector_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVl backup@sirtap",
+         "outbox_mb": 15000,
+         "keep_days": 1825,
+         "limit_gb": 100
+        }
+       },
+       "rev": "3b67e80acb3f6084e5b9e84d46ed1b83d36ddc08",
+       "digest": "8789bc2b5aad04d5ac187ca618dbc40d7727f1700180f41e1e927db5e46fbe85",
+       "fingerprints": {
+        "users": {
+         "app-orders": [
+          "SHA256:TGIk2D1DFZBKmjWssB2+Qdiona/OUK1TSuWAAHMK+n0"
+         ],
+         "j.perez": [
+          "SHA256:tY51GDtdgY+0w0jAi5adr0DjfLY3KB1G5pQLtXMQD38",
+          "SHA256:v9MV9GL69RgzQhR5ZxNVOjZFsGkPiVFHgTfdK9uIY58"
+         ],
+         "m.lang": [
+          "SHA256:49oSfI6i5dk2M7b16/wyxUxZ6Fd/DC8LvkZMLshAgrI"
+         ]
+        },
+        "collector": "SHA256:PsQx8FoCDC9xlSGr7lQhquiYQKnRROwgWo4o7trZh1g"
+       }
+      },
+      "cistest": {
+       "file": {
+        "part": "cistest",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "users": {
+         "trial": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZm trial@edge"
+          ]
+         }
+        },
+        "channels": {
+         "exchange": {
+          "quota_mb": 4000,
+          "members": {
+           "trial": "rw"
+          }
+         }
+        },
+        "archive": {
+         "public_key": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nexample\n-----END PGP PUBLIC KEY BLOCK-----",
+         "collector_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGdnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dn backup@cistest",
+         "outbox_mb": 5000,
+         "keep_days": 365,
+         "limit_gb": 20
+        }
+       },
+       "rev": "cbff8f47b70ad6b47a350ea72084c5d3ac41d361",
+       "digest": "467b5cbcdb70676536085a047f19653eacfee04551cff723ea33c5e44e198f7a",
+       "fingerprints": {
+        "users": {
+         "trial": [
+          "SHA256:cIkYlH9rWM5DF0rEzMmlxdSnzL+MAAHogVaL1uSWll0"
+         ]
+        },
+        "collector": "SHA256:jwl1I8cXFAl20cWPXScz5d1urkd3RioH5xdYcU6f6yo"
+       }
+      }
+     }
+    }
+   ],
+   "known": true,
+   "writable": true,
+   "allowed": true,
+   "pulls": [],
+   "pullsKnown": false
+  }
+ },
+ "empty": {
+  "status": 200,
+  "body": {
+   "mailboxes": [],
+   "known": true,
+   "writable": true,
+   "allowed": true,
+   "pulls": [],
+   "pullsKnown": true
+  }
+ },
+ "emptyHistory": {
+  "status": 404,
+  "body": {
+   "error": "There is no such mailbox."
+  }
+ },
+ "broken": {
+  "status": 200,
+  "body": {
+   "mailboxes": [
+    {
+     "dir": "nato-landing",
+     "zone": "nato",
+     "program": "landing",
+     "parts": {
+      "zone": {
+       "rev": "5ae6f11aedd4523d73d884a3d07f0207327a6c82",
+       "unread": true,
+       "problems": [
+        {
+         "key": "file.notJson"
+        }
+       ]
+      }
+     }
+    }
+   ],
+   "known": true,
+   "writable": true,
+   "allowed": true,
+   "pulls": [],
+   "pullsKnown": true
+  }
+ },
+ "brokenHistory": {
+  "status": 200,
+  "body": {
+   "known": true,
+   "versions": [
+    {
+     "sha": "0000000000000000000000000000000000000003",
+     "at": "2026-12-21T09:00:00Z",
+     "title": "Tidy the files by hand",
+     "parts": [
+      "cistest",
+      "sirtap",
+      "zone"
+     ],
+     "now": [
+      "zone"
+     ],
+     "gone": [
+      "cistest",
+      "sirtap"
+     ]
+    },
+    {
+     "sha": "0000000000000000000000000000000000000002",
+     "at": "2026-12-20T09:00:00Z",
+     "title": "[new user] nato/landing sirtap: Add m.lang",
+     "by": "somebody",
+     "pull": {
+      "number": 241,
+      "url": "https://github.com/o/infra/pull/241"
+     },
+     "parts": [
+      "sirtap"
+     ],
+     "now": []
+    },
+    {
+     "sha": "0000000000000000000000000000000000000001",
+     "at": "2026-12-18T09:00:00Z",
+     "title": "The mailbox of nato/landing",
+     "parts": [
+      "cistest",
+      "sirtap",
+      "zone"
+     ],
+     "now": []
+    }
+   ]
+  }
+ },
+ "brokenPreview": {
+  "status": 200,
+  "body": {
+   "title": "[new programme] nato/landing zone: Restore the file of 0000000",
+   "marks": [
+    "new programme"
+   ],
+   "changes": [
+    "The file of now cannot be read, so all of the new one is listed.",
+    "- Space of `sirtap`: 40000 MB (new)",
+    "- Space of `cistest`: 20000 MB (new)"
+   ],
+   "base": "5ae6f11aedd4523d73d884a3d07f0207327a6c82"
+  }
+ },
+ "brokenRestored": {
+  "status": 200,
+  "body": {
+   "ok": true,
+   "message": "[new programme] nato/landing zone: Restore the file of 0000000",
+   "pull": {
+    "number": 7,
+    "url": "https://github.com/o/infra/pull/7"
+   }
+  }
+ },
+ "brokenPull": {
+  "title": "[new programme] nato/landing zone: Restore the file of 0000000",
+  "head": "console/mailbox-nato-landing-zone-mybhqq1u",
+  "base": "main",
+  "body": "Asked from the Refresquito console by `user:default/mock`.\n\n```json\n{\n  \"zone\": \"nato\",\n  \"program\": \"landing\",\n  \"part\": \"zone\",\n  \"commit\": \"0000000000000000000000000000000000000001\"\n}\n```\n\nThe file of now cannot be read, so all of the new one is listed.\n\n- Space of `sirtap`: 40000 MB (new)\n- Space of `cistest`: 20000 MB (new)\n\nOnce merged, the host checks it and publishes it, and the mailbox takes it from there. It is applied when the mailbox says so, in its page.\n"
+ },
+ "brokenFile": {
+  "part": "zone",
+  "zone": "nato",
+  "program": "landing",
+  "name": "sftpgo-0",
+  "limits_mb": {
+   "sirtap": 40000,
+   "cistest": 20000
+  }
+ },
+ "zoneBroken": {
+  "status": 200,
+  "body": {
+   "mailboxes": [
+    {
+     "dir": "nato-landing",
+     "zone": "nato",
+     "program": "landing",
+     "name": "sftpgo-0",
+     "parts": {
+      "zone": {
+       "rev": "5ae6f11aedd4523d73d884a3d07f0207327a6c82",
+       "unread": true,
+       "problems": [
+        {
+         "key": "file.notJson"
+        }
+       ]
+      },
+      "sirtap": {
+       "file": {
+        "part": "sirtap",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "users": {
+         "app-orders": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFh app@core"
+          ]
+         },
+         "j.perez": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJi laptop@edge",
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2Nj desk@edge"
+          ]
+         },
+         "m.lang": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRk laptop@core"
+          ]
+         }
+        },
+        "channels": {
+         "orders": {
+          "quota_mb": 10000,
+          "keep_hours": 48,
+          "members": {
+           "app-orders": "r",
+           "j.perez": "w"
+          }
+         },
+         "drawings": {
+          "quota_mb": 8000,
+          "max_file_mb": 1024,
+          "members": {
+           "j.perez": "rw"
+          }
+         }
+        },
+        "archive": {
+         "public_key": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nexample\n-----END PGP PUBLIC KEY BLOCK-----",
+         "collector_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVl backup@sirtap",
+         "outbox_mb": 15000,
+         "keep_days": 1825,
+         "limit_gb": 100
+        }
+       },
+       "rev": "3b67e80acb3f6084e5b9e84d46ed1b83d36ddc08",
+       "digest": "8789bc2b5aad04d5ac187ca618dbc40d7727f1700180f41e1e927db5e46fbe85",
+       "fingerprints": {
+        "users": {
+         "app-orders": [
+          "SHA256:TGIk2D1DFZBKmjWssB2+Qdiona/OUK1TSuWAAHMK+n0"
+         ],
+         "j.perez": [
+          "SHA256:tY51GDtdgY+0w0jAi5adr0DjfLY3KB1G5pQLtXMQD38",
+          "SHA256:v9MV9GL69RgzQhR5ZxNVOjZFsGkPiVFHgTfdK9uIY58"
+         ],
+         "m.lang": [
+          "SHA256:49oSfI6i5dk2M7b16/wyxUxZ6Fd/DC8LvkZMLshAgrI"
+         ]
+        },
+        "collector": "SHA256:PsQx8FoCDC9xlSGr7lQhquiYQKnRROwgWo4o7trZh1g"
+       }
+      },
+      "cistest": {
+       "file": {
+        "part": "cistest",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "users": {
+         "trial": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZm trial@edge"
+          ]
+         }
+        },
+        "channels": {
+         "exchange": {
+          "quota_mb": 4000,
+          "members": {
+           "trial": "rw"
+          }
+         }
+        },
+        "archive": {
+         "public_key": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nexample\n-----END PGP PUBLIC KEY BLOCK-----",
+         "collector_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGdnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dn backup@cistest",
+         "outbox_mb": 5000,
+         "keep_days": 365,
+         "limit_gb": 20
+        }
+       },
+       "rev": "cbff8f47b70ad6b47a350ea72084c5d3ac41d361",
+       "digest": "467b5cbcdb70676536085a047f19653eacfee04551cff723ea33c5e44e198f7a",
+       "fingerprints": {
+        "users": {
+         "trial": [
+          "SHA256:cIkYlH9rWM5DF0rEzMmlxdSnzL+MAAHogVaL1uSWll0"
+         ]
+        },
+        "collector": "SHA256:jwl1I8cXFAl20cWPXScz5d1urkd3RioH5xdYcU6f6yo"
+       }
+      }
+     }
+    }
+   ],
+   "known": true,
+   "writable": true,
+   "allowed": true,
+   "pulls": [],
+   "pullsKnown": true
+  }
+ },
+ "sirtapBroken": {
+  "status": 200,
+  "body": {
+   "mailboxes": [
+    {
+     "dir": "nato-landing",
+     "zone": "nato",
+     "program": "landing",
+     "name": "sftpgo-0",
+     "parts": {
+      "zone": {
+       "file": {
+        "part": "zone",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "limits_mb": {
+         "sirtap": 40000,
+         "cistest": 20000
+        }
+       },
+       "rev": "956d85afd8590780f3d27604648099f5de596dbe",
+       "digest": "017b1682e990760ff9b6419dc4596abe8ac211993ac1a361365d2789ab183623"
+      },
+      "sirtap": {
+       "rev": "60ba4b2daa4ed4d070fec06687e249e0e6f9ee45",
+       "unread": true,
+       "problems": [
+        {
+         "key": "file.notJson"
+        }
+       ]
+      },
+      "cistest": {
+       "file": {
+        "part": "cistest",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "users": {
+         "trial": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZm trial@edge"
+          ]
+         }
+        },
+        "channels": {
+         "exchange": {
+          "quota_mb": 4000,
+          "members": {
+           "trial": "rw"
+          }
+         }
+        },
+        "archive": {
+         "public_key": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nexample\n-----END PGP PUBLIC KEY BLOCK-----",
+         "collector_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGdnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dn backup@cistest",
+         "outbox_mb": 5000,
+         "keep_days": 365,
+         "limit_gb": 20
+        }
+       },
+       "rev": "cbff8f47b70ad6b47a350ea72084c5d3ac41d361",
+       "digest": "467b5cbcdb70676536085a047f19653eacfee04551cff723ea33c5e44e198f7a",
+       "fingerprints": {
+        "users": {
+         "trial": [
+          "SHA256:cIkYlH9rWM5DF0rEzMmlxdSnzL+MAAHogVaL1uSWll0"
+         ]
+        },
+        "collector": "SHA256:jwl1I8cXFAl20cWPXScz5d1urkd3RioH5xdYcU6f6yo"
+       }
+      }
+     }
+    }
+   ],
+   "known": true,
+   "writable": true,
+   "allowed": true,
+   "pulls": [],
+   "pullsKnown": true
+  }
+ },
+ "withNew": {
+  "status": 200,
+  "body": {
+   "mailboxes": [
+    {
+     "dir": "nato-landing",
+     "zone": "nato",
+     "program": "landing",
+     "name": "sftpgo-0",
+     "parts": {
+      "zone": {
+       "file": {
+        "part": "zone",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "limits_mb": {
+         "sirtap": 40000,
+         "cistest": 20000,
+         "nuevo": 10000
+        }
+       },
+       "rev": "2ea1c9dccbdf1f81260124dbd5923cf8d662d3f7",
+       "digest": "ea032876cad86a53e746b59a971c5c09c48b8b0e5d973c028e315891e3c295f9"
+      },
+      "sirtap": {
+       "file": {
+        "part": "sirtap",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "users": {
+         "app-orders": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFh app@core"
+          ]
+         },
+         "j.perez": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJi laptop@edge",
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2Nj desk@edge"
+          ]
+         },
+         "m.lang": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRk laptop@core"
+          ]
+         }
+        },
+        "channels": {
+         "orders": {
+          "quota_mb": 10000,
+          "keep_hours": 48,
+          "members": {
+           "app-orders": "r",
+           "j.perez": "w"
+          }
+         },
+         "drawings": {
+          "quota_mb": 8000,
+          "max_file_mb": 1024,
+          "members": {
+           "j.perez": "rw"
+          }
+         }
+        },
+        "archive": {
+         "public_key": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nexample\n-----END PGP PUBLIC KEY BLOCK-----",
+         "collector_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVl backup@sirtap",
+         "outbox_mb": 15000,
+         "keep_days": 1825,
+         "limit_gb": 100
+        }
+       },
+       "rev": "3b67e80acb3f6084e5b9e84d46ed1b83d36ddc08",
+       "digest": "8789bc2b5aad04d5ac187ca618dbc40d7727f1700180f41e1e927db5e46fbe85",
+       "fingerprints": {
+        "users": {
+         "app-orders": [
+          "SHA256:TGIk2D1DFZBKmjWssB2+Qdiona/OUK1TSuWAAHMK+n0"
+         ],
+         "j.perez": [
+          "SHA256:tY51GDtdgY+0w0jAi5adr0DjfLY3KB1G5pQLtXMQD38",
+          "SHA256:v9MV9GL69RgzQhR5ZxNVOjZFsGkPiVFHgTfdK9uIY58"
+         ],
+         "m.lang": [
+          "SHA256:49oSfI6i5dk2M7b16/wyxUxZ6Fd/DC8LvkZMLshAgrI"
+         ]
+        },
+        "collector": "SHA256:PsQx8FoCDC9xlSGr7lQhquiYQKnRROwgWo4o7trZh1g"
+       }
+      },
+      "cistest": {
+       "file": {
+        "part": "cistest",
+        "zone": "nato",
+        "program": "landing",
+        "name": "sftpgo-0",
+        "users": {
+         "trial": {
+          "keys": [
+           "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZm trial@edge"
+          ]
+         }
+        },
+        "channels": {
+         "exchange": {
+          "quota_mb": 4000,
+          "members": {
+           "trial": "rw"
+          }
+         }
+        },
+        "archive": {
+         "public_key": "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nexample\n-----END PGP PUBLIC KEY BLOCK-----",
+         "collector_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGdnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dnZ2dn backup@cistest",
+         "outbox_mb": 5000,
+         "keep_days": 365,
+         "limit_gb": 20
+        }
+       },
+       "rev": "cbff8f47b70ad6b47a350ea72084c5d3ac41d361",
+       "digest": "467b5cbcdb70676536085a047f19653eacfee04551cff723ea33c5e44e198f7a",
+       "fingerprints": {
+        "users": {
+         "trial": [
+          "SHA256:cIkYlH9rWM5DF0rEzMmlxdSnzL+MAAHogVaL1uSWll0"
+         ]
+        },
+        "collector": "SHA256:jwl1I8cXFAl20cWPXScz5d1urkd3RioH5xdYcU6f6yo"
+       }
+      }
+     }
+    }
+   ],
+   "known": true,
+   "writable": true,
+   "allowed": true,
+   "pulls": [],
+   "pullsKnown": true
+  }
+ }
+}

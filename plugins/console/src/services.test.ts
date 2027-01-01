@@ -57,6 +57,7 @@ describe('the services of the console', () => {
     ['/console/infrastructure', 'platform-status'],
     ['/console/infrastructure/vm/x', 'vms'],
     ['/console/infrastructure/clusters/a/b', 'clusters'],
+    ['/console/infrastructure/mailboxes/nato/landing/users', 'interconnection'],
     ['/console/infrastructure/platform/nato/sirtap', 'zones'],
     ['/console/clusters', 'clusters'],
     ['/console/clusters/x', 'cluster-status'],

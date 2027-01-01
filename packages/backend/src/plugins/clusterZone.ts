@@ -8,6 +8,8 @@
  * two (public, private) from a host before the five networks of a programme, five (public, common, private, admin,
  * backup) after. Nothing is added here: the console derives the ones not published yet from the zone block and vlan_base.
  */
+import { type ServerArchive, serverArchive, withoutTexts } from './mailboxArchive';
+import { type MailboxView, mailboxViews } from './mailboxView';
 
 type Raw = Record<string, any>;
 
@@ -56,6 +58,8 @@ export type ClusterServer = {
   adminCidrs?: string[]; operators?: string[]; keyFingerprint?: string;
   /** the operators with the fingerprint of the key the VM carries; missing from an older host */
   operatorKeys?: Array<{ name: string; fingerprint: string }>;
+  /** backup: how the archive of the SFTP mailbox of its programme is; missing while the server has not reported it */
+  archive?: ServerArchive;
 };
 /** The portal of a cluster, installed by the host from its list in git (configuration/portal.py of opennebula). */
 export type PortalState = 'none' | 'waiting' | 'installing' | 'installed' | 'failed';
@@ -167,6 +171,8 @@ export type ZoneView = {
   /** missing when the host is older than the gateways */
   gateways?: GatewayState[];
   inventory?: Inventory;
+  /** the SFTP mailboxes; missing from a host that does not have them switched on, or is older */
+  mailboxes?: MailboxView[];
   warnings: string[];
   host?: { name: string; cpus?: number; memoryGiB?: number; availableGiB?: number; supernet?: string; interfaces: Array<{ name: string; addresses: string[]; up: boolean }> };
   zones: Zone[];
@@ -249,6 +255,13 @@ function server(x: Raw | null | undefined): ClusterServer | undefined {
     ...(Array.isArray(x.operator_keys) ? { operatorKeys: list(x.operator_keys).map(k => ({ name: str(k.name), fingerprint: str(k.fingerprint) })) } : {}),
     ...(x.key_fingerprint ? { keyFingerprint: str(x.key_fingerprint) } : {}),
   };
+}
+
+/** A backup server, with the archive that it reports. */
+function backupServer(x: Raw | null | undefined): ClusterServer | undefined {
+  const seen = server(x);
+  const archive = serverArchive(x?.archive);
+  return seen && archive ? { ...seen, archive } : seen;
 }
 
 /** The policy of the cluster servers ([servers] of network.toml through the host view), or undefined from an older host. */
@@ -352,7 +365,7 @@ export function summariseZone(raw: Raw): ZoneView {
         return { name: program, id: str(p.id), status: str(p.status), ok: typeof p.ok === 'boolean' ? p.ok : null, kind: p.kind ? str(p.kind) : undefined, fqdn: p.fqdn || undefined, cluster, networks, securityGroups, vms: (p.vms ?? []).map(vm),
           // the cluster servers (only what a newer host publishes: nothing is added for an older one)
           ...(typeof p.vm_ca === 'boolean' ? { vmCa: p.vm_ca } : {}),
-          ...(p.servers && typeof p.servers === 'object' ? { servers: { core: server(p.servers.core), backup: server(p.servers.backup), jump: server(p.servers.jump), ids: server(p.servers.ids) } } : {}),
+          ...(p.servers && typeof p.servers === 'object' ? { servers: { core: server(p.servers.core), backup: backupServer(p.servers.backup), jump: server(p.servers.jump), ids: server(p.servers.ids) } } : {}),
           ...(Array.isArray(p.kept_disks) ? { keptDisks: p.kept_disks.map(disk) } : {}),
           ...(portal ? { portal } : {}),
         };
@@ -422,6 +435,7 @@ export function summariseZone(raw: Raw): ZoneView {
     consoleVms: cv && Array.isArray(cv.vms) ? { applied: cv.applied ? str(cv.applied) : undefined, vms: cv.vms as ConsoleVmStatus[] } : undefined,
     ...(Array.isArray(raw.gateways) ? { gateways: raw.gateways.filter((g: Raw) => g?.zone && g?.program && g?.traffic).map(gateway) } : {}),
     inventory: inventory(raw.inventory),
+    ...(Array.isArray(raw.mailboxes) ? { mailboxes: mailboxViews(raw.mailboxes) } : {}),
     warnings: (raw.warnings ?? []).map(str),
     host: h
       ? {
@@ -437,3 +451,12 @@ export function summariseZone(raw: Raw): ZoneView {
     drift,
   };
 }
+
+/** The view for who only reads: the same, without the text of the alerts of the archives. The view itself is not changed: it is shared. */
+export const zoneForReaders = (view: ZoneView): ZoneView => ({
+  ...view,
+  zones: view.zones.map(z => ({ ...z, programs: z.programs.map(p => {
+    const backup = p.servers?.backup;
+    return backup?.archive ? { ...p, servers: { ...p.servers, backup: { ...backup, archive: withoutTexts(backup.archive) } } } : p;
+  }) })),
+});

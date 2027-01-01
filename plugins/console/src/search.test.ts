@@ -37,6 +37,10 @@ describe('the search of the console', () => {
     expect(search(pages('en'), 'interconnection').filter(h => h.to === '/console/infrastructure/interconnection')).toHaveLength(1);
   });
 
+  it('finds the mailboxes of SFTP in Interconnection', () => {
+    for (const q of ['mailbox', 'buzón', 'buzon']) expect(search(pages('en'), q).map(h => h.to)).toContain('/console/infrastructure/interconnection');
+  });
+
   it('gives pages, then actions, then resources, five of each', () => {
     const docs = [...Array.from({ length: 9 }, (_, i) => doc(`x${i}`)), ...Array.from({ length: 9 }, (_, i) => ({ ...doc(`xa${i}`), kind: 'action' as const })), { ...doc('xp'), kind: 'page' as const }];
     expect(search(docs, 'x').map(h => h.kind)).toEqual(['page', ...Array(5).fill('action'), ...Array(5).fill('resource')]);
