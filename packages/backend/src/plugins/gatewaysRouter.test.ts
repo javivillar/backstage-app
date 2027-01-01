@@ -77,6 +77,21 @@ describe('/infra/gateways', () => {
     expect(res.body.gateways[0]).toMatchObject({ programmes: [{ name: 'cistest', target: '10.1.2.200' }], components: ['10.1.3.0/24'], vms: [{ name: 'vm-nato-landing-apisix-u2m-0', ip: '10.1.3.10' }], parts: { cistest: { text: text(FILE) } }, state: { published: 'd' }, latest: { pull: { number: 227 } } });
     expect(res.body.gateways[1].parts).toEqual({});
   });
+  it('leaves out what was deleted, and keeps what is declared or still has servers', async () => {
+    const none = { networks: [], vms: [] };
+    const view = summariseZone({ domain: 'x.io', zones: [
+      { name: 'occar', enabled: false, programs: [{ name: 'boxer', kind: 'programme', declared: false, ok: false, ...none }, { name: 'landing', kind: 'landing', declared: false, ok: false, ...none }] },
+      { name: 'nato', enabled: true, programs: [
+        { name: 'landing', kind: 'landing', declared: true, ok: false, ...none },
+        { name: 'cistest', kind: 'programme', declared: true, ok: true, ...none },
+        { name: 'old', kind: 'programme', declared: false, ok: false, ...none },
+        { name: 'integration', kind: 'integration', declared: false, ok: false, networks: [], vms: [{ id: 1, name: 'vm-nato-integration-apisix-u2m-0', state: 'RUNNING' }] },
+      ] },
+    ] });
+    const { gateways } = (await request(app({ readZone: async () => view })).get('/g')).body;
+    expect(gateways.map((g: { id: string }) => g.id)).toEqual(['nato-landing-u2m', 'nato-landing-m2m', 'nato-integration-u2m', 'nato-integration-m2m']);
+    expect(gateways[0].programmes).toEqual([{ name: 'cistest' }]);
+  });
   it('needs a session', async () => {
     const who = async () => { throw new Error('nobody'); };
     expect((await request(app({ who })).get('/g')).status).toBe(401);
