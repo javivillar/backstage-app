@@ -154,11 +154,9 @@ export const weakText = (g: Gateway, w: Weakening, t: T) => t(w.kind === 'parano
 /** The detections of a route in words: without data it says so, never "none". */
 export function dayText(d: Detections | undefined, r: Pick<RouteRow, 'part' | 'route'>, t: T): string {
   if (!d?.known) return t('gw.d.none');
-  const mine = d.rows.filter(x => x.part === r.part && x.route === r.route.id);
-  const count = mine.reduce((n, x) => n + x.count, 0);
-  if (!count) return t('gw.d.zero');
-  const blocked = mine.reduce((n, x) => n + x.blocked, 0);
-  return blocked ? t('gw.d.blocked', { n: blocked }) : t('gw.d.detected', { n: count });
+  const mine = d.totals.find(x => x.part === r.part && x.route === r.route.id);
+  if (!mine?.requests) return t(d.atLeast ? 'gw.d.none' : 'gw.d.zero');
+  return mine.blocked ? t('gw.d.blocked', { n: mine.blocked }) : t('gw.d.detected', { n: mine.requests });
 }
 
 const STEP: Record<Step, FlowNode['tone']> = { ok: 'good', wait: undefined, bad: 'bad', unknown: 'off' };

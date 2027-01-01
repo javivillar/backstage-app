@@ -33,8 +33,8 @@ export type GatewaysAnswer = { allowed: boolean; writable: boolean; domain?: str
 export type Weakening = { kind: 'mode' | 'paranoia' | 'clamav' | 'exception' | 'auth' | 'file'; part: string; route?: string; rule?: number };
 /** title: the one its pull request would have */
 export type CheckAnswer = { problems: Record<string, string[]>; weak: Weakening[]; title?: string };
-export type Detection = { part: string; route: string; rule: number; target: string; message: string; count: number; blocked: number; clients: string[] };
-export type Detections = { known: false; why: 'not-configured' | 'unreachable' } | { known: true; since: string; rows: Detection[] };
+export type Detection = { part: string; route: string; rule: number; target: string; message: string; count: number; blocked: number };
+export type Detections = { known: false; why: 'not-configured' | 'unreachable' | 'silent' } | { known: true; since: string; rows: Detection[]; /** each request once, whatever the rules that saw it */ totals: Array<{ part: string; route: string; requests: number; blocked: number }>; /** there may be more */ atLeast?: true };
 
 export const GATEWAYS = '/console/infrastructure/gateways';
 export const DEFAULT_POLICY: Policy = { mode: 'DetectionOnly', paranoia: 1, body_kb: 1024, max_args: 1000 };

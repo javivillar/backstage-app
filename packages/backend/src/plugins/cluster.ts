@@ -9,6 +9,7 @@ import { type ActionRecord, ArgoClient, type ArgoInstance, mayAct, NAME, ownsEnt
 import { summariseZone, zoneForReaders, type ZoneView } from './clusterZone';
 import { cancelHandler, PullReader, pullsHandler } from './consolePulls';
 import { type ComponentRequest, componentName, type ConsolePull, GitHubFiles, ReadOnlyError, platformRefusal, refuse, refuseComponent, type VmPolicy, type VmRequest, vmFileName, workspaceState } from './clusterVms';
+import { detectionReader } from './gatewayDetections';
 import { gatewaysRouter } from './gatewaysRouter';
 import { actionRequest, addSegregation, type ClusterFile, clusterFileName, deleteCluster, refuseCluster, removeSegregation, scaleCluster, segregationNetworks, segregationPullText } from './clusterInfra';
 import { askPortal, portalListsIn, readPortals } from './clusterPortal';
@@ -326,6 +327,7 @@ export default createBackendPlugin({
             return { user, admin };
           },
           record: (user, target, pull) => record({ at: new Date().toISOString(), user, action: 'change the gateways', target, result: 'done', message: `pull request #${pull}` }),
+          detections: detectionReader(zone => wazuhReader(config, zone, logger)),
         }));
         // an OpenPGP key of a mailbox may have 64 KiB: this one comes first, and what it read is not read again
         router.use('/infra/mailboxes', express.json({ limit: '128kb' }));

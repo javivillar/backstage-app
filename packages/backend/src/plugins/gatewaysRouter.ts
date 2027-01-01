@@ -8,13 +8,9 @@ import { kindOf } from './clusterInfra';
 import type { FileChange, GitHubFiles } from './clusterVms';
 import { ReadOnlyError } from './clusterVms';
 import type { GatewayState, ZoneView } from './clusterZone';
+import type { DetectionReader, Detections } from './gatewayDetections';
 import { describe as describeChanges, gatewayBody, gatewayId, gatewaySlug, gatewayTitle, type GatewayFile, type GatewayFiles, type Traffic, TRAFFICS, weakened, type Weakening, withRedirect } from './gatewaysModel';
 import { checkFile, clashes, type Facts, type GatewayPolicy, type Rules } from './gatewayRules';
-
-export type Detection = { part: string; route: string; rule: number; target: string; message: string; count: number; blocked: number; clients: string[] };
-/** why there is no data: nobody configured a Wazuh for the zone, or it does not answer. Never told as "no attacks" */
-export type Detections = { known: false; why: 'not-configured' | 'unreachable' } | { known: true; since: string; rows: Detection[] };
-export type DetectionReader = (g: { zone: string; program: string; traffic: Traffic }, days: number) => Promise<Detections>;
 
 export type GatewayView = {
   id: string; zone: string; program: string; traffic: Traffic;
@@ -298,7 +294,8 @@ export function gatewaysRouter(o: GatewaysOptions): Router {
   router.get('/:id/detections', answer(async req => {
     const { g } = await find(req.params.id);
     if (!o.detections) return { known: false, why: 'not-configured' } satisfies Detections;
-    return o.detections(g, req.query.days === '7' ? 7 : 1).catch((): Detections => ({ known: false, why: 'unreachable' }));
+    const files = parsed(Object.fromEntries(Object.entries(await readParts(g.id)).map(([p, x]) => [p, x.text])));
+    return o.detections(g, req.query.days === '7' ? 7 : 1, files).catch((): Detections => ({ known: false, why: 'unreachable' }));
   }));
 
   return router;

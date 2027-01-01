@@ -157,6 +157,8 @@ export const GATEWAYS_TEXT: Messages = {
   'gw.c.fromWazuh': { en: 'From Wazuh', es: 'De Wazuh' },
   'gw.c.noData': { en: 'There is no data', es: 'No hay datos' },
   'gw.c.noData.not-configured': { en: 'This page is not connected to the Wazuh of this zone yet. It does not mean there are no attacks.', es: 'Esta página aún no está conectada al Wazuh de esta zona. No quiere decir que no haya ataques.' },
+  'gw.c.noData.silent': { en: 'The Wazuh of this zone has heard nothing from this gateway in that time. It does not mean there are no attacks.', es: 'El Wazuh de esta zona no ha recibido nada de esta pasarela en ese tiempo. No quiere decir que no haya ataques.' },
+  'gw.c.atLeast': { en: 'There may be more: Wazuh does not have, or does not give, all of them.', es: 'Puede haber más: Wazuh no las tiene, o no las da, todas.' },
   'gw.c.noData.unreachable': { en: 'The Wazuh of this zone does not answer. It does not mean there are no attacks.', es: 'El Wazuh de esta zona no responde. No quiere decir que no haya ataques.' },
   'gw.c.noDetections': { en: 'None.', es: 'Ninguna.' },
   'gw.c.rule': { en: 'Rule', es: 'Regla' },

@@ -343,13 +343,16 @@ export const BlockFormPage = ({ gw }: P) => {
   if (!row || modeOf(gw.next, row.part, row.route) === 'On') return <Gone gw={gw} />;
   const { id } = row.route;
   const found = data?.known ? data.rows.filter(d => d.part === row.part && d.route === id && !exceptionsOf(row.route).some(x => x.rule === d.rule && (!x.target || x.target === d.target))) : [];
+  // one request may be in several rules: never more than the ones of the route
+  const all = data?.known ? data.totals.find(x => x.part === row.part && x.route === id)?.requests ?? 0 : 0;
+  const would = Math.min(all, found.reduce((n, d) => n + d.count, 0));
   const why = data?.known === false ? t(`gw.c.noData.${data.why}`) : t('gw.fb.quiet');
   return (
     <FormFrame g={gw.g} title={t('gw.c.blockId', { id })} sub={t('gw.fb.sub')} {...c} onAdd={enter(gw, e)} onLeave={leave(gw)}>
       <Box className="wide">
         {found.length > 0 && (
           <>
-            <Typography variant="h6" component="h3">{t('gw.fb.would', { n: found.reduce((n, d) => n + d.count, 0) })}</Typography>
+            <Typography variant="h6" component="h3">{t('gw.fb.would', { n: would })}</Typography>
             <Table
               head={[t('gw.c.rule'), t('gw.c.where'), t('gw.c.requests'), t('gw.r.actions')]}
               rows={found.map(d => [
@@ -363,6 +366,7 @@ export const BlockFormPage = ({ gw }: P) => {
             />
           </>
         )}
+        {data?.known && data.atLeast && <Typography color="text.secondary" sx={{ my: 1 }}>{t('gw.c.atLeast')}</Typography>}
         {!loading && !found.length && <Banner tone="warn"><b>{t('gw.fb.unknown')}.</b> {why}</Banner>}
       </Box>
       <Tick label={t('gw.fb.ok')} hint={t('gw.fb.okHint')} value={seen} onChange={setSeen} />

@@ -185,7 +185,8 @@ const DetectionsCard = ({ gw, day }: Seen) => {
   return (
     <Section title={t('gw.c.detections')} meta={day?.known ? t('gw.c.fromWazuh') : undefined}>
       {!day?.known && <EmptyState title={t('gw.c.noData')}>{day && t(`gw.c.noData.${day.why}`)}</EmptyState>}
-      {day?.known && !list.length && <Typography color="text.secondary">{t('gw.c.noDetections')}</Typography>}
+      {day?.known && !list.length && !day.atLeast && <Typography color="text.secondary">{t('gw.c.noDetections')}</Typography>}
+      {day?.known && day.atLeast && <Typography color="text.secondary" sx={{ mb: 1 }}>{t('gw.c.atLeast')}</Typography>}
       {list.length > 0 && (
         <Table
           head={[t('gw.c.rule'), t('gw.r.route'), t('gw.c.where'), t('gw.c.requests'), ...(gw.can ? [t('gw.r.actions')] : [])]}

@@ -37,11 +37,11 @@ export const effectiveMode = (files: GatewayFiles, part: string, r: GatewayRoute
 export type Weakening = { kind: 'mode' | 'paranoia' | 'clamav' | 'exception' | 'auth' | 'file'; part: string; route?: string; rule?: number };
 
 const strings = (...v: unknown[]) => v.flat().filter((x): x is string => typeof x === 'string');
-const matchOf = (r: GatewayRoute) => ({ on: r.status !== 0, hosts: strings(r.host, r.hosts), paths: strings(r.uri, r.uris), methods: strings(r.methods), priority: Number(r.priority) || 0 });
+export const matchOf = (r: GatewayRoute) => ({ on: r.status !== 0, hosts: strings(r.host, r.hosts), paths: strings(r.uri, r.uris), methods: strings(r.methods), priority: Number(r.priority) || 0 });
 type Match = ReturnType<typeof matchOf>;
-const hostMeets = (a: string, b: string) => a === b || (a.startsWith('*.') && b.endsWith(a.slice(1))) || (b.startsWith('*.') && a.endsWith(b.slice(1)));
+export const hostMeets = (a: string, b: string) => a === b || (a.startsWith('*.') && b.endsWith(a.slice(1))) || (b.startsWith('*.') && a.endsWith(b.slice(1)));
 /** every request of path b is of path a too; a path that ends in * is a prefix */
-const covers = (a: string, b: string) => (a.endsWith('*') ? b.replace(/\*$/, '').startsWith(a.slice(0, -1)) : a === b);
+export const covers = (a: string, b: string) => (a.endsWith('*') ? b.replace(/\*$/, '').startsWith(a.slice(0, -1)) : a === b);
 /** no hosts or no methods are all of them */
 const meets = (a: Match, b: Match) =>
   a.on && b.on &&
