@@ -216,3 +216,19 @@ describe('the images of its project of Harbor', () => {
     expect(asked).toHaveLength(1);
   });
 });
+
+describe('looking at the repository of a team', () => {
+  const at = (url: string, path = 'deploy') => `/repository?${new URLSearchParams({ url, path, format: 'yaml', stages: 'dev' })}`;
+
+  it('answers who can ask for a managed namespace, and only about the hosts of the teams', async () => {
+    const call = await start(TEAM);
+    expect((await call('GET', at('https://gitlab.x/apps/inventory'))).body).toEqual({ checked: false, why: 'host' });
+    for (const bad of [at('https://github.com/o/r'), at('https://gitlab.x/apps/inventory', '../x'), at('http://gitlab.x/a'), '/repository']) expect((await call('GET', bad)).status).toBe(400);
+    expect((await call('GET', at('https://gitlab.x/apps/inventory'), undefined, false)).status).toBe(401);
+  });
+
+  it('refuses who has no team', async () => {
+    const call = await start([]);
+    expect((await call('GET', at('https://gitlab.x/apps/inventory'))).status).toBe(403);
+  });
+});

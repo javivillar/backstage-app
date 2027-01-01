@@ -47,18 +47,24 @@ jobs:
           yarn --cwd packages/backend test src/plugins/clusterInfra src/plugins/clusterVms src/plugins/clusterZone
           yarn --cwd plugins/console test src/interconnection src/components/clusterArchModel src/components/Interconnection src/components/InfraPages src/components/ClusterOverviewPage
 
+      - name: Test the administration of the gateways and its rules, the same as the host
+        run: |
+          yarn --cwd packages/backend test src/plugins/gateway
+          yarn --cwd plugins/console test src/gateways src/components/gateways
+
       - name: Test the servers and the portal of a cluster, and what a portal that only reads refuses
         run: |
-          yarn --cwd packages/backend test src/plugins/clusterServers src/plugins/clusterPortal src/plugins/consolePulls src/plugins/platformReadOnly
-          yarn --cwd plugins/console test src/components/ClusterServers src/components/ClusterPortalTab
+          yarn --cwd packages/backend test src/plugins/clusterServers src/plugins/serverConfig src/plugins/jumpLists src/plugins/clusterPortal src/plugins/consolePulls src/plugins/platformReadOnly
+          yarn --cwd plugins/console test src/components/ClusterServers src/components/serversAdmin src/backupAdmin src/clusterServersAdmin src/components/ClusterPortalTab
           yarn --cwd plugins/datahub-backend test src/vocabularyRequest
 
-      - name: Test the secrets tab of an application
+      - name: Test the secrets tab of an application, the changes and the SFTP mailboxes
         run: |
+          yarn --cwd plugins/mailbox-common test
           yarn --cwd packages/backend test src/plugins/appSecretsModel
           yarn --cwd plugins/console test src/appSecrets
-          yarn --cwd packages/backend test src/plugins/changesModel
-          yarn --cwd plugins/console test src/changes.test
+          yarn --cwd packages/backend test src/plugins/changesModel src/plugins/mailbox src/plugins/wazuhReader
+          yarn --cwd plugins/console test src/changes.test src/post.test src/mailbox src/components/mailbox src/messages/mailbox
 
       - name: Test Platform as a Service, its form, its file and its SBOM
         run: |

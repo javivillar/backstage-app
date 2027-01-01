@@ -39,7 +39,7 @@ access-administration access-requests control-evidence roles-permissions`
   .map(p => `/console/${p}`)
   .concat('/console');
 /** the pages that came after the old menu */
-const NEW = ['/console/infrastructure/servers-admin', '/console/cluster/servers', '/console/paas', '/console/paas/new', '/console/ide'];
+const NEW = ['/console/infrastructure/servers-admin', '/console/infrastructure/gateways', '/console/cluster/servers', '/console/paas', '/console/paas/new', '/console/ide'];
 
 describe('the services of the console', () => {
   it.each(OLD_MENU)('keeps %s, once', path => {
@@ -57,6 +57,7 @@ describe('the services of the console', () => {
     ['/console/infrastructure', 'platform-status'],
     ['/console/infrastructure/vm/x', 'vms'],
     ['/console/infrastructure/clusters/a/b', 'clusters'],
+    ['/console/infrastructure/mailboxes/nato/landing/users', 'interconnection'],
     ['/console/infrastructure/platform/nato/sirtap', 'zones'],
     ['/console/clusters', 'clusters'],
     ['/console/clusters/x', 'cluster-status'],

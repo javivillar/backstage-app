@@ -36,6 +36,11 @@ export type ImageRepository = { name: string; versions: ImageVersion[]; more: bo
 /** The project of Harbor of an application (packages/backend managedNamespacesImages.ts). */
 export type ProjectImages = { available: boolean; reason?: string; url?: string; repositories: ImageRepository[] };
 
+/** Whether the repository has the folder of each stage (packages/backend managedNamespacesRepository.ts). */
+export type RepositoryCheck =
+  | { checked: true; stages: Partial<Record<Stage, 'ok' | 'missing' | 'empty'>>; others: Stage[] }
+  | { checked: false; why: 'host' | 'unreadable' | 'failed' };
+
 /** A refusal of the backend, with what is wrong by field when it is about the form. */
 export class PaasError extends Error {
   constructor(message: string, readonly status: number, readonly fields: Record<string, string> = {}) {
@@ -79,6 +84,31 @@ export function usePaas<T>(path: string | undefined): Loaded<T> & { reload: () =
     };
   }, [call, path, asked]);
   return { ...state, reload: useCallback(() => setAsked(n => n + 1), []) };
+}
+
+/**
+ * Looks at the repository when what is written has stopped changing. asked undefined: nothing to look at. An answer is only
+ * given for what is written now; when the portal cannot say, it is as a repository that could not be looked at.
+ */
+export function useRepositoryCheck(asked: Pick<Form, 'repository' | 'path' | 'format' | 'stages'> | undefined, wait = 700): { loading: boolean; check?: RepositoryCheck } {
+  const call = usePaasCall();
+  const query = asked && new URLSearchParams({ url: asked.repository.trim(), path: asked.path.trim(), format: asked.format, stages: asked.stages.join(',') }).toString();
+  const [state, setState] = useState<{ query?: string; check?: RepositoryCheck }>({});
+  useEffect(() => {
+    if (!query) return undefined;
+    let alive = true;
+    const timer = setTimeout(() => {
+      call<RepositoryCheck>('GET', `/repository?${query}`).then(
+        check => alive && setState({ query, check }),
+        () => alive && setState({ query, check: { checked: false, why: 'failed' } }),
+      );
+    }, wait);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [call, query, wait]);
+  return { loading: Boolean(query) && state.query !== query, check: query && state.query === query ? state.check : undefined };
 }
 
 /** Whether each image has its SBOM in the registry; an image that could not be asked about is not in the answer. */

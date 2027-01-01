@@ -8,6 +8,8 @@
  * two (public, private) from a host before the five networks of a programme, five (public, common, private, admin,
  * backup) after. Nothing is added here: the console derives the ones not published yet from the zone block and vlan_base.
  */
+import { type ServerArchive, serverArchive, withoutTexts } from './mailboxArchive';
+import { type MailboxView, mailboxViews } from './mailboxView';
 
 type Raw = Record<string, any>;
 
@@ -58,6 +60,8 @@ export type ClusterServer = {
   operatorKeys?: Array<{ name: string; fingerprint: string }>;
   /** backup: what the server says it applied and has; missing until it reports (its image is older, or it has just started) */
   config?: ServerConfigState;
+  /** backup: how the archive of the SFTP mailbox of its programme is; missing while the server has not reported it */
+  archive?: ServerArchive;
 };
 export type BucketState = {
   name: string; lock: string; vault: boolean; identity: boolean; objects?: number; bytes?: number; lastWrite?: string; lastGeneration?: string;
@@ -155,6 +159,15 @@ export type Inventory = {
   backupJobs: Array<{ id: string; name: string; vms: string[]; keepLast?: string; mode?: string; datastore?: string; last?: string; schedule: string[]; outdated: number; errors: number }>;
   vmBackups: Array<{ vm: string; id: string; job?: string; count: number; last?: string; persistentDisks: number }>;
 };
+/** What the VM of a gateway last told the host: the digest it works with, how its last change went, its WAF. */
+export type GatewayReport = { vm: string; applied: string; result: string; waf: string; detail: string; address?: string; at?: string };
+/** An APISIX gateway as the host has it: the digest of each file in git and as published, and why one was refused. */
+export type GatewayState = {
+  zone: string; program: string; traffic: string; published?: string; served?: string; withdrawn: boolean;
+  parts: Record<string, { git?: string; published?: string; problems: string[] }>;
+  vms: GatewayReport[];
+};
+
 export type ZoneView = {
   generated?: string;
   /** false: OpenNebula did not answer the host this time, so what is missing may exist */
@@ -172,7 +185,11 @@ export type ZoneView = {
   /** what a cluster server may be; missing when the host is older than the cluster servers */
   servers?: { policy: Partial<Record<ServerKind, ServerPolicy>> };
   consoleVms?: { applied?: string; vms: ConsoleVmStatus[] };
+  /** missing when the host is older than the gateways */
+  gateways?: GatewayState[];
   inventory?: Inventory;
+  /** the SFTP mailboxes; missing from a host that does not have them switched on, or is older */
+  mailboxes?: MailboxView[];
   warnings: string[];
   host?: { name: string; cpus?: number; memoryGiB?: number; availableGiB?: number; supernet?: string; interfaces: Array<{ name: string; addresses: string[]; up: boolean }> };
   zones: Zone[];
@@ -275,6 +292,13 @@ function server(x: Raw | null | undefined): ClusterServer | undefined {
   };
 }
 
+/** A backup server, with the archive that it reports. */
+function backupServer(x: Raw | null | undefined): ClusterServer | undefined {
+  const seen = server(x);
+  const archive = serverArchive(x?.archive);
+  return seen && archive ? { ...seen, archive } : seen;
+}
+
 /** The policy of the cluster servers ([servers] of network.toml through the host view), or undefined from an older host. */
 function serversPolicy(raw: Raw | undefined | null): ZoneView['servers'] {
   const p = raw?.policy;
@@ -335,6 +359,17 @@ export function inventory(raw: Raw | undefined | null): Inventory | undefined {
   };
 }
 
+const gateway = (g: Raw): GatewayState => ({
+  zone: str(g.zone),
+  program: str(g.program),
+  traffic: str(g.traffic),
+  published: g.published ? str(g.published) : undefined,
+  ...(g.served ? { served: str(g.served) } : {}),
+  withdrawn: g.withdrawn === true,
+  parts: Object.fromEntries(Object.entries((g.parts ?? {}) as Record<string, Raw>).map(([name, p]) => [name, { git: p?.git ? str(p.git) : undefined, published: p?.published ? str(p.published) : undefined, problems: Array.isArray(p?.problems) ? p.problems.map(str) : [] }])),
+  vms: (Array.isArray(g.vms) ? g.vms : []).map((v: Raw) => ({ vm: str(v.vm), applied: str(v.applied), result: str(v.result), waf: str(v.waf), detail: str(v.detail), address: v.address ? str(v.address) : undefined, at: v.at ? str(v.at) : undefined })),
+});
+
 export function summariseZone(raw: Raw): ZoneView {
   const drift: DriftItem[] = [];
   const zones: Zone[] = (raw.zones ?? [])
@@ -365,7 +400,7 @@ export function summariseZone(raw: Raw): ZoneView {
         return { name: program, id: str(p.id), status: str(p.status), ok: typeof p.ok === 'boolean' ? p.ok : null, kind: p.kind ? str(p.kind) : undefined, fqdn: p.fqdn || undefined, cluster, networks, securityGroups, vms: (p.vms ?? []).map(vm),
           // the cluster servers (only what a newer host publishes: nothing is added for an older one)
           ...(typeof p.vm_ca === 'boolean' ? { vmCa: p.vm_ca } : {}),
-          ...(p.servers && typeof p.servers === 'object' ? { servers: { core: server(p.servers.core), backup: server(p.servers.backup), jump: server(p.servers.jump), ids: server(p.servers.ids) } } : {}),
+          ...(p.servers && typeof p.servers === 'object' ? { servers: { core: server(p.servers.core), backup: backupServer(p.servers.backup), jump: server(p.servers.jump), ids: server(p.servers.ids) } } : {}),
           ...(Array.isArray(p.kept_disks) ? { keptDisks: p.kept_disks.map(disk) } : {}),
           ...(portal ? { portal } : {}),
         };
@@ -433,7 +468,9 @@ export function summariseZone(raw: Raw): ZoneView {
     reconcile: rc ? { started: rc.started, finished: rc.finished, error: rc.error ?? null, segregation: rc.segregation ?? null, clusters: Array.isArray(rc.clusters) ? rc.clusters : [], ...(Array.isArray(rc.servers) ? { servers: rc.servers } : {}), actions: Array.isArray(rc.actions) ? rc.actions : [] } : undefined,
     servers: serversPolicy(raw.servers),
     consoleVms: cv && Array.isArray(cv.vms) ? { applied: cv.applied ? str(cv.applied) : undefined, vms: cv.vms as ConsoleVmStatus[] } : undefined,
+    ...(Array.isArray(raw.gateways) ? { gateways: raw.gateways.filter((g: Raw) => g?.zone && g?.program && g?.traffic).map(gateway) } : {}),
     inventory: inventory(raw.inventory),
+    ...(Array.isArray(raw.mailboxes) ? { mailboxes: mailboxViews(raw.mailboxes) } : {}),
     warnings: (raw.warnings ?? []).map(str),
     host: h
       ? {
@@ -449,3 +486,24 @@ export function summariseZone(raw: Raw): ZoneView {
     drift,
   };
 }
+
+/** Which alert it is, without its text. */
+const alertCode = (text: string) => /^ALERT [a-z][a-z-]{0,39}(?= |$)/.exec(text)?.[0] ?? 'ALERT';
+
+/**
+ * The view for who only reads: the same, without the texts of a backup server (withoutTexts). The alerts of its report also
+ * have the ones of the archives. The view itself is not changed: it is shared.
+ */
+export const zoneForReaders = (view: ZoneView): ZoneView => ({
+  ...view,
+  zones: view.zones.map(z => ({ ...z, programs: z.programs.map(p => {
+    const backup = p.servers?.backup;
+    if (!backup?.archive && !backup?.config) return p;
+    const { archive, config } = backup;
+    return { ...p, servers: { ...p.servers, backup: {
+      ...backup,
+      ...(archive ? { archive: withoutTexts(archive) } : {}),
+      ...(config ? { config: { ...config, detail: '', alerts: config.alerts.map(alertCode) } } : {}),
+    } } };
+  }) })),
+});

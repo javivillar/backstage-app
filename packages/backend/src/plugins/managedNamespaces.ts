@@ -8,6 +8,7 @@
  *   PUT  /api/managed-namespaces/app/:name        the form and its version -> {pull, changes[]}; 409 when the file is another now
  *   GET  /api/managed-namespaces/app/:name/state  {name, title, steps[], stages[], pull?}
  *   GET  /api/managed-namespaces/app/:name/images {available, reason?, url?, repositories[]}: its project of Harbor (managedNamespacesImages.ts)
+ *   GET  /api/managed-namespaces/repository?url=&path=&format=&stages= {checked, stages, others} or {checked: false, why}: a warning for the form (managedNamespacesRepository.ts)
  *   GET  /api/managed-namespaces/images?entity= {available, images[]}: what a stage runs (users, and the scorecard)
  *   GET  /api/managed-namespaces/pulls          {pulls}, and POST /pulls/:number/cancel (consolePulls.ts)
  *
@@ -32,8 +33,9 @@ import Router from 'express-promise-router';
 import { mayAct, ownsEntity } from './clusterActions';
 import { GitHubFiles, platformRefusal, ReadOnlyError } from './clusterVms';
 import { cancelHandler, PullReader, pullsHandler } from './consolePulls';
-import { appPath, BRANCHES, branchOf, branchPrefix, changeFile, changeText, clustersOf, fileOf, formOf, FormError, NAME, NotManaged, readForm, requestText, RESERVED, SIZES } from './managedNamespacesModel';
+import { appPath, BRANCHES, branchOf, branchPrefix, changeFile, changeText, clustersOf, fileOf, FOLDER, formOf, FormError, NAME, NotManaged, readForm, REPOSITORY, requestText, RESERVED, SIZES, STAGES } from './managedNamespacesModel';
 import { ProjectReader } from './managedNamespacesImages';
+import { checkRepository } from './managedNamespacesRepository';
 import { type App, appsOf, closedOf, DELIVERY, imagesOf, isManaged, MANAGED, quotaOf, readyOf, type StageState, stepsOf } from './managedNamespacesView';
 
 const items = (r: unknown): any[] => (r as { items?: any[] })?.items ?? [];
@@ -246,6 +248,21 @@ export default createBackendPlugin({
             pulls.forget();
             logger.info(`managed-namespaces: ${asked.name} asked for by ${w.user}: pull request #${pull.number}`);
             res.json({ pull, name: asked.name });
+          } catch (e) {
+            failed(res, e);
+          }
+        });
+
+        router.get('/repository', async (req, res) => {
+          try {
+            const w = await asks(req);
+            const [url, path, format, stages] = ['url', 'path', 'format', 'stages'].map(k => (typeof req.query[k] === 'string' ? (req.query[k] as string).trim() : ''));
+            const host = REPOSITORY.exec(url)?.[1]?.toLowerCase();
+            // only where the repositories of the teams may be: this portal is not a way to look at any address
+            if (!host || url.includes('..') || !hosts.some(h => h.toLowerCase() === host) || !FOLDER.test(path) || path.includes('..')) throw new Refused('That is not a repository and a folder of a team.', 400);
+            const team = (await catalog.getEntities({ filter: { kind: 'Group' }, fields: ['kind', 'metadata'] }, { credentials: w.credentials })).items.some(g => ownsEntity(w.refs, g.metadata.name));
+            if (!w.may && !team) throw new Refused('Only who can ask for a managed namespace may see this.', 403);
+            res.json(await checkRepository({ repository: url, path, format, stages: STAGES.filter(s => stages.split(',').includes(s)) }, token));
           } catch (e) {
             failed(res, e);
           }
