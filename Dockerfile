@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
 # The image of Backstage on Docker Hardened Images: Debian 13, no shell, no compilers, no apt or npm, uid 65532.
 # Built on the host by scripts/release.sh from the copies of these bases in Harbor (dhi.io asks for a login).
-ARG NODE_DEV=dhi.io/node:24-debian13-dev@sha256:a2a862e09c1ca798a778cc08be2c80bf780badf74c85597bba18a38dc7191aec
+ARG NODE_DEV=dhi.io/node:24-debian13-dev@sha256:110615b414375898c45cad1c8662229fcf927c5a2616a8dd423d2add2f2b2bab
 ARG NODE=dhi.io/node:24-debian13@sha256:8fcb9970d5e80d20ba1c30dd09f3d5d1fd373d6e61d21f7bd8f81cc275010ffb
 # the final image: Python (mkdocs of TechDocs) has every library that the binary of Node needs, not the other way round
-ARG BASE=dhi.io/python:3.15-debian13@sha256:50f649ec1daf691d8e6d4717fa99fc73424fa2ded099817f1de431b364108832
+ARG BASE=dhi.io/python:3.15-debian13@sha256:b4f7d664c50bffe12d36d597ad8e8ac4e61c51926236b2cfa3a8a6d8e4bdf789
 
 # Stage 1 - only the package.json files, so that the install is cached until one changes
 FROM ${NODE_DEV} AS packages
