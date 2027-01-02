@@ -247,6 +247,7 @@ export const ClientFormPage = ({ gw }: P) => {
           <Typography variant="caption" color="text.secondary" component="p">{t('gw.fc.secret')}</Typography>
         </Box>
       )}
+      <Typography className="wide" variant="body2" component="p">{t(kc ? 'gw.fc.trust' : 'gw.fc.trustOwn')}</Typography>
     </FormFrame>
   );
 };

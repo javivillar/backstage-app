@@ -393,6 +393,8 @@ export const GATEWAYS_TEXT: Messages = {
   'gw.fc.kind': { en: 'Client', es: 'Cliente' },
   'gw.fc.kindWhat': { en: 'Confidential, with a service account and no sign-in of people', es: 'Confidencial, con cuenta de servicio y sin inicio de sesión de personas' },
   'gw.fc.claim': { en: 'Claim of the token', es: 'Dato del token' },
+  'gw.fc.trust': { en: 'If the application checks the token itself, as those of our frameworks do, it must also trust this client of Keycloak. Until then it answers 401 although the gateway lets it in.', es: 'Si la aplicación comprueba el token por su cuenta, como las de nuestros frameworks, también tiene que confiar en este cliente de Keycloak. Hasta entonces responde 401 aunque la pasarela lo deje pasar.' },
+  'gw.fc.trustOwn': { en: 'An application that checks the token itself, as those of our frameworks do, does not accept these tokens: for those, use a client of Keycloak.', es: 'Una aplicación que comprueba el token por su cuenta, como las de nuestros frameworks, no acepta estos tokens: para esas, usa un cliente de Keycloak.' },
   'gw.fc.secret': { en: 'The password of the client stays in Keycloak and in the system that calls. It is not written here.', es: 'La contraseña del cliente se queda en Keycloak y en el sistema que llama. Aquí no se escribe.' },
   'gw.k.client': { en: 'The name has lower case letters, digits and hyphens', es: 'El nombre tiene minúsculas, números y guiones' },
   'gw.k.clientFree': { en: 'The name is not repeated in the gateway', es: 'El nombre no se repite en la pasarela' },
