@@ -119,6 +119,7 @@ type ArgoAppRaw = {
   status?: {
     sync?: { status?: string; revision?: string };
     health?: { status?: string };
+    summary?: { images?: string[] };
     history?: Array<{ id: number; revision?: string; deployedAt?: string; deployStartedAt?: string; initiatedBy?: { username?: string; automated?: boolean } }>;
     operationState?: { phase?: string; message?: string; finishedAt?: string };
     resources?: Array<{ kind: string; name: string; namespace?: string; status?: string; health?: { status?: string } }>;
@@ -132,6 +133,8 @@ export type ArgoAppView = {
   sync?: string;
   revision?: string;
   health?: string;
+  /** the images its workloads ask for */
+  images?: string[];
   operation?: { phase?: string; message?: string; finishedAt?: string };
   history: Array<{ id: number; revision?: string; deployedAt?: string; took?: number; by?: string }>;
   resources: Array<{ kind: string; name: string; namespace?: string; sync?: string; health?: string }>;
@@ -148,6 +151,7 @@ export function argoAppView(a: ArgoAppRaw): ArgoAppView {
     sync: st.sync?.status,
     revision: st.sync?.revision,
     health: st.health?.status,
+    ...(st.summary?.images ? { images: st.summary.images } : {}),
     operation: st.operationState ? { phase: st.operationState.phase, message: st.operationState.message?.slice(0, 300), finishedAt: st.operationState.finishedAt } : undefined,
     history: [...(st.history ?? [])]
       .reverse()

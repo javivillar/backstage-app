@@ -25,6 +25,7 @@ describe('what a pull request changes', () => {
     expect(classify('services', pull({ headRefName: 'console/datacopy-petshop-oneke--mx1o58nh', paths: ['protection-requests/nato-sirtap/a.yaml'] }))).toEqual({ scopes: ['portal'], kind: 'copy', via: 'datacopy', affects: ['petshop-oneke'] });
     expect(classify('services', pull({ headRefName: 'console/org-customer-example-customer-mwhve1ab', paths: ['catalog/organisations/example-customer/customer.yaml'] }))).toMatchObject({ scopes: ['portal'], kind: 'businessModel', via: 'organisation', affects: ['example-customer'] });
     expect(classify('services', pull({ headRefName: 'promote-personnelsecurity-dev-81fb109', paths: ['bootstrap/app-of-apps/values.yaml'] }))).toMatchObject({ scopes: ['portal', 'cluster'], kind: 'promotion', affects: ['personnelsecurity-dev'] });
+    expect(classify('services', pull({ headRefName: 'console/deploy-my-pets.dev-mwi5qihm', paths: ['bootstrap/app-of-apps/apps/my-pets.yaml'] }))).toMatchObject({ scopes: ['portal', 'cluster'], kind: 'promotion', via: 'promote', affects: ['my-pets-dev'] });
     expect(classify('services', pull({ headRefName: 'console/vm-del-nato-sirtap-javi-mwi5qihm', paths: ['charts/console-vms-oneke/vms/a.yaml'] }))).toMatchObject({ scopes: ['platform', 'cluster'], kind: 'vm', affects: ['nato-sirtap-javi'] });
   });
   it('takes a change of a chart written by hand as a change of the cluster', () => {
