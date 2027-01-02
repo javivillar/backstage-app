@@ -97,7 +97,7 @@ export async function createManagedProject(
   config: Config,
   caller: CallerInfo,
   displayName: string,
-): Promise<ApProject> {
+): Promise<{ project: ApProject; accessAsked: boolean }> {
   const slug = slugify(displayName);
   if (!slug) throw new Error('The project name must contain at least one letter or digit');
   const externalId = buildExternalId(caller.username, slug);
@@ -110,7 +110,7 @@ export async function createManagedProject(
   }
 
   const person = await getKeycloakPerson(config, caller.username);
-  await ensureAccessGroup(config, person);
+  const access = await ensureAccessGroup(config, person, caller.username);
 
   const project = await apJson<ApProject>(config, '/v1/projects', {
     method: 'POST',
@@ -123,7 +123,7 @@ export async function createManagedProject(
     await apFetch(config, `/v1/projects/${project.id}`, { method: 'DELETE' });
     throw new Error(`Could not make ${caller.username} the Admin of the new project (project rolled back): ${(e as Error).message}`);
   }
-  return project;
+  return { project, accessAsked: access.asked };
 }
 
 export async function removeMember(config: Config, projectId: string, memberId: string): Promise<ApMember> {

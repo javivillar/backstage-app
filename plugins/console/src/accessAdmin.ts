@@ -22,9 +22,28 @@ export type GroupView = {
   from?: string;
   canChange: boolean;
 };
-export type GroupWithMembers = GroupView & { members: Person[] };
-export type AccessChange = { at: string; actor: string; action: 'add' | 'remove'; username: string; group: string; component: string };
-export type ProductDetail = { component: string; kind: 'service' | 'application'; adminGroups: string[]; groups: GroupWithMembers[]; changes: AccessChange[]; recorded: boolean };
+/** How a change asked of the host goes (people from git); asked: the host has not read it yet. */
+export type Progress = 'asked' | 'waiting' | 'person' | 'merged' | 'applied' | 'refused' | 'expired';
+export type UnderWay = { id: string; action: 'add' | 'remove' | 'settle'; username?: string; askedBy: string; at: string; state: Progress; detail?: string; pull?: number | null; urgent?: boolean };
+/** pending and the rest, only where the people come from git. server: what the core server says of the group. */
+export type GroupWithMembers = GroupView & {
+  members: Person[];
+  pending?: UnderWay[];
+  /** it has no file yet: the first change waits for the platform team */
+  firstTime?: boolean;
+  server?: { state: string; missing: string[]; extra: string[]; unknown: string[]; detail?: string };
+};
+export type AccessChange = { at: string; actor: string; action: 'add' | 'remove'; username: string; group: string; component: string; state?: Progress; pull?: number };
+export type ProductDetail = {
+  component: string; kind: 'service' | 'application'; adminGroups: string[]; groups: GroupWithMembers[]; changes: AccessChange[]; recorded: boolean;
+  /** git: a change is a pull request of the host; missing from an older backend */
+  mode?: 'direct' | 'git';
+  /** why the host does not say how the changes go */
+  hostError?: string;
+};
+export const PROGRESS_TONE: Record<Progress, 'pos' | 'neg' | 'warn' | 'info'> = { asked: 'info', waiting: 'info', person: 'warn', merged: 'info', applied: 'pos', refused: 'neg', expired: 'neg' };
+/** The longest reason the host takes. */
+export const MAX_CHANGE_REASON = 200;
 export type PersonAccess = { person: Person; hub?: string; groups: Array<GroupView & { component: string }> };
 
 /** The name of a product as people say it: superset-oneke → superset. */
@@ -55,7 +74,7 @@ export function useAccessFetch() {
 
 type Loaded<T> = { loading: boolean; data?: T; error?: string; reload: () => void };
 
-function useLoad<T>(path: string | undefined): Loaded<T> {
+export function useLoad<T>(path: string | undefined): Loaded<T> {
   const get = useAccessFetch();
   const [n, setN] = useState(0);
   const [state, setState] = useState<{ loading: boolean; data?: T; error?: string }>({ loading: Boolean(path) });
@@ -89,9 +108,13 @@ export const useAccessPerson = (username?: string) => useLoad<PersonAccess>(user
 export function useAccessChange() {
   const call = useAccessFetch();
   return useCallback(
-    (action: 'add' | 'remove', group: string, username: string) =>
+    (action: 'add' | 'remove', group: string, username: string, why?: { reason: string; urgent: boolean }) =>
       // pending: adding to a group only the portal administrators change waits for a second one (double approval)
-      call<{ ok: boolean; pending?: boolean }>(`/groups/${encodeURIComponent(group)}/members/${encodeURIComponent(username)}`, { method: action === 'add' ? 'PUT' : 'DELETE' }),
+      // asked: the people come from git, and the change was asked of the host
+      call<{ ok: boolean; pending?: boolean; asked?: boolean }>(`/groups/${encodeURIComponent(group)}/members/${encodeURIComponent(username)}`, {
+        method: action === 'add' ? 'PUT' : 'DELETE',
+        ...(why ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(why) } : {}),
+      }),
     [call],
   );
 }
@@ -116,6 +139,8 @@ export type AccessRequest = {
   decidedBy?: string;
   decidedAt?: string;
   answer?: string;
+  /** approved, and asked of the host (people from git): how it goes */
+  progress?: { state: Progress; pull?: number };
 };
 export type AskableGroup = {
   name: string;
@@ -168,7 +193,7 @@ export function useRequestActions() {
     ask: (group: string, reason: string) =>
       call<AccessRequest>('/requests', json({ group, reason: reason.trim() })),
     approve: (id: number) =>
-      call<{ ok: boolean }>(`/requests/${id}/approval`, { method: 'POST' }),
+      call<{ ok: boolean; asked?: boolean }>(`/requests/${id}/approval`, { method: 'POST' }),
     reject: (id: number, reason: string) =>
       call<{ ok: boolean }>(
         `/requests/${id}/rejection`,

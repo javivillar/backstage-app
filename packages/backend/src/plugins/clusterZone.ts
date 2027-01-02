@@ -51,6 +51,12 @@ export type ServerPolicy = { image: string; registered: boolean; cpu: number[]; 
 export type ServerDisk = { name: string; gb: number; kind: string; server?: string };
 /** What the host sees of a service of the server without credentials. ok null: not known. */
 export type ServerCheck = { id: string; label: string; ok: boolean | null; detail?: string };
+/** The report of a core server about its Keycloak (opennebula gateway_server.py keycloak_numbers): every cluster may read it. */
+export type KeycloakNumbers = {
+  result: string; /** groups only: never a user name; empty for who only reads */ detail: string; at?: string;
+  /** it has its account in the realm */ applies: boolean; /** the people come from git */ takenOver: boolean; heldUntil?: string;
+  locked?: number; failedSignIns?: number; /** managed from git */ groups?: number; waiting?: number; differences?: number;
+};
 export type ClusterServer = {
   name: string; kind: string; id?: string; state: string; image?: string; cpu?: number; memoryMb?: number; disks: ServerDisk[];
   addresses: { public?: string; common?: string; backup?: string; admin?: string }; aliases: string[]; checks: ServerCheck[];
@@ -60,6 +66,8 @@ export type ClusterServer = {
   operatorKeys?: Array<{ name: string; fingerprint: string }>;
   /** backup: what the server says it applied and has; missing until it reports (its image is older, or it has just started) */
   config?: ServerConfigState;
+  /** core: what the server says of its Keycloak, in numbers and without names; missing until it reports */
+  keycloak?: KeycloakNumbers;
   /** backup: how the archive of the SFTP mailbox of its programme is; missing while the server has not reported it */
   archive?: ServerArchive;
 };
@@ -268,6 +276,15 @@ function serverConfig(x: Raw): ServerConfigState {
     ...(missing && typeof missing === 'object' && (missing.backup || missing.archive) ? { missing: some({ backup: str(missing.backup), archive: str(missing.archive) }) } : {}),
   };
 }
+function keycloakNumbers(x: Raw): KeycloakNumbers {
+  const fields = { at: str(x.at) || undefined, heldUntil: str(x.held_until) || undefined, locked: num(x.locked), failedSignIns: num(x.failed_sign_ins), groups: num(x.groups), waiting: num(x.waiting), differences: num(x.differences) };
+  return { result: str(x.result), detail: str(x.detail), applies: x.applies === true, takenOver: x.taken_over === true, ...Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) };
+}
+/** What the server says of itself: each kind in its own shape. */
+function reported(x: Raw): Pick<ClusterServer, 'config' | 'keycloak'> {
+  if (!x.config || typeof x.config !== 'object') return {};
+  return x.kind === 'core' ? { keycloak: keycloakNumbers(x.config) } : { config: serverConfig(x.config) };
+}
 function server(x: Raw | null | undefined): ClusterServer | undefined {
   if (!x || typeof x !== 'object') return undefined;
   const a = x.addresses && typeof x.addresses === 'object' ? x.addresses : {};
@@ -288,7 +305,7 @@ function server(x: Raw | null | undefined): ClusterServer | undefined {
     ...(Array.isArray(x.operators) ? { operators: x.operators.map((o: Raw) => (o && typeof o === 'object' ? str(o.name) : str(o))) } : {}),
     ...(Array.isArray(x.operator_keys) ? { operatorKeys: list(x.operator_keys).map(k => ({ name: str(k.name), fingerprint: str(k.fingerprint) })) } : {}),
     ...(x.key_fingerprint ? { keyFingerprint: str(x.key_fingerprint) } : {}),
-    ...(x.config && typeof x.config === 'object' ? { config: serverConfig(x.config) } : {}),
+    ...reported(x),
   };
 }
 
@@ -497,10 +514,11 @@ const alertCode = (text: string) => /^ALERT [a-z][a-z-]{0,39}(?= |$)/.exec(text)
 export const zoneForReaders = (view: ZoneView): ZoneView => ({
   ...view,
   zones: view.zones.map(z => ({ ...z, programs: z.programs.map(p => {
-    const backup = p.servers?.backup;
-    if (!backup?.archive && !backup?.config) return p;
+    const { backup, core } = p.servers ?? {};
+    const quiet = core?.keycloak ? { core: { ...core, keycloak: { ...core.keycloak, detail: '' } } } : {};
+    if (!backup?.archive && !backup?.config) return core?.keycloak ? { ...p, servers: { ...p.servers, ...quiet } } : p;
     const { archive, config } = backup;
-    return { ...p, servers: { ...p.servers, backup: {
+    return { ...p, servers: { ...p.servers, ...quiet, backup: {
       ...backup,
       ...(archive ? { archive: withoutTexts(archive) } : {}),
       ...(config ? { config: { ...config, detail: '', alerts: config.alerts.map(alertCode) } } : {}),

@@ -40,6 +40,12 @@ export type ServerPolicy = { image: string; registered: boolean; cpu: number[]; 
 export type ServerDisk = { name: string; gb: number; kind: string; server?: string };
 /** What the host sees of a service of the server without credentials. ok null: not known. */
 export type ServerCheck = { id: string; label: string; ok: boolean | null; detail?: string };
+/** The report of a core server about its Keycloak (backend clusterZone.ts). */
+export type KeycloakNumbers = {
+  result: string; /** groups only: never a user name; empty for who only reads */ detail: string; at?: string;
+  /** it has its account in the realm */ applies: boolean; /** the people come from git */ takenOver: boolean; heldUntil?: string;
+  locked?: number; failedSignIns?: number; /** managed from git */ groups?: number; waiting?: number; differences?: number;
+};
 export type ClusterServer = {
   name: string; kind: string; id?: string; state: string; image?: string; cpu?: number; memoryMb?: number; disks: ServerDisk[];
   addresses: { public?: string; common?: string; backup?: string; admin?: string }; aliases: string[]; checks: ServerCheck[];
@@ -49,6 +55,8 @@ export type ClusterServer = {
   operatorKeys?: Array<{ name: string; fingerprint: string }>;
   /** backup: what the server says it applied and has; missing until it reports */
   config?: ServerConfigState;
+  /** core: what the server says of its Keycloak, in numbers; missing until it reports */
+  keycloak?: KeycloakNumbers;
   /** backup: what it says of the archive of the SFTP mailbox of its programme; missing from an older image */
   archive?: ServerArchive;
 };

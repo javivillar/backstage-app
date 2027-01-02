@@ -225,3 +225,17 @@ describe('the report of a backup server for who only reads', () => {
     expect(config.alerts[1]).toContain('10.0.0.9');
   });
 });
+
+describe('the Keycloak of a core server', () => {
+  const core = { name: 'vm-nato-sirtap-core-0', kind: 'core', state: 'RUNNING', config: { digest: 'd', result: 'waiting', detail: 'superset-admin: settle it', at: '2027-01-02T10:00:00+00:00', applies: true, taken_over: true, locked: 0, groups: 12, differences: 1, members: ['ana'] } };
+  const view = summariseZone({ ...raw, zones: [{ ...raw.zones[1], programs: [{ ...(raw.zones[1] as any).programs[0], servers: { core } }] }] } as any);
+  const of = (v: typeof view) => v.zones[0].programs[0].servers!.core!;
+  it('has its figures, and only what is known', () => {
+    expect(of(view).keycloak).toEqual({ result: 'waiting', detail: 'superset-admin: settle it', at: '2027-01-02T10:00:00+00:00', applies: true, takenOver: true, locked: 0, groups: 12, differences: 1 });
+    expect(of(view).config).toBeUndefined();
+  });
+  it('who only reads does not get its texts', () => {
+    expect(of(zoneForReaders(view)).keycloak).toMatchObject({ detail: '', groups: 12 });
+    expect(of(view).keycloak!.detail).not.toBe('');
+  });
+});

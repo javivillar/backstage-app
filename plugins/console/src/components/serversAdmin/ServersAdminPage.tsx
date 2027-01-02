@@ -14,6 +14,7 @@ import { PendingChanges } from '../PendingChanges';
 import { EmptyState, Section, TitleRow } from '../ui';
 import { BackupPanel } from './BackupPanel';
 import { JumpForm } from './JumpForm';
+import { KeycloakPanel } from './KeycloakPanel';
 import { ServerSection, SituationPill } from './ServerSection';
 
 /** What each server is in one line: the figures it has, "—" for the ones nobody knows. */
@@ -54,6 +55,7 @@ function silentWhy(view: InfraView | undefined, t: (k: string, v?: Record<string
 const Servers = ({ zone, program, view, zoneError }: { zone: string; program: string; view?: InfraView; zoneError?: string }) => {
   const { t } = useI18n();
   const infra = useInfra();
+  const { cluster } = useConsoleConfig();
   // each change asked here, so the card of the pull requests is read again
   const [asked, setAsked] = useState(0);
   if (infra.loading && !infra.data) return <Progress />;
@@ -83,6 +85,7 @@ const Servers = ({ zone, program, view, zoneError }: { zone: string; program: st
             {s.kind === 'jump' && s.server && !gitUnread && (
               <JumpForm zone={zone} program={program} file={fileOf(infra.data?.servers, zone, program, 'jump')} server={s.server} pulls={infra.data?.pulls ?? []} onDone={done} />
             )}
+            {s.kind === 'core' && s.server && <KeycloakPanel own={zone === cluster.zone && program === cluster.program} numbers={s.server.keycloak} />}
             {s.kind === 'backup' && s.server && (
               <BackupPanel zone={zone} program={program} config={s.server.config} file={configFile} pulls={infra.data?.pulls ?? []} editable={!gitUnread && !!infra.data?.serverConfigs && canChange(s, infra.data) === 'yes'} onDone={done} />
             )}

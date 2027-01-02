@@ -126,7 +126,7 @@ export const ServerSection = ({ s, zone, program, who, file, step, children }: {
       )}
       {s.kind === 'core' && <Typography color="text.secondary">{t('sad.stateOnly')}</Typography>}
       {(s.kind === 'jump' || (s.kind === 'backup' && server.config)) && (can === 'here-not' || can === 'not-you') && <Typography color="text.secondary">{t(`sad.can.${can}`)}</Typography>}
-      {(s.kind === 'backup' || (s.kind === 'jump' && can === 'yes')) && children}
+      {(s.kind === 'backup' || s.kind === 'core' || (s.kind === 'jump' && can === 'yes')) && children}
     </Box>,
   );
 };
