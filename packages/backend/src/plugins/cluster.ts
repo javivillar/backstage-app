@@ -13,6 +13,7 @@ import { detectionReader } from './gatewayDetections';
 import { gatewaysRouter } from './gatewaysRouter';
 import { actionRequest, addSegregation, type ClusterFile, clusterFileName, deleteCluster, refuseCluster, removeSegregation, scaleCluster, segregationNetworks, segregationPullText } from './clusterInfra';
 import { askPortal, portalListsIn, readPortals } from './clusterPortal';
+import { caAsked, caFileName, caMessage, caPullText, caSetSlug, changeCa, type GitCa, readCa } from './caConfig';
 import { backupAsked, backupMessage, backupPullText, backupSetSlug, changeBackup, CONFIG_DIR, configFileName, type GitConfig, readConfig } from './serverConfig';
 import { changeJump, jumpFields, jumpMessage, jumpPullText, jumpSetSlug, withFingerprints } from './jumpLists';
 import { type Activity, sharedActivity, withoutNames } from './mailboxActivity';
@@ -138,6 +139,7 @@ async function readNetwork(kc: KubeConfig, query?: Query): Promise<ClusterNetwor
  *   POST /api/cluster/infra/servers         { zone, program, kind, cpu, memory_mb, data_gb, vault? }  PR adding servers/<zone>-<program>-<kind>.json
  *   POST /api/cluster/infra/servers/jump    { zone, program, admin_cidrs, operators, base }  PR changing who logs in to a jump server and from where (jumpLists.ts)
  *   POST /api/cluster/infra/servers/backup  { zone, program, copies?, buckets?, base }  PR changing server-config/<zone>-<program>/backup.json (serverConfig.ts)
+ *   POST /api/cluster/infra/servers/ca      { zone, program, default_days, max_days, extra_names, base }  PR changing server-config/<zone>-<program>/ca.json (caConfig.ts)
  *   POST /api/cluster/infra/servers/delete  { zone, program, kind }                 PR with delete: true (host: server-destroy, the data disk is kept; ids has none)
  *   GET  /api/cluster/infra/portal          { services, files, pulls }: what a portal may have, the list of each cluster
  *        ("<zone>-<program>": names) in bootstrap/app-of-apps/clusters of console.vms.repo, and its open PRs
@@ -283,12 +285,12 @@ export default createBackendPlugin({
           const files = (await infraRepo.list(`${infraDir}/servers`)).filter(f => f.name.endsWith('.json'));
           return Promise.all(files.map(async f => ({ ...(JSON.parse((await infraRepo.get(f.path)).text) as ServerFile), file: f.path, sha: f.sha })));
         };
-        // how the servers are set up: server-config/<zone>-<programme>/backup.json; no folder yet = none
-        const readConfigs = async (): Promise<GitConfig[]> => {
+        // how the servers are set up: server-config/<zone>-<programme>/{backup,ca}.json; no folder yet = none
+        const readConfigs = async (): Promise<{ backup: GitConfig[]; ca: GitCa[] }> => {
           const folders = await infraRepo.list(`${infraDir}/${CONFIG_DIR}`, 'dir');
-          const found = await Promise.all(folders.map(async d => (await infraRepo.list(d.path)).filter(f => f.name === 'backup.json')));
-          const read = await Promise.all(found.flat().map(async f => readConfig(f.path, (await infraRepo.get(f.path)).text, f.sha)));
-          return read.filter((c): c is GitConfig => !!c);
+          const found = await Promise.all(folders.map(async d => (await infraRepo.list(d.path)).filter(f => f.name === 'backup.json' || f.name === 'ca.json')));
+          const files = await Promise.all(found.flat().map(async f => ({ ...f, text: (await infraRepo.get(f.path)).text })));
+          return { backup: files.flatMap(f => readConfig(f.path, f.text, f.sha) ?? []), ca: files.flatMap(f => readCa(f.path, f.text, f.sha) ?? []) };
         };
         const pullsOf = (repo: GitHubFiles) => repo.openPulls().catch(() => [] as ConsolePull[]);
         const mergedOf = (repo: GitHubFiles) => repo.mergedPulls().catch(() => [] as ConsolePull[]);
@@ -638,7 +640,10 @@ export default createBackendPlugin({
           try {
             const { admin } = await actor(req);
             const [pulls, merged, clusters, servers, configs] = await Promise.all([pullsOf(infraRepo), mergedOf(infraRepo), readClusterFiles().catch(() => []), readServerFiles().catch(() => undefined), readConfigs().catch(() => undefined)]);
-            res.json({ allowed: admin, writable: !refusal, serversKnown: !!servers, admins, repo: config.getOptionalString('console.infra.repo') ?? 'javivillar/opennebula', pulls, merged, clusters: clusters.map(({ sha: _s, file: _f, ...c }) => c), servers: withFingerprints((servers ?? []).map(({ sha, file: _f, ...c }) => ({ ...c, rev: sha }))), ...(configs ? { serverConfigs: configs.map(c => ({ zone: c.zone, program: c.program, component: c.component, rev: c.sha, digest: c.digest, readable: !!c.doc, copies: c.doc?.copies, buckets: c.doc?.buckets })) } : {}) });
+            res.json({ allowed: admin, writable: !refusal, serversKnown: !!servers, admins, repo: config.getOptionalString('console.infra.repo') ?? 'javivillar/opennebula', pulls, merged, clusters: clusters.map(({ sha: _s, file: _f, ...c }) => c), servers: withFingerprints((servers ?? []).map(({ sha, file: _f, ...c }) => ({ ...c, rev: sha }))), ...(configs ? { serverConfigs: [
+              ...configs.backup.map(c => ({ zone: c.zone, program: c.program, component: c.component, rev: c.sha, digest: c.digest, readable: !!c.doc, copies: c.doc?.copies, buckets: c.doc?.buckets })),
+              ...configs.ca.map(c => ({ zone: c.zone, program: c.program, component: c.component, rev: c.sha, digest: c.digest, readable: !!c.doc, defaultDays: c.doc?.default_days, maxDays: c.doc?.max_days, extraNames: c.doc?.extra_names })),
+            ] } : {}) });
           } catch (e) {
             res.status(502).json({ error: (e as Error).message });
           }
@@ -848,7 +853,7 @@ export default createBackendPlugin({
           if (!view) return 'The host has not published the topology yet.';
           const asked = backupAsked(b);
           if (typeof asked === 'string') return asked;
-          const [files, pulls] = await Promise.all([readConfigs(), pullsOf(infraRepo)]);
+          const [{ backup: files }, pulls] = await Promise.all([readConfigs(), pullsOf(infraRepo)]);
           const out = changeBackup(view, files, pulls, { zone: b.zone, program: b.program, ...asked, base: b.base ?? '' }, user);
           if (typeof out === 'string') return out;
           const before = files.find(f => f.zone === out.zone && f.program === out.program);
@@ -856,6 +861,22 @@ export default createBackendPlugin({
           const message = backupMessage(before, out, state);
           const pull = await infraRepo.pullRequest(backupSetSlug(out.zone, out.program), message, `${body(out, user)}\n${backupPullText(before, out, state)}`,
             [{ path: `${infraDir}/${configFileName(out.zone, out.program)}`, text: `${JSON.stringify(out, null, 2)}\n` }]);
+          return { message, pull };
+        });
+
+        adminAction('/infra/servers/ca', 'change the certificates of clusters', async (b, user) => {
+          const view = await readZone();
+          if (!view) return 'The host has not published the topology yet.';
+          const asked = caAsked(b);
+          if (typeof asked === 'string') return asked;
+          const [{ ca: files }, pulls] = await Promise.all([readConfigs(), pullsOf(infraRepo)]);
+          const out = changeCa(view, files, pulls, { zone: b.zone, program: b.program, ...asked, base: b.base ?? '' }, user);
+          if (typeof out === 'string') return out;
+          const before = files.find(f => f.zone === out.zone && f.program === out.program);
+          const state = view.zones.find(z => z.name === out.zone)!.programs.find(p => p.name === out.program)!.servers!.core!.ca!;
+          const message = caMessage(before, out, state);
+          const pull = await infraRepo.pullRequest(caSetSlug(out.zone, out.program), message, `${body(out, user)}\n${caPullText(before, out, state)}`,
+            [{ path: `${infraDir}/${caFileName(out.zone, out.program)}`, text: `${JSON.stringify(out, null, 2)}\n` }]);
           return { message, pull };
         });
 
