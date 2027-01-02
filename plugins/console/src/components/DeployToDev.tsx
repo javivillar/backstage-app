@@ -5,7 +5,6 @@ import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useI18n } from '../i18n';
-import { isPending, usePulls } from '../pulls';
 import { Card } from './NamespaceSections';
 import { PendingChanges } from './PendingChanges';
 import { Id, Pill } from './ui';
@@ -27,11 +26,15 @@ type DeployState =
       database: boolean;
       commits: Version[];
       live?: boolean;
+      /** its deployment under way, and why the console did not merge it the last time */
+      open?: { number: number; why?: string; detail?: string };
     };
 
 const PLUGIN = 'deploy-dev';
-/** how often it looks again while a deployment is under way */
+/** how often it looks again while a deployment is under way; after a quarter of an hour, more slowly: a tab may stay open for days */
 const AGAIN_MS = 30_000;
+const SLOW_MS = 300_000;
+const QUICK_TIMES = 30;
 const short = (sha: string) => sha.slice(0, 7);
 
 /** The commits that go in, what cannot be undone, and the question. */
@@ -73,11 +76,12 @@ export const DeployToDev = ({ app }: { app: string }) => {
   const { fetch } = useApi(fetchApiRef);
   const [round, setRound] = useState(0);
   const [read, setRead] = useState<{ state?: DeployState; error?: string }>({});
-  const [asking, setAsking] = useState(false);
+  const [times, setTimes] = useState(0);
+  /** what was on the screen when it was asked: that is what is deployed, also if it changes meanwhile */
+  const [asking, setAsking] = useState<{ sha: string; commits: Version[]; database: boolean }>();
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string>();
   const path = `/pulls?app=${encodeURIComponent(app)}`;
-  const { pulls } = usePulls(PLUGIN, path, round);
 
   useEffect(() => {
     let alive = true;
@@ -90,7 +94,7 @@ export const DeployToDev = ({ app }: { app: string }) => {
       return body;
     })().then(
       state => alive && setRead({ state }),
-      e => alive && setRead({ error: (e as Error).message }),
+      e => alive && setRead(was => ({ state: was.state, error: (e as Error).message })),
     );
     return () => {
       alive = false;
@@ -98,41 +102,48 @@ export const DeployToDev = ({ app }: { app: string }) => {
   }, [discovery, fetch, app, round]);
 
   const { state, error } = read;
-  const open = pulls.some(isPending);
-  const waits = open || (!!state?.stage && state.live === false);
+  const open = state?.stage ? state.open : undefined;
+  const waits = !!error || !!open || (!!state?.stage && state.live === false);
   useEffect(() => {
-    if (!waits) return undefined;
-    const timer = setInterval(() => setRound(n => n + 1), AGAIN_MS);
-    return () => clearInterval(timer);
-  }, [waits]);
-
-  if (error) {
-    return (
-      <Card title={t('ide.deploy.title')}>
-        <Typography role="alert" variant="body2" color="error">
-          {t('ide.deploy.error', { why: error })}
-        </Typography>
-      </Card>
+    if (!waits) {
+      setTimes(0);
+      return undefined;
+    }
+    const timer = setTimeout(
+      () => {
+        setTimes(n => n + 1);
+        setRound(n => n + 1);
+      },
+      times < QUICK_TIMES ? AGAIN_MS : SLOW_MS,
     );
-  }
+    return () => clearTimeout(timer);
+  }, [waits, times]);
+
+  const unread = error && (
+    <Typography role="alert" variant="body2" color="error">
+      {t('ide.deploy.error', { why: error })}
+    </Typography>
+  );
+  if (unread && !state?.stage) return <Card title={t('ide.deploy.title')}>{unread}</Card>;
   if (!state) return <Progress />;
   if (!state.stage) return null;
 
-  const deploy = async () => {
+  const deploy = async (sha: string) => {
     setBusy(true);
+    setTimes(0);
     setRefused(undefined);
     try {
       const res = await fetch(`${await discovery.getBaseUrl(PLUGIN)}/${encodeURIComponent(app)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sha: state.main.sha }),
+        body: JSON.stringify({ sha }),
       });
       if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `${res.status} ${res.statusText}`);
     } catch (e) {
       setRefused((e as Error).message);
     } finally {
       setBusy(false);
-      setAsking(false);
+      setAsking(undefined);
       setRound(n => n + 1);
     }
   };
@@ -148,13 +159,19 @@ export const DeployToDev = ({ app }: { app: string }) => {
       </Box>
     </>
   );
+  const blocker = (b: string) => t(`ide.deploy.blocker.${b}`);
+  /** why the one under way is not merged: a list of blockers of its version, or a sentence with what GitHub said */
+  const held = (o: { why?: string; detail?: string }) => {
+    if (!o.why || o.why === 'checksRunning') return [t('ide.deploy.open')];
+    if (o.why === 'version') return (o.detail ?? '').split(', ').filter(Boolean).map(blocker);
+    return [t(`ide.deploy.held.${o.why}`, { what: o.detail ?? '' })];
+  };
   const notes = [
-    ...state.blockers.map(b => t(`ide.deploy.blocker.${b}`)),
+    ...(open ? held(open) : state.blockers.map(blocker)),
     state.same && t('ide.deploy.same'),
-    !state.same && open && t('ide.deploy.open'),
     !state.same && state.readOnly && t('ide.deploy.readOnly'),
     !state.same && !state.readOnly && !state.canWrite && t('ide.deploy.who'),
-    !state.same && !state.readOnly && state.canWrite && !state.merges && t('ide.deploy.byHand'),
+    !state.same && !state.readOnly && state.canWrite && !open && !state.merges && t('ide.deploy.byHand'),
   ].filter((n): n is string => !!n);
   const offers = !state.same && state.canWrite && !state.readOnly;
 
@@ -186,6 +203,7 @@ export const DeployToDev = ({ app }: { app: string }) => {
             {n}
           </Typography>
         ))}
+        {unread}
         {refused && (
           <Typography role="alert" variant="body2" color="error">
             {refused}
@@ -193,12 +211,12 @@ export const DeployToDev = ({ app }: { app: string }) => {
         )}
         {offers && !asking && (
           <Box>
-            <Button variant="contained" disabled={open || state.blockers.length > 0} onClick={() => setAsking(true)}>
+            <Button variant="contained" disabled={!!open || state.blockers.length > 0} onClick={() => setAsking({ sha: state.main.sha, commits: state.commits, database: state.database })}>
               {t('ide.deploy.button')}
             </Button>
           </Box>
         )}
-        {offers && asking && <Confirm commits={state.commits} database={state.database} busy={busy} onYes={deploy} onNo={() => setAsking(false)} />}
+        {offers && asking && <Confirm commits={asking.commits} database={asking.database} busy={busy} onYes={() => deploy(asking.sha)} onNo={() => setAsking(undefined)} />}
       </Card>
       <PendingChanges plugin={PLUGIN} path={path} refresh={round} applies={state.merges ? t('ide.deploy.applies') : undefined} onCancelled={() => setRound(n => n + 1)} />
     </>

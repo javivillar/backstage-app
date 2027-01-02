@@ -10,7 +10,7 @@ const FILE = `name: pets\nrepository: o/pets\nenvironments: [nato-cistest]\nstag
 const ok = (name: string) => ({ name, status: 'completed', conclusion: 'success' as string | null });
 const GATE = ['check', 'python-app', 'spring-app'].map(ok);
 
-type Pull = { number: number; state: string; head: { ref: string; sha: string }; base: { ref: string }; body: string; title: string; html_url: string; created_at: string; merged_at?: string; closed_at?: string };
+type Pull = { number: number; state: string; head: { ref: string; sha: string; repo: { full_name: string } | null }; base: { ref: string }; body: string; title: string; html_url: string; created_at: string; merged_at?: string; closed_at?: string };
 
 /** GitHub (the services o/r and the application o/pets) and Argo CD, as the plugin uses them. */
 class Hub {
@@ -22,7 +22,9 @@ class Hub {
   merges: Array<{ number: number; sha: string }> = [];
   mergeStatus = 200;
   head = NEW;
-  version = { checks: ['backend', 'frontend', 'secrets', 'images'].map(ok), files: ['backend/src/a.py'], pull: true };
+  version = { checks: ['backend', 'frontend', 'secrets', 'images'].map(ok), files: ['backend/src/a.py'], pull: true, status: 'ahead', base: 'main', total: 0 };
+  /** the files where the branches were made, when main moved since */
+  mergeBase?: Record<string, string>;
   argo: unknown = { metadata: { name: 'pets-dev-oneke' }, status: { health: { status: 'Healthy' }, sync: { status: 'Synced' }, summary: { images: [`ghcr.io/o/pets-api:${OLD}`, 'x/postgres:18'] } } };
   asked: string[] = [];
 
@@ -31,7 +33,7 @@ class Hub {
     const sha = `head${number}`;
     this.trees[sha] = { ...this.trees.main, [appPath(app)]: text, ...extra };
     this.gate[sha] = GATE;
-    this.pulls.unshift({ number, state: 'open', head: { ref, sha }, base: { ref: 'main' }, body: 'Asked from the console by `user:default/ana`.', title: ref, html_url: `https://github.com/o/r/pull/${number}`, created_at: new Date().toISOString() });
+    this.pulls.unshift({ number, state: 'open', head: { ref, sha, repo: { full_name: 'O/r' } }, base: { ref: 'main' }, body: 'Asked from the console by `user:default/ana`.', title: ref, html_url: `https://github.com/o/r/pull/${number}`, created_at: new Date().toISOString() });
     return sha;
   }
 
@@ -59,13 +61,13 @@ class Hub {
     if (path.startsWith('git/refs/heads/') && init?.method === 'DELETE') return answer({}, 204);
     if (path === 'pulls' && init?.method === 'POST') {
       const number = this.pulls.length + 1;
-      this.pulls.unshift({ number, state: 'open', head: { ref: body.head, sha: body.head }, base: { ref: 'main' }, body: body.body, title: body.title, html_url: `https://github.com/o/r/pull/${number}`, created_at: new Date().toISOString() });
+      this.pulls.unshift({ number, state: 'open', head: { ref: body.head, sha: body.head, repo: { full_name: 'o/r' } }, base: { ref: 'main' }, body: body.body, title: body.title, html_url: `https://github.com/o/r/pull/${number}`, created_at: new Date().toISOString() });
       return answer({ number, html_url: `https://github.com/o/r/pull/${number}` });
     }
     if (path === 'pulls') return answer(this.pulls.filter(p => url.searchParams.get('state') !== 'open' || p.state === 'open'));
     const merge = /^pulls\/(\d+)\/merge$/.exec(path);
     if (merge) {
-      if (this.mergeStatus !== 200) return answer({}, this.mergeStatus);
+      if (this.mergeStatus !== 200) return answer({ message: 'Merge commits are not allowed' }, this.mergeStatus);
       this.merges.push({ number: Number(merge[1]), sha: body.sha });
       const p = this.pulls.find(x => x.number === Number(merge[1]))!;
       Object.assign(p, { state: 'closed', merged_at: new Date().toISOString(), closed_at: new Date().toISOString() });
@@ -80,9 +82,10 @@ class Hub {
     }
     const compare = /^compare\/(.+)\.\.\.(.+)$/.exec(path);
     if (compare) {
-      const [a, b] = [this.trees.main, this.trees[decodeURIComponent(compare[2])]];
+      const [a, b] = [this.mergeBase ?? this.trees.main, this.trees[decodeURIComponent(compare[2])]];
+      if (this.mergeBase) this.trees.before = this.mergeBase;
       if (!b) return answer({}, 500);
-      return answer({ merge_base_commit: { sha: 'main' }, commits: [], files: Object.keys(b).filter(f => a[f] !== b[f]).map(filename => ({ filename })) });
+      return answer({ merge_base_commit: { sha: this.mergeBase ? 'before' : 'main' }, commits: [], files: Object.keys(b).filter(f => a[f] !== b[f]).map(filename => ({ filename })) });
     }
     const checks = /^commits\/(.+)\/check-runs$/.exec(path);
     if (checks) return answer({ check_runs: this.gate[checks[1]] ?? [] });
@@ -92,17 +95,21 @@ class Hub {
   private app(path: string, answer: (b: unknown, s?: number) => Response) {
     if (path === '') return answer({ default_branch: 'main' });
     if (path.startsWith('/compare/')) {
-      return answer({ status: 'ahead', files: this.version.files.map(filename => ({ filename })), commits: [{ sha: 'c1'.repeat(20), parents: [{}], commit: { message: 'fix the weight\n\nlong by user:default/bob @bob' } }, { sha: NEW, parents: [{}, {}], commit: { message: 'Merge pull request #4' } }] });
+      return answer({ status: this.version.status, files: this.version.files.map(filename => ({ filename })), commits: [{ sha: 'c1'.repeat(20), parents: [{}], commit: { message: 'fix the weight\n\nlong by user:default/bob @bob' } }, { sha: NEW, parents: [{}, {}], commit: { message: 'Merge pull request #4' } }] });
     }
-    if (path.endsWith('/check-runs')) return answer({ check_runs: this.version.checks });
-    if (path.endsWith('/pulls')) return answer(this.version.pull ? [{ number: 4, title: 'Fix the weight of a pet', html_url: 'https://github.com/o/pets/pull/4', merged_at: '2027-01-01T00:00:00Z', merge_commit_sha: path.split('/')[2], base: { ref: 'main' } }] : []);
+    if (path.endsWith('/check-runs')) return answer({ total_count: this.version.total || this.version.checks.length, check_runs: this.version.checks });
+    if (path.endsWith('/pulls')) return answer(this.version.pull ? [{ number: 4, title: 'Fix the weight of a pet', html_url: 'https://github.com/o/pets/pull/4', merged_at: '2027-01-01T00:00:00Z', merge_commit_sha: path.split('/')[2], base: { ref: this.version.base } }] : []);
     const sha = path.replace('/commits/', '');
     return answer({ sha: sha === 'main' ? this.head : sha, commit: { message: 'a commit\n\nlong' } });
   }
 }
 
 const component = (name: string, annotations: Record<string, string>): Entity => ({ apiVersion: 'backstage.io/v1alpha1', kind: 'Component', metadata: { name, namespace: 'default', annotations }, spec: { type: 'service', owner: 'pets-team' } });
-const entities = ['pets', 'old'].map(n => component(`${n}-dev-oneke`, { 'refresquito.io/application': n, 'refresquito.io/stage': 'dev' }));
+const entities = [
+  ...['pets', 'old'].map(n => component(`${n}-dev-oneke`, { 'refresquito.io/application': n, 'refresquito.io/stage': 'dev' })),
+  { ...component('two-dev-oneke', { 'refresquito.io/application': 'two', 'refresquito.io/stage': 'dev' }), spec: { owner: 'other-team' } },
+  component('two-oneke', { 'refresquito.io/application': 'two' }),
+];
 const real = global.fetch;
 let hub: Hub;
 const tasks: string[] = [];
@@ -170,6 +177,14 @@ describe('what may be deployed', () => {
     expect(r.status).toBe(200);
     expect(r.body).not.toHaveProperty('live');
   });
+  it('does not take a merge into another branch, nor checks that it cannot see, for good', async () => {
+    const call = await start(TEAM);
+    hub.version.base = 'develop';
+    expect((await call('GET', '/pets')).body.blockers).toEqual(['noPull']);
+    hub.version.base = 'main';
+    hub.version.total = 101;
+    expect((await call('GET', '/pets')).body.blockers).toEqual(['checksRunning']);
+  });
   it('says when dev has the last version', async () => {
     hub.head = OLD;
     const call = await start(TEAM);
@@ -201,6 +216,16 @@ describe('the button', () => {
     expect((await other('GET', '/pets')).body.canWrite).toBe(false);
     expect((await other('POST', '/pets', { sha: NEW })).status).toBe(403);
     expect((await (await start(ADMIN))('POST', '/pets', { sha: NEW })).status).toBe(200);
+  });
+  it('belongs to the team of production, when the stages have two', async () => {
+    hub.trees.main[appPath('two')] = FILE.replace('pets', 'two');
+    expect((await (await start(TEAM))('GET', '/two')).body.canWrite).toBe(true);
+    expect((await (await start(['group:default/other-team']))('GET', '/two')).body.canWrite).toBe(false);
+  });
+  it('is not stopped by a pull request of a fork', async () => {
+    hub.add('pets', setDevTag(FILE, NEW));
+    hub.pulls[0].head.repo = { full_name: 'mallory/r' };
+    expect((await (await start(TEAM))('POST', '/pets', { sha: NEW })).status).toBe(200);
   });
   it('writes nothing in a portal that only reads', async () => {
     const call = await start(ADMIN, { platformRepoReadOnly: true });
@@ -259,6 +284,7 @@ describe('the merge by the console', () => {
     ['it has a second file', () => { hub.add('pets', good, { 'bootstrap/lib.sh': 'x' }); }, 'stop'],
     ['it changes pro', () => { hub.add('pets', good.replace(`pro: { tag: "${OLD}"`, `pro: { tag: "${NEW}"`)); }, 'stop'],
     ['its version did not come from a pull request', () => { hub.add('pets', good); hub.version.pull = false; }, 'stop'],
+    ['its version is older than the one in dev', () => { hub.add('pets', good); hub.version = { ...hub.version, status: 'behind', files: [] }; }, 'stop'],
     ['its version is not a commit', () => { hub.add('pets', setDevTag(FILE, 'latest')); }, 'stop'],
     ['the branch moved meanwhile', () => { hub.add('pets', good); hub.mergeStatus = 409; }, 'wait'],
   ])('leaves it open when %s', async (_what, prepare, result) => {
@@ -266,6 +292,30 @@ describe('the merge by the console', () => {
     expect(await sweep()).toEqual([expect.objectContaining({ number: 1, result, why: expect.any(String) })]);
     expect(hub.merges).toEqual([]);
     expect(hub.pulls[0].state).toBe('open');
+  });
+  it('says why, for the tab', async () => {
+    hub.add('pets', good);
+    hub.mergeStatus = 405;
+    const d = new DeployDev({ repo: 'o/r', branch: 'main', fetchFn: hub.fetch as typeof fetch });
+    const open = async () => (await d.state('pets') as { open?: unknown }).open;
+    expect(await open()).toEqual({ number: 1 });
+    await d.sweep();
+    expect(await open()).toEqual({ number: 1, why: 'notTaken', detail: 'Merge commits are not allowed' });
+    hub.mergeStatus = 200;
+    await d.sweep();
+    expect(await open()).toBeUndefined();
+  });
+  it.each([['of a fork', { full_name: 'mallory/r' }], ['of a fork that was deleted', null]])('does not even read one %s', async (_what, from) => {
+    hub.add('pets', good);
+    hub.pulls[0].head.repo = from;
+    expect(await sweep()).toEqual([]);
+    expect(hub.merges).toEqual([]);
+  });
+  it('merges one made before main changed the rest of the file', async () => {
+    hub.add('pets', good);
+    hub.mergeBase = { ...hub.trees.main };
+    hub.trees.main = { ...hub.trees.main, [appPath('pets')]: FILE.replace('name: pets', 'name: pets\ntier: gold') };
+    expect((await sweep())[0].result).toBe('merged');
   });
   it('accepts a version that is no longer the last one of main', async () => {
     hub.add('pets', good);

@@ -106,6 +106,23 @@ export const IDE: Messages = {
     en: 'The last version did not come from a merged pull request, so it cannot be deployed from here.',
     es: 'La última versión no viene de un pull request fusionado, así que no se puede desplegar desde aquí.',
   },
+  'ide.deploy.held.otherChange': {
+    en: 'The console does not merge it: it changes something else than the version in development. Cancel it, or ask the administrator.',
+    es: 'La consola no lo fusiona: cambia algo más que la versión de desarrollo. Cancélalo o pregunta al administrador.',
+  },
+  'ide.deploy.held.conflicts': { en: 'It conflicts with another change: cancel it and deploy again.', es: 'Choca con otro cambio: cancélalo y vuelve a desplegar.' },
+  'ide.deploy.held.checksFailed': { en: 'These checks did not pass: {what}. Cancel it and tell the administrator.', es: 'No han pasado estas comprobaciones: {what}. Cancélalo y avisa al administrador.' },
+  'ide.deploy.held.github': { en: 'It waits for GitHub to say that it can be merged ({what}).', es: 'Espera a que GitHub diga que se puede fusionar ({what}).' },
+  'ide.deploy.held.notTaken': { en: 'GitHub did not accept the merge: {what}. The console tries again every minute.', es: 'GitHub no ha aceptado la fusión: {what}. La consola lo intenta cada minuto.' },
+  'ide.deploy.held.unread': { en: 'The console could not check or merge it: {what} It tries again every minute.', es: 'La consola no ha podido comprobarlo o fusionarlo: {what} Lo intenta cada minuto.' },
+  'ide.deploy.blocker.notBuilt': {
+    en: 'The images of the last version are not built yet. GitHub builds them after the merge; if this application builds them by hand, start its workflow in GitHub › Actions.',
+    es: 'Las imágenes de la última versión aún no están construidas. GitHub las construye después de la fusión; si en esta aplicación se construyen a mano, lanza su workflow en GitHub › Actions.',
+  },
+  'ide.deploy.blocker.notAhead': {
+    en: 'The last version does not come after the one in development: its history changed. Ask the administrator of the platform.',
+    es: 'La última versión no viene después de la que hay en desarrollo: su historia ha cambiado. Pídelo al administrador de la plataforma.',
+  },
   'ide.deploy.blocker.checksRunning': { en: 'The last version is still being tested or built in GitHub.', es: 'GitHub todavía está probando o construyendo la última versión.' },
   'ide.deploy.blocker.checksFailed': { en: 'Some checks failed in the last version: look at them in GitHub.', es: 'En la última versión han fallado comprobaciones: míralas en GitHub.' },
   'ide.deploy.blocker.noImages': { en: 'The images were not built for the last version.', es: 'No se han construido las imágenes de la última versión.' },

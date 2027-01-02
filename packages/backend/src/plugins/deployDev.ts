@@ -5,7 +5,7 @@ import express, { Router } from 'express';
 import { ArgoClient, mayAct, ownsEntity } from './clusterActions';
 import { GitHubFiles, platformRefusal, ReadOnlyError } from './clusterVms';
 import { askedBy, cancelHandler, PullReader, pullsHandler } from './consolePulls';
-import { appOfBranch, appPath, type Blocker, branchPrefix, changesDatabase, mergeVerdict, type NamedCheck, readApp, setDevTag, slugOf, versionBlockers } from './deployDevModel';
+import { appOfBranch, appPath, type Blocker, branchPrefix, changesDatabase, mergeVerdict, type NamedCheck, readApp, setDevTag, slugOf, versionBlockers, type Why } from './deployDevModel';
 import { ChangeError, NAME } from './manageModel';
 
 /**
@@ -36,8 +36,10 @@ export type DeployState =
       commits: Version[];
       /** this cluster runs the version of dev; not there when Argo CD does not say */
       live?: boolean;
+      /** its deployment under way, and why it was not merged the last time it was looked at */
+      open?: { number: number; why?: Why; detail?: string };
     };
-export type Swept = { number: number; app: string; tag?: string; by?: string; result: 'merged' | 'wait' | 'stop'; why?: string };
+export type Swept = { number: number; app: string; tag?: string; by?: string; result: 'merged' | 'wait' | 'stop'; why?: Why; detail?: string };
 
 const COMMIT = /^[0-9a-f]{40}$/;
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -45,13 +47,15 @@ const MAX_COMMITS = 50;
 const line = (message: string) => message.split('\n')[0];
 
 type Options = { repo: string; branch: string; token?: string; fetchFn?: typeof fetch; refusal?: string; argo?: Pick<ArgoClient, 'app'> };
-type Compared = { files?: Array<{ filename: string }>; commits?: Array<{ sha: string; parents?: unknown[]; commit: { message: string } }>; merge_base_commit?: { sha: string } };
+type Compared = { status?: string; files?: Array<{ filename: string }>; commits?: Array<{ sha: string; parents?: unknown[]; commit: { message: string } }>; merge_base_commit?: { sha: string } };
 
 export class DeployDev {
   private readonly services: GitHubFiles;
   private readonly fetchFn: typeof fetch;
   /** one deployment of an application at a time: two presses are one pull request */
   private readonly queue = new Map<string, Promise<unknown>>();
+  /** what the last sweep said of each open pull request */
+  private held = new Map<number, Pick<Swept, 'why' | 'detail'>>();
 
   constructor(private readonly o: Options) {
     this.fetchFn = o.fetchFn ?? fetch;
@@ -74,7 +78,7 @@ export class DeployDev {
   /** The pull request that left this very commit in the branch, if it was merged. */
   private async pullOf(repo: string, branch: string, sha: string) {
     const p = await new GitHubFiles(repo, branch, this.o.token, this.fetchFn).pullOfCommit(sha);
-    return p?.commit === sha ? p : undefined;
+    return p?.commit === sha && p.base === branch ? p : undefined;
   }
 
   private async titleOf(repo: string, branch: string, sha: string): Promise<string> {
@@ -82,15 +86,21 @@ export class DeployDev {
     return pull?.title ?? line((await this.get<{ commit: { message: string } }>(repo, `/commits/${sha}`)).commit.message);
   }
 
+  /** The checks of a commit. More than GitHub gives at once: one that is not seen counts as running, never as passed. */
+  private async checksOf(repo: string, sha: string): Promise<NamedCheck[]> {
+    const { total_count: total = 0, check_runs: runs = [] } = await this.get<{ total_count?: number; check_runs?: NamedCheck[] }>(repo, `/commits/${sha}/check-runs?per_page=100`);
+    return total > runs.length ? [...runs, { name: 'not seen', status: 'queued', conclusion: null }] : runs;
+  }
+
   /** What a version brings over the one in dev, and why it may not go. */
   private async version(repo: string, branch: string, from: string, sha: string) {
     const [pull, checks, compared] = await Promise.all([
       this.pullOf(repo, branch, sha),
-      this.get<{ check_runs?: NamedCheck[] }>(repo, `/commits/${sha}/check-runs?per_page=100`),
+      this.checksOf(repo, sha),
       this.get<Compared>(repo, `/compare/${from}...${sha}`),
     ]);
     const files = (compared.files ?? []).map(f => f.filename);
-    return { pull, files, commits: compared.commits ?? [], blockers: versionBlockers({ pull, checks: checks.check_runs ?? [], files }) };
+    return { pull, files, commits: compared.commits ?? [], blockers: versionBlockers({ pull, checks, files, status: compared.status }) };
   }
 
   private async repository(repo: string | undefined): Promise<{ repo: string; branch: string }> {
@@ -108,6 +118,8 @@ export class DeployDev {
   }
 
   async state(app: string): Promise<DeployState> {
+    // before the file: a merge in between is seen in the file, and never lost
+    const open = (await this.openPulls()).find(p => p.app === app);
     const text = await this.textAt(appPath(app));
     if (text === undefined) throw new ChangeError(404, `There is no application ${app} in the platform.`);
     const file = readApp(text);
@@ -133,16 +145,19 @@ export class DeployDev {
       // newest first, without the merges: they say nothing that their commits do not
       commits: (v?.commits ?? []).filter(c => (c.parents?.length ?? 0) < 2).reverse().slice(0, MAX_COMMITS).map(c => ({ sha: c.sha, title: line(c.commit.message) })),
       ...(live === undefined ? {} : { live }),
+      ...(open ? { open: { number: open.number, ...this.held.get(open.number) } } : {}),
     };
   }
 
   private async openPulls() {
     const out: Array<{ number: number; app: string; branch: string; sha: string; body?: string | null }> = [];
     for (let page = 1; ; page++) {
-      const some = await this.get<Array<{ number: number; body?: string | null; head: { ref: string; sha: string } }>>(this.o.repo, `/pulls?state=open&base=${encodeURIComponent(this.o.branch)}&per_page=100&page=${page}`);
+      const some = await this.get<Array<{ number: number; body?: string | null; head: { ref: string; sha: string; repo?: { full_name: string } | null } }>>(this.o.repo, `/pulls?state=open&base=${encodeURIComponent(this.o.branch)}&per_page=100&page=${page}`);
       for (const p of some) {
         const app = appOfBranch(p.head.ref);
-        if (app) out.push({ number: p.number, app, branch: p.head.ref, sha: p.head.sha, body: p.body });
+        // the name of a branch says nothing in a fork: anybody who reads the repository can make one
+        const ours = p.head.repo?.full_name.toLowerCase() === this.o.repo.toLowerCase();
+        if (app && ours) out.push({ number: p.number, app, branch: p.head.ref, sha: p.head.sha, body: p.body });
       }
       if (some.length < 100) return out;
     }
@@ -163,8 +178,7 @@ export class DeployDev {
     if (state.same) throw new ChangeError(409, 'Development already has the last version.');
     if (state.main.sha !== sha) throw new ChangeError(409, 'That is no longer the last version: look at it again.');
     if (state.blockers.length) throw new ChangeError(409, `This version may not be deployed: ${state.blockers.join(', ')}.`);
-    const open = (await this.openPulls()).find(p => p.app === app);
-    if (open) throw new ChangeError(409, `#${open.number} is already deploying ${app} to dev.`);
+    if (state.open) throw new ChangeError(409, `#${state.open.number} is already deploying ${app} to dev.`);
     const path = appPath(app);
     const text = await this.textAt(path);
     if (text === undefined || readApp(text).devTag !== state.dev.sha) throw new ChangeError(409, 'Somebody changed the version in dev: look at it again.');
@@ -189,19 +203,20 @@ export class DeployDev {
       this.textAt(path, compared.merge_base_commit?.sha),
       this.textAt(path, p.sha),
       this.get<{ mergeable_state?: string }>(this.o.repo, `/pulls/${p.number}`),
-      this.get<{ check_runs?: NamedCheck[] }>(this.o.repo, `/commits/${p.sha}/check-runs?per_page=100`),
+      this.checksOf(this.o.repo, p.sha),
     ]);
-    const change = { files: (compared.files ?? []).map(f => f.filename), path, base: base ?? '', head: head ?? '', mergeable: one.mergeable_state, checks: checks.check_runs ?? [] };
+    const change = { files: (compared.files ?? []).map(f => f.filename), path, base: base ?? '', head: head ?? '', mergeable: one.mergeable_state, checks };
     // first the change alone: the version of something that is not a deployment is not even read
     const alone = mergeVerdict({ ...change, version: [] });
-    if (alone.do !== 'merge') return { result: alone.do, why: alone.why };
+    if (alone.do !== 'merge') return { result: alone.do, why: alone.why, ...(alone.detail ? { detail: alone.detail } : {}) };
     const before = readApp(change.base);
     const tag = readApp(change.head).devTag!;
-    if (!COMMIT.test(tag)) return { tag, result: 'stop', why: 'its version is not a commit' };
+    if (!COMMIT.test(tag)) return { tag, result: 'stop', why: 'otherChange' };
     const { repo, branch } = await this.repository(before.repository);
     const verdict = mergeVerdict({ ...change, version: (await this.version(repo, branch, before.devTag!, tag)).blockers });
-    if (verdict.do !== 'merge') return { tag, result: verdict.do, why: verdict.why };
-    return (await this.services.merge(p, p.sha)) ? { tag, result: 'merged' } : { tag, result: 'wait', why: 'GitHub did not take it: its branch moved or it cannot be merged' };
+    if (verdict.do !== 'merge') return { tag, result: verdict.do, why: verdict.why, ...(verdict.detail ? { detail: verdict.detail } : {}) };
+    const { refused } = await this.services.merge(p, p.sha);
+    return refused ? { tag, result: 'wait', why: 'notTaken', detail: refused } : { tag, result: 'merged' };
   }
 
   /** Merges the open deployments that may be merged, and says what happened to each one. */
@@ -214,9 +229,10 @@ export class DeployDev {
       try {
         out.push({ ...what, ...(await this.sweepOne(p)) });
       } catch (e) {
-        out.push({ ...what, result: 'wait', why: (e as Error).message });
+        out.push({ ...what, result: 'wait', why: 'unread', detail: (e as Error).message });
       }
     }
+    this.held = new Map(out.filter(d => d.why).map(d => [d.number, { why: d.why, ...(d.detail ? { detail: d.detail } : {}) }]));
     return out;
   }
 }
@@ -321,7 +337,7 @@ export const deployDevPlugin = createBackendPlugin({
           fn: async () => {
             const now = new Map<number, string>();
             for (const d of await deployments.sweep()) {
-              const what = `${d.result}${d.why ? `: ${d.why}` : ''}`;
+              const what = `${d.result}${d.why ? `: ${d.why}` : ''}${d.detail ? ` (${d.detail})` : ''}`;
               now.set(d.number, what);
               if (d.result === 'merged') reader.forget();
               if (said.get(d.number) !== what) logger.info(`deploy-dev: #${d.number} ${d.app}${d.tag ? ` ${d.tag}` : ''} asked by ${d.by ?? '?'}: ${what}`);
