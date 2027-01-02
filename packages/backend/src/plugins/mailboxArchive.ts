@@ -1,8 +1,8 @@
 /**
  * The archive of an SFTP mailbox, that the backup server of each programme keeps. Its host brings it in two ways:
  * - how the archive is (`archive` of the backup server in topology.json), which everybody who opens the console may see, but
- *   for the text of its alerts (withoutTexts);
- * - its last files, with names and people, in a Secret of the namespace of Backstage for each programme,
+ *   for the text of its alerts (withoutTexts). A host of now brings only their codes there;
+ * - its last files, with names and people, and the whole text of its alerts and of its stop, in a Secret of the namespace of Backstage for each programme,
  *   mailbox-records-<zone>-<programme>, key records.json: only for platform administrators.
  * Both are data of another machine: only the fields known here stay, and one of another type is left out, not known.
  */
@@ -26,7 +26,7 @@ export type ArchiveRecord = {
  * unreachable, Kubernetes did not answer. at: up to when the list goes. cut: something was left out, because it is too much or
  * cannot be used.
  */
-export type Records = { known: false; why: 'none' | 'forbidden' | 'damaged' | 'unreachable' } | { known: true; at: string; records: ArchiveRecord[]; cut?: true };
+export type Records = { known: false; why: 'none' | 'forbidden' | 'damaged' | 'unreachable' } | { known: true; at: string; records: ArchiveRecord[]; cut?: true; /** what the backup server wrote of its alerts and its stop, whole */ alerts?: string[]; stopped?: ServerArchive['stopped'] };
 export type SecretReader = (name: string) => Promise<{ data?: Record<string, string> }>;
 
 const MAX_RECORDS = 200;
@@ -46,11 +46,14 @@ const digest: Rule = v => (typeof v === 'string' && /^[0-9a-f]{64}$/.test(v) ? v
 /** The first ones that can be used. */
 const listOf = (rule: Rule, most: number): Rule => v => (Array.isArray(v) ? v.map(rule).filter(x => x !== undefined).slice(0, most) : undefined);
 
+const stopped = orNull(fields({ reason: cutAt(100), detail: cutAt(500), since: moment }));
+const alerts = listOf(cutAt(800), MAX_ALERTS);
+
 const archive = fields({
   at: moment, last_contact: orNull(moment), last_record: orNull(moment), waiting: orNull(number), series: orNull(number), seq: orNull(number),
-  stopped: orNull(fields({ reason: cutAt(100), detail: cutAt(500), since: moment })),
+  stopped,
   bytes: orNull(number), limit_gb: orNull(number), keep_days: orNull(number), keep_wanted: orNull(number), full_on: orNull(day),
-  collected: flag, verified: orNull(moment), alerts: listOf(cutAt(800), MAX_ALERTS), max_limit_gb: orNull(number), max_keep_days: orNull(number),
+  collected: flag, verified: orNull(moment), alerts, max_limit_gb: orNull(number), max_keep_days: orNull(number),
 });
 /** The archive as a backup server reports it; undefined when it says nothing of it. */
 export function serverArchive(raw: unknown): ServerArchive | undefined {
@@ -90,12 +93,13 @@ export function recordsOf(data: Record<string, string> | undefined): Extract<Rec
   } catch {
     return undefined; // its reason would have a piece of the list
   }
-  const { at, records: list } = (fields({ at: moment, records: v => (Array.isArray(v) ? v : undefined) })(raw) ?? {}) as { at?: string; records?: unknown[] };
+  const { at, records: list, ...said } = (fields({ at: moment, records: v => (Array.isArray(v) ? v : undefined), alerts, stopped })(raw) ?? {}) as
+    { at?: string; records?: unknown[]; alerts?: string[]; stopped?: ServerArchive['stopped'] };
   if (!at || !list) return undefined;
   // without its number a record is none: nobody could look for it
   const good = list.map(r => record(r) as ArchiveRecord | undefined).filter((r): r is ArchiveRecord => r?.series !== undefined && r.seq !== undefined);
   good.sort((a, b) => b.series - a.series || b.seq - a.seq);
-  return { known: true, at, records: good.slice(0, MAX_RECORDS), ...(good.length < list.length || good.length > MAX_RECORDS ? { cut: true } : {}) };
+  return { known: true, at, records: good.slice(0, MAX_RECORDS), ...(good.length < list.length || good.length > MAX_RECORDS ? { cut: true } : {}), ...said };
 }
 
 /** zone and programme are already known to be of a mailbox: a zone has no "-", so no two of them give the same name. */

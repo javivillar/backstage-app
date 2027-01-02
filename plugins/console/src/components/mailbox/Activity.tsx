@@ -12,7 +12,7 @@ import { EmptyState, Kpis, Pill, Section, type Tone } from '../ui';
 import { Said, Select, useEvidence } from './evidenceParts';
 import { Notice, useFormat } from './parts';
 
-const TONES: Record<ActivityEvent['kind'], Tone> = { clean: 'pos', infected: 'neg', notScanned: 'warn', vanished: 'neu', refused: 'warn', blocked: 'warn', login: 'neu', error: 'warn', warning: 'warn' };
+const TONES: Record<ActivityEvent['kind'], Tone> = { delivered: 'pos', notDelivered: 'warn', waiting: 'warn', clean: 'pos', infected: 'neg', notScanned: 'warn', vanished: 'neu', refused: 'warn', blocked: 'warn', login: 'neu', error: 'warn', warning: 'warn' };
 const FIGURES: Figure[] = ['delivered', 'refused', 'infected', 'blocked'];
 
 const Figures = ({ a, now }: { a: SeenActivity; now: Date }) => {

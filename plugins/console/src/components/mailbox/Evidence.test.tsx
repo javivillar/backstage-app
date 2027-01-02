@@ -85,10 +85,19 @@ describe('Activity', () => {
     await show(ACTIVITY);
     expect(await figure('Files delivered')).toHaveTextContent(/Not known.*no rule/);
   });
+  it('counts the files that were delivered, and shows each one', async () => {
+    seen = { known: true, since: ago(1440), heard: ago(1), delivered: 2, refused: 0, infected: 0, blocked: 0, events: [
+      { at: ago(2), kind: 'delivered', programme: 'sirtap', user: 'jperez', channel: 'orders', file: 'a.pdf' },
+      { at: ago(3), kind: 'notDelivered', programme: 'sirtap', user: 'jperez', channel: 'orders', file: 'b.pdf', detail: 'name-taken' },
+      { at: ago(4), kind: 'waiting', programme: 'sirtap', channel: 'orders', file: 'c.iso' }] };
+    await show(ACTIVITY);
+    expect(await figure('Files delivered')).toHaveTextContent('Files delivered2');
+    expect(rows().map(r => r.textContent)).toEqual([expect.stringMatching(/File delivered.*a.pdf/), expect.stringMatching(/File not accepted.*b.pdf.*name-taken/), expect.stringMatching(/Large file waiting.*c.iso/)]);
+  });
   it.each([[null, /has heard nothing from it in 7 days.*is quiet too/], [ago(3000), /has heard nothing from it since.*is quiet too/]])('never shows a 0 when Wazuh did not hear the mailbox (%s)', async (heard, why) => {
     seen = { known: true, since: ago(1440), heard, events: [] };
     await show(ACTIVITY);
-    for (const k of ['Refused tries to sign in', 'Infected files', 'Addresses blocked']) {
+    for (const k of ['Files delivered', 'Refused tries to sign in', 'Infected files', 'Addresses blocked']) {
       expect(await figure(k)).toHaveTextContent('Not known');
       expect(await figure(k)).toHaveTextContent(why);
     }
@@ -245,6 +254,17 @@ describe('the archive on the backup server', () => {
     await show(ARCHIVE);
     expect(await screen.findByText(/2 problems, the first is missing <b>0001/)).toBeInTheDocument();
     expect(await fact('Chain of records')).toHaveTextContent(/It has a problem/);
+  });
+  it('shows an administrator the whole text that came with the records, and not to who only reads', async () => {
+    server = readerArchive(Date.now(), 'stopped');
+    list = { known: true, at: ago(3), records: [], alerts: ['ALERT archive-verify sirtap missing <b>7'], stopped: { reason: 'gap', detail: 'record 9 of 7' } };
+    const { unmount } = await show(ARCHIVE);
+    expect((await screen.findByText('What the backup server wrote of its alerts')).parentElement).toHaveTextContent(/record 9 of 7.*missing <b>7/);
+    unmount();
+    allowed = false;
+    await show(ARCHIVE);
+    await screen.findByText('Only the platform administrators see the text of the alerts.');
+    expect(text()).not.toMatch(/missing|record 9/);
   });
   it('says why it stopped', async () => {
     server = serverArchive(Date.now(), 'gap');
