@@ -1,5 +1,5 @@
 /**
- * What happened in an SFTP mailbox, as the Wazuh of its zone saw it: the alerts of the rules 100700 to 100719 and 100782 to 100787 of wazuh-oneke
+ * What happened in an SFTP mailbox, as the Wazuh of its zone saw it: the alerts of the rules 100700 to 100719 and 100782 to 100792 of wazuh-oneke
  * (files/vm_images_rules.xml) that came from the VM of that mailbox. The figures are counted by the indexer, over all the
  * alerts, and the events are only the newest ones.
  *
@@ -14,7 +14,8 @@ import { WazuhError, type WazuhSearch } from './wazuhReader';
 /**
  * clean: scanned, nothing found · infected · notScanned: refused, because it could not be scanned · vanished: the upload went
  * away before its scan · delivered: it is in its channel, with its copy for the archive · notDelivered: the mailbox did not take a
- * file, or an order, and says why · waiting: a large file, for more than a day · refused: a sign-in · blocked: an address · login · error: of SFTPGo · warning: of the boot of the VM
+ * file, or an order, and says why · waiting: a large file, for more than a day · refused: a sign-in · blocked: an address · login · error: of SFTPGo · warning: of the boot of the VM, or what the
+ * mailbox needs a person for
  */
 export type ActivityKind = 'clean' | 'infected' | 'notScanned' | 'vanished' | 'delivered' | 'notDelivered' | 'waiting' | 'refused' | 'blocked' | 'login' | 'error' | 'warning';
 export type ActivityEvent = { at: string; kind: ActivityKind; /** none: it is of the whole mailbox */ programme?: string; /** without the programme, when that is known */ user?: string; ip?: string; channel?: string; file?: string; /** the name goes on: only its start is known */ fileCut?: true; detail?: string };
@@ -62,7 +63,7 @@ const KINDS = new Map<string, ActivityKind>([
   ['100713', 'blocked'],
   ['100716', 'login'],
   ['100717', 'error'],
-  [WARNING, 'warning'],
+  [WARNING, 'warning'], ['100791', 'warning'], ['100792', 'warning'],
 ]);
 const rulesOf = (kind: ActivityKind) => ({ terms: { 'rule.id': [...KINDS].filter(([, k]) => k === kind).map(([id]) => id) } });
 
@@ -71,7 +72,7 @@ const LOGINS = ['data.dstuser', 'data.username'];
 /** The line of a large file that waits has no login, only its programme. */
 const OWNER = 'data.mailbox.programme';
 const ALWAYS = ['timestamp', 'agent.name', 'rule.id'];
-const FIELDS = [...ALWAYS, 'data.srcip', ...LOGINS, OWNER, 'data.error', 'data.message', 'data.method', 'data.sftpscan.result', 'data.sftpscan.path', 'data.sftpscan.detail', 'data.sftpscan.quarantine'];
+const FIELDS = [...ALWAYS, 'data.srcip', ...LOGINS, OWNER, 'data.mailbox.state', 'data.mailbox.result', 'data.mailbox.detail', 'data.error', 'data.message', 'data.method', 'data.sftpscan.result', 'data.sftpscan.path', 'data.sftpscan.detail', 'data.sftpscan.quarantine'];
 /** What the manager itself says of an agent, under its name: that it is gone, or what is known of its packages. */
 const OF_THE_MANAGER = [{ terms: { 'rule.id': ['504', '505', '506'] } }, { terms: { location: ['wazuh-monitord', 'wazuh-remoted', 'vulnerability-detector'] } }];
 
@@ -162,6 +163,8 @@ function detailOf(kind: ActivityKind, alert: unknown): string | undefined {
   if (kind === 'refused') return text(at(alert, 'data', 'error'));
   if (kind === 'login') return text(at(alert, 'data', 'method'));
   if (kind === 'error') return text(at(alert, 'data', 'message'));
+  const state = text(at(alert, 'data', 'mailbox', 'state'));
+  if (kind === 'warning' && state) return text([state, text(at(alert, 'data', 'mailbox', 'result')) ?? text(at(alert, 'data', 'mailbox', 'detail'))].filter(Boolean).join(': '), 400);
   // "<date> <vm> refresquito-sftpgo[<pid>]: WARNING <text>": no decoder takes it apart
   if (kind === 'warning') return text(text(at(alert, 'full_log'), 2000)?.replace(/^.*?\]: WARNING /, ''));
   return undefined;

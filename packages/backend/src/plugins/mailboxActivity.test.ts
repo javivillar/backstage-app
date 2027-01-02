@@ -99,11 +99,13 @@ describe('an alert as an event', () => {
     [100716, 'login', alert(100716, { sender: 'login', ip: '192.0.2.31', srcip: '192.0.2.31', username: 'sirtap.jperez', method: 'publickey' }), { programme: 'sirtap', user: 'jperez', ip: '192.0.2.31', detail: 'publickey' }],
     [100717, 'error', alert(100717, { level: 'error', sender: 'sftpd', message: 'failed to accept' }), { detail: 'failed to accept' }],
     [100719, 'warning', alert(100719, undefined, { log: 'Dec 31 11:00:00 vm refresquito-sftpgo[700]: WARNING no data disk: the files stay' }), { detail: 'no data disk: the files stay' }],
+    [100791, 'warning', alert(100791, { mailbox: { state: 'ALIVE', result: 'failed', programmes: '2' } }), { detail: 'ALIVE: failed' }],
+    [100792, 'warning', alert(100792, { mailbox: { state: 'OUTBOX WAITS', programme: 'sirtap', detail: '3 files' } }), { programme: 'sirtap', detail: 'OUTBOX WAITS: 3 files' }],
   ])('rule %i is %s', (_rule, kind, one, rest) => {
     expect(eventOf(one, ask())).toEqual({ at: '2026-12-31T11:00:00.000Z', kind, ...rest });
   });
 
-  it.each([100700, 100701, 100710, 100711, 100714, 100718, 100720, 100780, 100781, 5710])('rule %i is no event', rule => {
+  it.each([100700, 100701, 100710, 100711, 100714, 100718, 100720, 100780, 100781, 100788, 100790, 5710])('rule %i is no event', rule => {
     expect(eventOf(alert(rule, scan('CLEAN')), ask())).toBeUndefined();
   });
 
@@ -169,6 +171,15 @@ describe('the figures', () => {
     expect(a).toMatchObject({ refused: 0, infected: 0 });
     expect(a).not.toHaveProperty('delivered');
     expect(await seen([alert(5501)])).toMatchObject({ delivered: 0 });
+  });
+
+  it('are 0, and not unknown, for a mailbox that nobody uses and that says every hour that it is there', async () => {
+    expect(await seen([alert(100790, { mailbox: { state: 'ALIVE', result: 'ok' } })])).toMatchObject({ heard: '2026-12-31T11:00:00.000Z', delivered: 0, refused: 0, infected: 0, blocked: 0, events: [] });
+  });
+
+  it('have what the mailbox says of itself, with its text', async () => {
+    const a = await seen([alert(100792, { mailbox: { state: 'NO SEAL', programme: 'sirtap', detail: 'x' } }), alert(100719, undefined, { log: 'Dec 31 11:00:00 vm refresquito-sftpgo[700]: WARNING no disk' })], { programme: 'sirtap' });
+    expect(a.events!.map(e => e.detail).sort()).toEqual(['NO SEAL: x', 'no disk']);
   });
 
   it('show a large file that waits only to its programme', async () => {
