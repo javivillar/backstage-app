@@ -557,8 +557,8 @@ export function accessRouter(options: {
     const asked = (await store?.asked([...new Set(approved.map(r => r.requester))])) ?? [];
     return list.map(r => {
       // the change was asked for just before the decision was written
-      const change = r.state === 'approved' ? asked.find(c => c.username === r.requester && c.group === r.group && c.at >= r.at && c.at <= (r.decidedAt ?? '')) : undefined;
-      return change ? { ...r, progress: { state: change.state, pull: change.pull } } : r;
+      const its = r.state === 'approved' ? asked.find(c => c.username === r.requester && c.group === r.group && c.at >= r.at && c.at <= (r.decidedAt ?? '')) : undefined;
+      return its ? { ...r, progress: { state: its.state, pull: its.pull } } : r;
     });
   }
 

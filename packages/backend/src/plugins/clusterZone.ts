@@ -280,6 +280,11 @@ function keycloakNumbers(x: Raw): KeycloakNumbers {
   const fields = { at: str(x.at) || undefined, heldUntil: str(x.held_until) || undefined, locked: num(x.locked), failedSignIns: num(x.failed_sign_ins), groups: num(x.groups), waiting: num(x.waiting), differences: num(x.differences) };
   return { result: str(x.result), detail: str(x.detail), applies: x.applies === true, takenOver: x.taken_over === true, ...Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) };
 }
+/** What the server says of itself: each kind in its own shape. */
+function reported(x: Raw): Pick<ClusterServer, 'config' | 'keycloak'> {
+  if (!x.config || typeof x.config !== 'object') return {};
+  return x.kind === 'core' ? { keycloak: keycloakNumbers(x.config) } : { config: serverConfig(x.config) };
+}
 function server(x: Raw | null | undefined): ClusterServer | undefined {
   if (!x || typeof x !== 'object') return undefined;
   const a = x.addresses && typeof x.addresses === 'object' ? x.addresses : {};
@@ -300,7 +305,7 @@ function server(x: Raw | null | undefined): ClusterServer | undefined {
     ...(Array.isArray(x.operators) ? { operators: x.operators.map((o: Raw) => (o && typeof o === 'object' ? str(o.name) : str(o))) } : {}),
     ...(Array.isArray(x.operator_keys) ? { operatorKeys: list(x.operator_keys).map(k => ({ name: str(k.name), fingerprint: str(k.fingerprint) })) } : {}),
     ...(x.key_fingerprint ? { keyFingerprint: str(x.key_fingerprint) } : {}),
-    ...(x.config && typeof x.config === 'object' ? (x.kind === 'core' ? { keycloak: keycloakNumbers(x.config) } : { config: serverConfig(x.config) }) : {}),
+    ...reported(x),
   };
 }
 

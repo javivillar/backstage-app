@@ -170,7 +170,7 @@ const AskDialog = ({ asking, onSend, onClose }: { asking: Asking; onSend: (why: 
     <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="acc-ask-title">
       <DialogTitle id="acc-ask-title">{t(`acc.ask.${asking.action}`, { user: asking.username, group: asking.group })}</DialogTitle>
       <DialogContent sx={{ display: 'grid', gap: 1.5, pt: '8px !important' }}>
-        <TextField autoFocus size="small" label={t('acc.ask.reason')} value={reason} onChange={e => setReason(e.target.value)} helperText={t(needed ? 'acc.ask.reason.needed' : 'acc.ask.reason.optional')} inputProps={{ maxLength: MAX_CHANGE_REASON }} />
+        <TextField size="small" label={t('acc.ask.reason')} value={reason} onChange={e => setReason(e.target.value)} helperText={t(needed ? 'acc.ask.reason.needed' : 'acc.ask.reason.optional')} inputProps={{ maxLength: MAX_CHANGE_REASON }} />
         <FormControlLabel control={<Checkbox size="small" checked={urgent} onChange={e => setUrgent(e.target.checked)} />} label={t('acc.ask.urgent')} />
       </DialogContent>
       <DialogActions>

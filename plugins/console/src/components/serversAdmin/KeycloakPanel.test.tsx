@@ -68,7 +68,7 @@ describe('the Keycloak of the core server', () => {
       const { unmount } = await show(d);
       expect(await screen.findByText(text)).toBeInTheDocument();
       for (const name of ['Ask for the first files', 'Change the policy', /^Settle/]) expect(button(name)).toBeNull();
-      if (!d.report) expect(screen.queryByText('0')).toBeNull();
+      expect(screen.queryAllByText('0')).toHaveLength(d.report ? 1 : 0); // the locked ones, when the server said so
       unmount();
     }
   });
