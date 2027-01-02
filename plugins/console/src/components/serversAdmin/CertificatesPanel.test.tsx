@@ -62,6 +62,20 @@ describe('the certificates of a cluster', () => {
     expect(screen.queryByText('Valid')).toBeNull();                 // an old report
     expect(screen.queryByRole('button', { name: 'Create pull request' })).toBeNull();
   });
+  it('a file that the host does not publish says why', async () => {
+    await show({ state: stateOf({ digest: 'd0', hostProblems: ['extra_names[0]: it has an address in the internal DNS'] }) });
+    expect(screen.getByText('Refused by the server').parentElement).toHaveTextContent('The host does not publish it: extra_names[0]: it has an address');
+    expect(screen.queryByText('On its way')).toBeNull();
+  });
+  it('one that ended and was not renewed stays in sight', async () => {
+    await show({ state: stateOf({ ended: 1, certificates: [cert('dead.x', -31, -1)] }) });
+    expect(within(screen.getByRole('table')).getByText('Ended, not renewed')).toBeInTheDocument();
+  });
+  it('the extra names of another cluster are not "None"', async () => {
+    await show({ state: stateOf({ settings: { defaultDays: 30, maxDays: 90 }, certificates: undefined }), editable: false });
+    expect(screen.queryByText('None')).toBeNull();
+    expect(screen.getByText(/They are only in the portal of that cluster/)).toBeInTheDocument();
+  });
   it('an image that does not report it', async () => {
     await show({ state: null });
     expect(screen.getByText(/older than 0\.1\.9/)).toBeInTheDocument();

@@ -39,6 +39,8 @@ describe('where the change is', () => {
     expect(caDelivery(ca({ digest: 'none', result: 'waiting' }), undefined, NOW)).toBe('waiting');          // no provisioner yet
     expect(caDelivery(ca({ at: at(-1) }), file, NOW)).toBe('unknown');
     expect(caDelivery(undefined, file, NOW)).toBe('unknown');
+    // the host keeps the last good file: it would be on its way for ever
+    expect(caDelivery(ca({ digest: 'd0', hostProblems: ['extra_names[0]: no'] }), file, NOW)).toBe('refused');
   });
   it('a report without a date is old', () => {
     expect([isOld(undefined, NOW), isOld(at(0), NOW), isOld('x', NOW)]).toEqual([true, false, true]);

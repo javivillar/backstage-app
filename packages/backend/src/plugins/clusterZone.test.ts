@@ -260,8 +260,13 @@ describe('the CA and the OpenBao of a core server', () => {
     expect(seen.openbao).toEqual({ state: 'silent' });
   });
   it('the names are missing in another cluster, and that is not an empty list', () => {
-    const { certificates: _c, ...numbers } = ca;
+    const { certificates: _c, ...numbers } = { ...ca, settings: { default_days: 20, max_days: 90 } };
     expect(of(viewOf({ ca: numbers })).ca).not.toHaveProperty('certificates');
+    expect(of(viewOf({ ca: numbers })).ca!.settings).toEqual({ defaultDays: 20, maxDays: 90 });
+  });
+  it('has what the host refused, and the ones that ended', () => {
+    expect(of(viewOf({ ca: { ...ca, host_problems: ['extra_names[0]: no'], ended: 2 } })).ca).toMatchObject({ hostProblems: ['extra_names[0]: no'], ended: 2 });
+    expect(of(viewOf({ ca })).ca).not.toHaveProperty('hostProblems');
   });
   it('who only reads does not get its texts', () => {
     const view = viewOf({ ca, openbao });

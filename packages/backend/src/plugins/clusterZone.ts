@@ -61,7 +61,8 @@ export type KeycloakNumbers = {
 export type CaCertificate = { name: string; /** how many names more it has */ others?: number; /** the provisioner that asked for it */ by: string; from?: string; to: string; blocks?: boolean };
 /** The report of a core server about its CA. What is missing is not known. digest: of the ca.json it is about, or "none". */
 export type CaState = {
-  digest: string; result: string; /** empty for who only reads */ detail: string; at?: string; /** missing: it does not sign for the cluster yet */ settings?: { defaultDays: number; maxDays: number; extraNames: string[] };
+  digest: string; result: string; /** empty for who only reads */ detail: string; at?: string; /** missing: it does not sign for the cluster yet */ settings?: { defaultDays: number; maxDays: number; /** missing: only its own cluster and the platform get them */ extraNames?: string[] };
+  /** why the host does not publish the file that git has */ hostProblems?: string[]; /** not renewed, in the last 30 days */ ended?: number;
   /** when its list of certificates began */ since?: string; total?: number; /** less than a third of their life is left */ ending?: number; intermediateEnd?: string; waitsUntil?: string;
   /** only for the portal of that cluster and the one of the platform; 200 at most, the first to end first */ certificates?: CaCertificate[];
 };
@@ -308,7 +309,8 @@ function caState(x: Raw): CaState {
   };
   return known({
     digest: str(x.digest), result: str(x.result), detail: str(x.detail), at: day(x.at),
-    settings: num(s.default_days) && num(s.max_days) ? { defaultDays: s.default_days, maxDays: s.max_days, extraNames: strs(s.extra_names) } : undefined,
+    settings: num(s.default_days) && num(s.max_days) ? { defaultDays: s.default_days, maxDays: s.max_days, ...(Array.isArray(s.extra_names) ? { extraNames: strs(s.extra_names) } : {}) } : undefined,
+    hostProblems: strs(x.host_problems).length ? strs(x.host_problems) : undefined, ended: num(x.ended),
     since: day(x.since), total: num(x.total), ending: num(x.ending), intermediateEnd: day(x.intermediate_end), waitsUntil: day(x.waits_until),
     certificates: Array.isArray(x.certificates) ? x.certificates.map(certificate).filter((c): c is CaCertificate => !!c) : undefined,
   });

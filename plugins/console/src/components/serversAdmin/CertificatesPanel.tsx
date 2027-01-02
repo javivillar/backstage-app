@@ -16,9 +16,14 @@ import { Facts, Id, Pill, type Tone } from '../ui';
 import { Head } from './Head';
 
 const DELIVERY_TONE: Record<CaDelivery, Tone> = { applied: 'pos', waiting: 'warn', pending: 'info', refused: 'neg', failed: 'neg', unknown: 'neu' };
-const STATE_TONE: Record<CertificateState, Tone> = { ended: 'neu', soon: 'warn', blocks: 'info', valid: 'pos' };
+const STATE_TONE: Record<CertificateState, Tone> = { ended: 'neg', soon: 'warn', blocks: 'info', valid: 'pos' };
 /** A figure nobody said is not a zero. */
 const figure = (n?: number) => (n === undefined ? '—' : String(n));
+
+const namesText = (s: CaState['settings']) => {
+  if (!s) return 'sad.ca.notKnown';
+  return s.extraNames ? 'sad.ca.noNames' : 'sad.bao.policies.elsewhere';
+};
 
 const State = ({ ca, file }: { ca: CaState; file?: ServerConfigFile }) => {
   const { t, lang } = useI18n();
@@ -31,7 +36,7 @@ const State = ({ ca, file }: { ca: CaState; file?: ServerConfigFile }) => {
       delivery ? (
         <span key="d">
           <Pill tone={DELIVERY_TONE[delivery]}>{t(`sad.bk.dl.${delivery}`)}</Pill>
-          {delivery !== 'pending' && delivery !== 'unknown' && ca.detail && ` ${t('sad.bk.says', { detail: ca.detail })}`}
+          {ca.hostProblems ? ` ${t('sad.ca.hostSays', { detail: ca.hostProblems.join(' · ') })}` : delivery !== 'pending' && delivery !== 'unknown' && ca.detail && ` ${t('sad.bk.says', { detail: ca.detail })}`}
         </span>
       ) : (
         t('sad.bk.noFile')
@@ -41,7 +46,7 @@ const State = ({ ca, file }: { ca: CaState; file?: ServerConfigFile }) => {
     [t('sad.ca.f.life'), s ? t('sad.ca.life', { days: s.defaultDays, max: s.maxDays }) : '—'],
     [
       t('sad.ca.f.names'),
-      s?.extraNames.length ? (
+      s?.extraNames?.length ? (
         <Box key="n" component="ul" sx={{ m: 0, p: 0, listStyle: 'none' }}>
           {s.extraNames.map(n => (
             <li key={n}>
@@ -50,11 +55,12 @@ const State = ({ ca, file }: { ca: CaState; file?: ServerConfigFile }) => {
           ))}
         </Box>
       ) : (
-        t(s ? 'sad.ca.noNames' : 'sad.ca.notKnown')
+        t(namesText(s))
       ),
     ],
     [t('sad.ca.f.total'), figure(ca.total)],
     [t('sad.ca.f.ending'), figure(ca.ending)],
+    [t('sad.ca.f.ended'), ca.ended ? <Pill key="e" tone="neg">{String(ca.ended)}</Pill> : figure(ca.ended)],
     [t('sad.ca.f.intermediate'), day(ca.intermediateEnd)],
     [t('sad.kc.f.report'), when(ca.at, t, lang)],
   ];
@@ -100,7 +106,7 @@ type Form = { base: string; days: string; max: string; names: string };
 type Settings = typeof IMAGE_DEFAULTS;
 /** What is in force: git, or what the server has when git has no file. */
 function settingsOf(ca: CaState, file?: ServerConfigFile): Settings {
-  if (!file) return ca.settings ?? IMAGE_DEFAULTS;
+  if (!file) return { ...IMAGE_DEFAULTS, ...ca.settings };
   return { defaultDays: file.defaultDays ?? IMAGE_DEFAULTS.defaultDays, maxDays: file.maxDays ?? IMAGE_DEFAULTS.maxDays, extraNames: file.extraNames ?? [] };
 }
 function formOf(ca: CaState, file?: ServerConfigFile): Form {

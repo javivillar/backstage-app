@@ -111,7 +111,7 @@ export function changeCa(view: ZoneView, files: GitCa[], pulls: Array<Pick<Conso
 /** What was in force: git, or what the server says when git has no file. */
 function before(git: GitCa | undefined, state: CaState): CaFields {
   const s = state.settings;
-  return git?.doc || !s ? fieldsOf(git?.doc) : { default_days: s.defaultDays, max_days: s.maxDays, extra_names: s.extraNames };
+  return git?.doc || !s ? fieldsOf(git?.doc) : { default_days: s.defaultDays, max_days: s.maxDays, extra_names: s.extraNames ?? [] };
 }
 const less = (a: string[], b: string[]) => a.filter(n => !b.includes(n));
 const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;

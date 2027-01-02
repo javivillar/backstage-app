@@ -15,6 +15,8 @@ export const isOld = (at: string | undefined, now: Date) => !(now.getTime() - Da
 
 /** Where the file of git is on the server; undefined: nothing was asked for, and there is nothing to say. */
 export function caDelivery(ca: CaState | undefined, file: ServerConfigFile | undefined, now: Date): CaDelivery | undefined {
+  // the host did not publish it: the server will never have it
+  if (ca?.hostProblems?.length) return 'refused';
   if (!ca || isOld(ca.at, now)) return 'unknown';
   if ((file?.digest ?? 'none') !== ca.digest) return 'pending';
   if (ca.result === 'waiting' || ca.result === 'refused' || ca.result === 'failed') return ca.result;
