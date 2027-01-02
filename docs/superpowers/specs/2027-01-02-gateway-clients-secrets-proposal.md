@@ -1,6 +1,6 @@
 # Clients of the M2M gateways and the secrets of a zone: proposal
 
-Status: PROPOSAL, for the owner to choose. It answers the open question of section 6 of `2026-12-29-apisix-admin-design.md`
+Status: DECIDED by the owner on 2027-01-02: option A; B only for a real client that cannot do otherwise. It answers the open question of section 6 of `2026-12-29-apisix-admin-design.md`
 (which store serves a zone) before phase 3 (clients, plugins, certificates). Nothing here is built.
 
 ## The question
