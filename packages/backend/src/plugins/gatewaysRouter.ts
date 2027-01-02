@@ -121,8 +121,11 @@ export function gatewaysRouter(o: GatewaysOptions): Router {
   };
 
   /** Two for each landing or integration segregation, and nothing else: its files may not be there yet. */
+  /** The topology also keeps what was deleted: a segregation neither in network.toml nor in OpenNebula has no gateways. */
+  const gone = (view: ZoneView, zone: string, p: ZoneView['zones'][number]['programs'][number]) =>
+    p.ok === false && !p.vms.length && view.catalog?.find(c => c.name === zone)?.programs.find(x => x.name === p.name)?.declared === false;
   const listGateways = (view: ZoneView): Array<Omit<GatewayView, 'parts' | 'latest'>> =>
-    view.zones.flatMap(z =>
+    view.zones.map(z => ({ ...z, programs: z.programs.filter(p => !gone(view, z.name, p)) })).flatMap(z =>
       z.programs
         .filter(p => ['landing', 'integration'].includes(kindOf(p.name, p.kind)))
         .flatMap(p =>
