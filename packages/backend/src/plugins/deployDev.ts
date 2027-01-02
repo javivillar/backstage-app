@@ -18,7 +18,7 @@ import { ChangeError, NAME } from './manageModel';
  *   GET  /api/deploy-dev/pulls?app=               its deployments and where each one stands (consolePulls.ts)
  *   POST /api/deploy-dev/pulls/:number/cancel?app=
  *
- * Who may ask: the team that owns the application or the groups of console.actions.groups. The merge is the task
+ * Who may ask: the team that owns the business application (not the one of its instances) or the groups of console.actions.groups. The merge is the task
  * deploy-dev-merge, every minute; console.deployDev.merge: false leaves it to a person, and a portal that cannot write
  * in the platform repository (console.platformRepoReadOnly) neither asks nor merges.
  */
@@ -270,12 +270,18 @@ export const deployDevPlugin = createBackendPlugin({
           return { credentials, user: info.userEntityRef, refs: info.ownershipEntityRefs, admin: mayAct(info.ownershipEntityRefs, groups) };
         };
         type Who = Awaited<ReturnType<typeof who>>;
-        /** Whether this person may deploy it: an administrator, or the team that owns it (its instance of pro says who, else any). */
+        /** Whether this person may deploy it: an administrator, or the team that owns the business application; without one, the team of its instance of pro, else of any. */
         const may = async (w: Who, app: string) => {
           if (w.admin) return true;
-          const { items } = await catalog.getEntities({ filter: { kind: 'component', 'metadata.annotations.refresquito.io/application': app }, fields: ['metadata.annotations', 'spec.owner'] }, { credentials: w.credentials });
+          const { items } = await catalog.getEntities({
+            filter: [
+              { kind: 'component', 'metadata.namespace': 'default', 'metadata.name': app, 'spec.type': 'business-application' },
+              { kind: 'component', 'metadata.annotations.refresquito.io/application': app },
+            ],
+            fields: ['metadata.annotations', 'spec.owner', 'spec.type'],
+          }, { credentials: w.credentials });
           const stage = (e: (typeof items)[number]) => e.metadata.annotations?.['refresquito.io/stage'] ?? 'pro';
-          const owner = (items.find(e => stage(e) === 'pro') ?? items[0])?.spec as { owner?: string } | undefined;
+          const owner = (items.find(e => e.spec?.type === 'business-application') ?? items.find(e => stage(e) === 'pro') ?? items[0])?.spec as { owner?: string } | undefined;
           return ownsEntity(w.refs, owner?.owner);
         };
 
