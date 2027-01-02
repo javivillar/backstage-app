@@ -255,6 +255,17 @@ describe('the archive on the backup server', () => {
     expect(await screen.findByText(/2 problems, the first is missing <b>0001/)).toBeInTheDocument();
     expect(await fact('Chain of records')).toHaveTextContent(/It has a problem/);
   });
+  it('shows an administrator the whole text that came with the records, and not to who only reads', async () => {
+    server = readerArchive(Date.now(), 'stopped');
+    list = { known: true, at: ago(3), records: [], alerts: ['ALERT archive-verify sirtap missing <b>7'], stopped: { reason: 'gap', detail: 'record 9 of 7' } };
+    const { unmount } = await show(ARCHIVE);
+    expect((await screen.findByText('What the backup server wrote of its alerts')).parentElement).toHaveTextContent(/record 9 of 7.*missing <b>7/);
+    unmount();
+    allowed = false;
+    await show(ARCHIVE);
+    await screen.findByText('Only the platform administrators see the text of the alerts.');
+    expect(text()).not.toMatch(/missing|record 9/);
+  });
   it('says why it stopped', async () => {
     server = serverArchive(Date.now(), 'gap');
     await show(ARCHIVE);

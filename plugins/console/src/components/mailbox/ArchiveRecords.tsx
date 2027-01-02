@@ -26,10 +26,11 @@ export const useRecordName = () => {
 
 type Of = { zone: string; program: string; programme: string; allowed?: boolean; now: Date };
 
-const Asked = ({ path, now, children }: { path: string; now: Date; children: (list: ArchiveRecord[], cut: boolean) => ReactNode }) => {
+const Asked = ({ path, now, children }: { path: string; now: Date; children: (list: ArchiveRecord[], cut: boolean, wrote: string[]) => ReactNode }) => {
   const { t } = useI18n();
   const e = useEvidence(now);
   const { data, error, loading } = useClusterGet<Records>(path, 60_000);
+  const wrote = data?.known ? [data.stopped?.detail, ...(data.alerts ?? [])].filter((x): x is string => !!x) : [];
   if (loading) return <Typography color="text.secondary">{t('mbx.r.loading')}</Typography>;
   return (
     <>
@@ -41,13 +42,13 @@ const Asked = ({ path, now, children }: { path: string; now: Date; children: (li
       )}
       {data?.known && isOld(data.at, now) && <Notice tone="warn" title={t('mbx.r.old', { time: e.date(data.at) })}>{t('mbx.r.oldWhy')}</Notice>}
       {data?.known && data.cut && <Notice title={t('mbx.r.cut')}>{t('mbx.r.cutWhy')}</Notice>}
-      {data?.known && children(data.records, !!data.cut)}
+      {data?.known && children(data.records, !!data.cut, wrote)}
     </>
   );
 };
 
 /** The last records of a programme, for who may see them: the others are told so, and nothing is asked. children: once there is a list. */
-export const WithRecords = ({ of, children }: { of: Of; children: (list: ArchiveRecord[], cut: boolean) => ReactNode }) => {
+export const WithRecords = ({ of, children }: { of: Of; children: (list: ArchiveRecord[], cut: boolean, wrote: string[]) => ReactNode }) => {
   const { t } = useI18n();
   if (!of.allowed) {
     return (
@@ -112,4 +113,16 @@ const List = ({ list, cut, of }: { list: ArchiveRecord[]; cut: boolean; of: Of }
   );
 };
 
-export const ArchiveRecords = (of: Of) => <WithRecords of={of}>{(list, cut) => <List list={list} cut={cut} of={of} />}</WithRecords>;
+export const ArchiveRecords = (of: Of) => {
+  const { t } = useI18n();
+  return (
+  <WithRecords of={of}>
+    {(list, cut, wrote) => (
+      <>
+        {wrote.length > 0 && <Notice tone="neg" title={t('mbx.b.wrote')} texts={wrote} />}
+        <List list={list} cut={cut} of={of} />
+      </>
+    )}
+  </WithRecords>
+);
+};

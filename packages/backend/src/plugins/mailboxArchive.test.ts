@@ -39,6 +39,12 @@ describe('the records of a Secret', () => {
     expect(read({ at: AT, records: [] })).toEqual({ known: true, at: AT, records: [] });
   });
 
+  it('bring what the backup server wrote of its alerts and its stop, when it is there', () => {
+    const stopped = { reason: 'gap', detail: 'record 7 of <b>', since: AT };
+    expect(read({ at: AT, records: [], alerts: ['ALERT archive-verify sirtap x', 5], stopped: { ...stopped, secret: 1 }, gaps: [{ by: 'x' }] })).toEqual({ known: true, at: AT, records: [], alerts: ['ALERT archive-verify sirtap x'], stopped });
+    expect(read({ at: AT, records: [], alerts: 'x', stopped: null })).toEqual({ known: true, at: AT, records: [], stopped: null });
+  });
+
   it('keep the time of old data', () => {
     expect(read({ at: '2026-01-01T00:00:00+00:00', records: [one()] })).toMatchObject({ known: true, at: '2026-01-01T00:00:00+00:00' });
   });

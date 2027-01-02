@@ -337,6 +337,7 @@ export const MAILBOX: Messages = {
   'mbx.b.stoppedNoWhy': { en: 'It does not say why. Nothing is deleted in the mailbox while it is stopped.', es: 'No dice por qué. Mientras está parada no se borra nada en el buzón.' },
   'mbx.b.stoppedReader': { en: 'Only the platform administrators see why.', es: 'Solo los administradores de la plataforma ven por qué.' },
   'mbx.b.alerts': { en: 'The backup server warns', es: 'El servidor de backup avisa' },
+  'mbx.b.wrote': { en: 'What the backup server wrote of its alerts', es: 'Lo que el servidor de backup escribió de sus alertas' },
   'mbx.b.alertOther': { en: 'An alert of another kind', es: 'Una alerta de otro tipo' },
   'mbx.b.alertsReader': { en: 'Only the platform administrators see the text of the alerts.', es: 'Solo los administradores de la plataforma ven el texto de las alertas.' },
 

@@ -32,7 +32,7 @@ export type ArchiveRecord = {
   series: number; seq: number; at?: string; channel?: string; name?: string; user?: string; /** bytes */ size?: number; state?: RecordState;
   sha256?: string | null; copy_sha256?: string | null; events?: Array<{ at?: string; what?: string; user?: string }>; /** it had more events */ cut?: boolean;
 };
-export type Records = { known: false; why: 'none' | 'forbidden' | 'damaged' | 'unreachable' } | { known: true; at: string; records: ArchiveRecord[]; cut?: true };
+export type Records = { known: false; why: 'none' | 'forbidden' | 'damaged' | 'unreachable' } | { known: true; at: string; records: ArchiveRecord[]; cut?: true; alerts?: string[]; stopped?: ServerArchive['stopped'] };
 
 /** A time of an answer in milliseconds; undefined when it is none. */
 export const timeOf = (iso?: string | null): number | undefined => {
