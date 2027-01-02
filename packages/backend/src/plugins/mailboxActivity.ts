@@ -1,20 +1,22 @@
 /**
- * What happened in an SFTP mailbox, as the Wazuh of its zone saw it: the alerts of the rules 100700 to 100719 of wazuh-oneke
+ * What happened in an SFTP mailbox, as the Wazuh of its zone saw it: the alerts of the rules 100700 to 100719 and 100782 to 100787 of wazuh-oneke
  * (files/vm_images_rules.xml) that came from the VM of that mailbox. The figures are counted by the indexer, over all the
  * alerts, and the events are only the newest ones.
  *
  * What nobody counted is not a 0. A VM that Wazuh does not hear now (its agent is off, or lost its manager) looks the same as a
- * quiet one: then what was counted is the least that there was, and a 0 is not given. `delivered` is never given: the mailbox says it (SEALED and ACCEPTED, in
- * its journal), but no rule of Wazuh takes those lines yet; the clean ones say scanned, which is before.
+ * quiet one: then what was counted is the least that there was, and a 0 is not given. `delivered` counts the files that reached their
+ * channel, which is after the scan. Its rules came with wazuh-oneke 0.32.0: with clean files and none delivered it is not given,
+ * because that Wazuh may not know how to count them.
  */
 import { COLLECTOR } from '@internal/backstage-plugin-mailbox-common';
 import { WazuhError, type WazuhSearch } from './wazuhReader';
 
 /**
  * clean: scanned, nothing found · infected · notScanned: refused, because it could not be scanned · vanished: the upload went
- * away before its scan · refused: a sign-in · blocked: an address · login · error: of SFTPGo · warning: of the boot of the VM
+ * away before its scan · delivered: it is in its channel, with its copy for the archive · notDelivered: the mailbox did not take a
+ * file, or an order, and says why · waiting: a large file, for more than a day · refused: a sign-in · blocked: an address · login · error: of SFTPGo · warning: of the boot of the VM
  */
-export type ActivityKind = 'clean' | 'infected' | 'notScanned' | 'vanished' | 'refused' | 'blocked' | 'login' | 'error' | 'warning';
+export type ActivityKind = 'clean' | 'infected' | 'notScanned' | 'vanished' | 'delivered' | 'notDelivered' | 'waiting' | 'refused' | 'blocked' | 'login' | 'error' | 'warning';
 export type ActivityEvent = { at: string; kind: ActivityKind; /** none: it is of the whole mailbox */ programme?: string; /** without the programme, when that is known */ user?: string; ip?: string; channel?: string; file?: string; /** the name goes on: only its start is known */ fileCut?: true; detail?: string };
 export type Activity =
   | { known: false; why: 'not-configured' | 'unreachable' }
@@ -53,6 +55,9 @@ const KINDS = new Map<string, ActivityKind>([
   ['100703', 'infected'], ['100705', 'infected'], ['100708', 'infected'],
   ['100704', 'notScanned'], ['100706', 'notScanned'], ['100709', 'notScanned'],
   ['100707', 'vanished'],
+  ['100782', 'delivered'], ['100783', 'delivered'],
+  ['100784', 'notDelivered'], ['100785', 'notDelivered'], ['100786', 'notDelivered'],
+  ['100787', 'waiting'],
   ['100712', 'refused'], ['100715', 'refused'],
   ['100713', 'blocked'],
   ['100716', 'login'],
@@ -63,8 +68,10 @@ const rulesOf = (kind: ActivityKind) => ({ terms: { 'rule.id': [...KINDS].filter
 
 /** Everything that says who: the scan has the login in dstuser, SFTPGo in username. */
 const LOGINS = ['data.dstuser', 'data.username'];
+/** The line of a large file that waits has no login, only its programme. */
+const OWNER = 'data.mailbox.programme';
 const ALWAYS = ['timestamp', 'agent.name', 'rule.id'];
-const FIELDS = [...ALWAYS, 'data.srcip', ...LOGINS, 'data.error', 'data.message', 'data.method', 'data.sftpscan.path', 'data.sftpscan.detail', 'data.sftpscan.quarantine'];
+const FIELDS = [...ALWAYS, 'data.srcip', ...LOGINS, OWNER, 'data.error', 'data.message', 'data.method', 'data.sftpscan.result', 'data.sftpscan.path', 'data.sftpscan.detail', 'data.sftpscan.quarantine'];
 /** What the manager itself says of an agent, under its name: that it is gone, or what is known of its packages. */
 const OF_THE_MANAGER = [{ terms: { 'rule.id': ['504', '505', '506'] } }, { terms: { location: ['wazuh-monitord', 'wazuh-remoted', 'vulnerability-detector'] } }];
 
@@ -82,7 +89,7 @@ export function activityQueries({ vm, programmes, programme, days }: ActivityAsk
       from(days),
       { terms: { 'rule.id': ids } },
       // the dot too: "sirtap" is not "sirtap2". What has no login is of everybody
-      ...(programme ? [{ bool: { should: [...LOGINS.map(f => ({ prefix: { [f]: `${programme}.` } })), { bool: { must_not: LOGINS.map(field => ({ exists: { field } })) } }], minimum_should_match: 1 } }] : []),
+      ...(programme ? [{ bool: { should: [...LOGINS.map(f => ({ prefix: { [f]: `${programme}.` } })), { term: { [OWNER]: programme } }, { bool: { must_not: [...LOGINS, OWNER].map(field => ({ exists: { field } })) } }], minimum_should_match: 1 } }] : []),
     ],
     must_not: [
       // a connection that never tried to sign in (a probe of the port) was not refused; SFTPGo has written it in two ways
@@ -103,6 +110,8 @@ export function activityQueries({ vm, programmes, programme, days }: ActivityAsk
         asked: { filter: asked([...KINDS.keys()]), aggs: {
           refused: { filter: rulesOf('refused') },
           infected: { filter: rulesOf('infected') },
+          delivered: { filter: rulesOf('delivered') },
+          clean: { filter: rulesOf('clean') },
           blocked: { filter: rulesOf('blocked'), aggs: { addresses: { cardinality: { field: 'data.srcip' } } } },
         } },
       },
@@ -145,6 +154,11 @@ function detailOf(kind: ActivityKind, alert: unknown): string | undefined {
     const lost = typeof quarantine === 'string' && !quarantine.startsWith('/') ? `quarantine: ${quarantine}` : undefined;
     return text([text(at(alert, 'data', 'sftpscan', 'detail')), lost].filter(Boolean).join('; '), 400);
   }
+  if (kind === 'notDelivered' || kind === 'waiting') {
+    // its decoder ends the name at its quotes, so the reason is the one of the mailbox. A large file may have only the word
+    const word = /^REFUSED-([a-z-]{1,40})$/.exec(text(at(alert, 'data', 'sftpscan', 'result')) ?? '')?.[1];
+    return text([word, text(at(alert, 'data', 'sftpscan', 'detail'))].filter(Boolean).join(': '), 400);
+  }
   if (kind === 'refused') return text(at(alert, 'data', 'error'));
   if (kind === 'login') return text(at(alert, 'data', 'method'));
   if (kind === 'error') return text(at(alert, 'data', 'message'));
@@ -161,7 +175,8 @@ export function eventOf(alert: unknown, { vm, programmes }: Pick<ActivityAsk, 'v
   const login = text(at(alert, 'data', 'dstuser') ?? at(alert, 'data', 'username'), 100);
   const dot = login?.indexOf('.') ?? -1;
   // only one that is there: "john.smith", tried by somebody, is not the programme "john"
-  const programme = login && programmes.includes(login.slice(0, Math.max(dot, 0))) ? login.slice(0, dot) : undefined;
+  const owner = at(alert, 'data', 'mailbox', 'programme');
+  const programme = login && programmes.includes(login.slice(0, Math.max(dot, 0))) ? login.slice(0, dot) : programmes.find(p => !login && p === owner);
   const { path, cut } = pathOf(at(alert, 'data', 'sftpscan', 'path'));
   const [, channel, name] = /^\/(?:send|receive)\/([^/]+)\/([^/]+)$/.exec(path ?? '') ?? [];
   const found = {
@@ -179,15 +194,17 @@ const count = (v: unknown) => {
   return v as number;
 };
 
-type Figures = { heard: string | null; atLeast?: true; refused?: number; infected?: number; blocked?: number };
+type Figures = { heard: string | null; atLeast?: true; delivered?: number; refused?: number; infected?: number; blocked?: number };
 function figuresOf(aggregations: Record<string, unknown>, now: number): Figures {
   const last = at(aggregations, 'heard', 'last', 'value');
   const heard = typeof last === 'number' ? timeOf(last) ?? null : null;
   const listening = typeof last === 'number' && now - last <= HEARD_MS;
   const figure = (name: string, ...path: string[]) => count(at(aggregations, 'asked', name, ...path));
   const [refused, infected, bans, addresses] = [figure('refused', 'doc_count'), figure('infected', 'doc_count'), figure('blocked', 'doc_count'), figure('blocked', 'addresses', 'value')];
+  const [done, clean] = [figure('delivered', 'doc_count'), figure('clean', 'doc_count')];
+  const delivered = done || !clean ? done : undefined;
   // blocked, but no alert says which address: how many is not known
-  const counted = Object.entries({ refused, infected, blocked: bans && !addresses ? undefined : addresses }).filter(([, n]) => n !== undefined && (listening || n > 0));
+  const counted = Object.entries({ delivered, refused, infected, blocked: bans && !addresses ? undefined : addresses }).filter(([, n]) => n !== undefined && (listening || n > 0));
   return { heard, ...(!listening && counted.length ? { atLeast: true } : {}), ...Object.fromEntries(counted) };
 }
 

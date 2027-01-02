@@ -84,6 +84,15 @@ describe('an alert as an event', () => {
     [100706, 'notScanned', alert(100706, scan('NOT-SCANNED', { detail: 'rc=124', quarantine: 'FAILED-deleted' })), { ...who, detail: 'rc=124; quarantine: FAILED-deleted' }],
     [100709, 'notScanned', alert(100709, scan('NOT-SCANNED', { detail: 'rc=2', quarantine: kept })), { ...who, detail: 'rc=2' }],
     [100707, 'vanished', alert(100707, { dstuser: 'sirtap.jperez', sftpscan: { path: '/send/orders/a.pdf' } }), { programme: 'sirtap', user: 'jperez', channel: 'orders', file: 'a.pdf' }],
+    [100782, 'delivered', alert(100782, scan('SEALED')), who],
+    [100783, 'delivered', alert(100783, scan('ACCEPTED')), who],
+    [100784, 'notDelivered', alert(100784, { dstuser: 'sirtap.jperez', sftpscan: { result: 'REFUSED', event: 'upload', path: '"/send/orders/a: b.xml"', detail: 'the channel is at its limit of 500 MB' } }), { programme: 'sirtap', user: 'jperez', channel: 'orders', file: 'a: b.xml', detail: 'the channel is at its limit of 500 MB' }],
+    [100784, 'notDelivered', alert(100784), {}],
+    [100785, 'notDelivered', alert(100785, scan('REFUSED-virus', { detail: 'Win.Test.EICAR_HDB-1' })), { ...who, detail: 'virus: Win.Test.EICAR_HDB-1' }],
+    [100785, 'notDelivered', alert(100785, scan('REFUSED-name-taken')), { ...who, detail: 'name-taken' }],
+    [100786, 'notDelivered', alert(100786, scan('REFUSED-no-room', { detail: 'No space left on device' })), { ...who, detail: 'no-room: No space left on device' }],
+    [100787, 'waiting', alert(100787, { mailbox: { programme: 'sirtap', since: '2026-12-30T10:00:00Z' }, sftpscan: { path: '/send/orders/a.pdf', detail: 'its turn has not come' } }), { programme: 'sirtap', channel: 'orders', file: 'a.pdf', detail: 'its turn has not come' }],
+    [100787, 'waiting', alert(100787, { mailbox: { programme: 'other' }, sftpscan: { path: '/send/orders/a.pdf' } }), { channel: 'orders', file: 'a.pdf' }],
     [100712, 'refused', alert(100712, failed('cistest.ana')), { programme: 'cistest', user: 'ana', ip: '192.0.2.44', detail: 'user "cistest.ana" does not exist' }],
     [100715, 'refused', alert(100715, failed('root')), { user: 'root', ip: '192.0.2.44', detail: 'user "root" does not exist' }],
     [100713, 'blocked', alert(100713, ban('198.51.100.77')), { ip: '198.51.100.77' }],
@@ -94,7 +103,7 @@ describe('an alert as an event', () => {
     expect(eventOf(one, ask())).toEqual({ at: '2026-12-31T11:00:00.000Z', kind, ...rest });
   });
 
-  it.each([100700, 100701, 100710, 100711, 100714, 100718, 100720, 5710])('rule %i is no event', rule => {
+  it.each([100700, 100701, 100710, 100711, 100714, 100718, 100720, 100780, 100781, 5710])('rule %i is no event', rule => {
     expect(eventOf(alert(rule, scan('CLEAN')), ask())).toBeUndefined();
   });
 
@@ -149,10 +158,30 @@ describe('the figures', () => {
     alert(100712, failed('sirtap.jperez'), { ago: 30 }), alert(100713, ban('198.51.100.79'), { ago: 30 }),
   ];
 
-  it('are of the whole mailbox, without what nobody can count', async () => {
+  it('count the files that were delivered, and not the scans', async () => {
+    const files = [alert(100702, scan('CLEAN')), alert(100782, scan('SEALED')), alert(100783, scan('ACCEPTED', {}, 'cistest.ana')), alert(100784, { dstuser: 'sirtap.jperez' })];
+    expect(await seen(files)).toMatchObject({ delivered: 2 });
+    expect(await seen(files, { programme: 'sirtap' })).toMatchObject({ delivered: 1 });
+  });
+
+  it('do not say 0 delivered with the rules of before, that only know the scan', async () => {
+    const a = await seen([alert(100702, scan('CLEAN'))]);
+    expect(a).toMatchObject({ refused: 0, infected: 0 });
+    expect(a).not.toHaveProperty('delivered');
+    expect(await seen([alert(5501)])).toMatchObject({ delivered: 0 });
+  });
+
+  it('show a large file that waits only to its programme', async () => {
+    const waits = (programme?: string) => alert(100787, { ...(programme ? { mailbox: { programme } } : {}), sftpscan: { path: '/send/orders/secret.iso' } });
+    const kinds = async (programme: string) => (await seen([waits('sirtap'), waits()], { programme })).events!.map(e => e.programme);
+    expect(await kinds('sirtap')).toEqual(['sirtap', undefined]);
+    expect(await kinds('cistest')).toEqual([undefined]);
+  });
+
+  it('are of the whole mailbox', async () => {
     const a = await seen(some());
     expect(a).toMatchObject({ since: '2026-12-30T12:00:00.000Z', heard: '2026-12-31T11:00:00.000Z', refused: 4, infected: 3, blocked: 2 });
-    expect(a).not.toHaveProperty('delivered');
+    expect(a).toMatchObject({ delivered: 0 });
     expect(a.events).toHaveLength(10);
   });
 

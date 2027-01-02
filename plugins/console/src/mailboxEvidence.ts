@@ -5,7 +5,7 @@ import { STALE_MIN } from './clusterServersAdmin';
  * programme keeps. The answers are of the backend (mailboxActivity.ts, mailboxArchive.ts). A field that is missing is not
  * known, and null is "none" or "never".
  */
-export const KINDS = ['clean', 'infected', 'notScanned', 'vanished', 'refused', 'blocked', 'login', 'error', 'warning'] as const;
+export const KINDS = ['delivered', 'notDelivered', 'waiting', 'clean', 'infected', 'notScanned', 'vanished', 'refused', 'blocked', 'login', 'error', 'warning'] as const;
 export type ActivityKind = (typeof KINDS)[number];
 /** Who only reads gets at, kind and programme. Without a programme it is of the whole mailbox. */
 export type ActivityEvent = { at: string; kind: ActivityKind; programme?: string; user?: string; ip?: string; channel?: string; file?: string; /** file is only the start of the name */ fileCut?: boolean; detail?: string };
@@ -48,9 +48,9 @@ export const isOld = (iso: string | undefined, now: Date) => {
 const HEARD_MS = 2 * 3600_000;
 /** Why a figure is not known: nobody counts it, Wazuh never heard the mailbox, or not in the last hours. */
 export function whyNot(a: SeenActivity, figure: Figure, now: Date): 'uncounted' | 'never' | 'before' | 'missing' {
-  if (figure === 'delivered') return 'uncounted';
   if (a.heard === null) return 'never';
-  return now.getTime() - (timeOf(a.heard) ?? 0) > HEARD_MS ? 'before' : 'missing';
+  if (now.getTime() - (timeOf(a.heard) ?? 0) > HEARD_MS) return 'before';
+  return figure === 'delivered' ? 'uncounted' : 'missing';
 }
 
 const GB = 2 ** 30;
