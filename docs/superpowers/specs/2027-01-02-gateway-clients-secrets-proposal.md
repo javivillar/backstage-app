@@ -57,9 +57,19 @@ them has the same problem).
   the realm publishes. Until it is merged, the clients of that realm do not enter.
 - Out of phase 3: key-auth, basic-auth, hmac-auth and login at the gateway (the applications keep theirs).
 
-## To prove before building
+## Second trial: a real Keycloak (2027-01-02)
 
-1. A token of the real Keycloak of `nato/cistest`, with the claim, through the M2M gateway.
-2. What happens to the clients while the signing key of a realm changes.
-3. A revoked client: its token works until it expires (Keycloak default: 5 minutes); taking it out of the list in git takes up to
-   10 minutes.
+Keycloak 26.8.4 with two realms and APISIX 3.19.0, both in local containers. The client is named by the claim
+`gateway_client`, which a mapper of its Keycloak client writes. Tokens last 300 s and carry an expiry date.
+
+- Each client enters only its programme (403 in the other one). A client without the claim: 401. A realm that writes the name of
+  a client of another programme: 401.
+- A client taken out of the file is refused at once with a token still valid; the others do not notice.
+- When the realm changes its signing key, new tokens get 401 until the gateway has the new public key, and from then on the
+  old tokens get 401. `jwt-auth` holds one public key per client, so a change of key is a short, planned cut for the machine
+  clients of that programme, not for the others.
+
+## Still to prove
+
+The same through the real M2M gateway of `nato/landing`, with a client made in the Keycloak of `nato/cistest` (needs the OK of the
+owner: it writes in that Keycloak).
