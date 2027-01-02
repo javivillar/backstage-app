@@ -35,7 +35,8 @@ export const EntityIdeContent = () => {
     (repo.error || branches.error) && t('ide.noBranches'),
     branch && devfile.error?.endsWith(' 404') && t('ide.generic'),
   ].filter(Boolean);
-  const app = entity.metadata.annotations?.['refresquito.io/application'];
+  // a business application is called as its file of the app-of-apps; only its instances have the annotation
+  const app = entity.metadata.annotations?.['refresquito.io/application'] ?? entity.metadata.name;
   return (
     <Box sx={{ display: 'grid', gap: 2, minWidth: 0 }}>
       <Card title={t('ide.title')} sub={t('ide.sub')}>
@@ -82,7 +83,7 @@ export const EntityIdeContent = () => {
           <li>{t('ide.backup')}</li>
         </Box>
       </Card>
-      {app && <DeployToDev app={app} />}
+      <DeployToDev app={app} />
     </Box>
   );
 };
