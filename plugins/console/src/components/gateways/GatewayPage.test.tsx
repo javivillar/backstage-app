@@ -290,6 +290,7 @@ describe('the clients of the M2M gateway', () => {
     await type('Name', 'stock');
     fireEvent.click(await screen.findByLabelText('Enters shop'));
     expect(screen.getByText('key = cistest-stock')).toBeVisible();
+    expect(screen.getByText(/must also trust this client/)).toBeVisible();
     await add();
     await draft();
     await ask();
@@ -320,6 +321,8 @@ describe('the clients of the M2M gateway', () => {
     m2m({ routes: [api('pets')], consumers: [client('cistest-a')] } as Partial<GwFile>);
     await page('/g/nato-landing-m2m?do=client&of=cistest');
     await click(/With its own key/);
+    expect(screen.getByText(/does not accept these tokens/)).toBeVisible();
+    expect(screen.queryByText(/must also trust this client/)).toBeNull();
     await type('Name', 'partner');
     await type('Public key', PEM.replace(/PUBLIC/g, 'PRIVATE'));
     expect(check(/It is a PRIVATE key/)).toBe('false');
