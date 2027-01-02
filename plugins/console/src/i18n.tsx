@@ -10,6 +10,7 @@ import { MANAGE } from './messages/manage';
 import { BUSINESS_MAP } from './messages/businessMap';
 import { BUSINESS_MAP_DASHBOARDS } from './messages/businessMapDashboards';
 import { DEVELOPMENT } from './messages/development';
+import { PAAS } from './messages/paas';
 import { INTERCONNECTION } from './messages/interconnection';
 import { PROGRAMMES } from './messages/programmes';
 import { ORGANISATION } from './messages/organisation';
@@ -17,11 +18,16 @@ import { PRICES } from './messages/prices';
 import { PROTECTION } from './messages/protection';
 import { SECRETS } from './messages/secrets';
 import { CHANGES } from './messages/changes';
+import { IDE } from './messages/ide';
 import { ACCESS_ADMIN } from './messages/accessAdmin';
 import { PULLS } from './messages/pulls';
 import { NAVIGATOR } from './messages/navigator';
 import { NETWORKS } from './messages/networks';
 import { SERVERS } from './messages/servers';
+import { SERVERS_ADMIN } from './messages/serversAdmin';
+import { GATEWAYS_TEXT } from './messages/gateways';
+import { MAILBOX } from './messages/mailbox';
+import { MAILBOX_FORMS } from './messages/mailboxForms';
 import { FRAME } from './messages/frame';
 import { HELP } from './messages/help';
 
@@ -93,7 +99,7 @@ const SHELL: Messages = {
   'nav.portal': { en: 'Portal', es: 'Portal' },
   'nav.catalogue': { en: 'Catalogue', es: 'Catálogo' },
   'nav.catalogue.hint': { en: 'Business applications and Refresquito services', es: 'Aplicaciones de negocio y servicios de Refresquito' },
-  'nav.development': { en: 'Development', es: 'Desarrollo' },
+  'nav.development': { en: 'Development as a Service', es: 'Desarrollo como servicio' },
   'nav.newPython': { en: 'New Python application', es: 'Nueva aplicación Python' },
   'nav.newPython.hint': { en: 'Monolith: FastAPI + Angular (Python Framework)', es: 'Monolito: FastAPI + Angular (Python Framework)' },
   'nav.newSpring': { en: 'New Spring application', es: 'Nueva aplicación Spring' },
@@ -102,7 +108,7 @@ const SHELL: Messages = {
   'nav.compliance': { en: 'Compliance', es: 'Cumplimiento' },
   'nav.resolutionGroups': { en: 'Resolution groups', es: 'Grupos de resolución' },
   'nav.resolutionGroups.hint': { en: 'The teams that own and answer for each element', es: 'Los equipos que poseen y responden de cada elemento' },
-  'nav.assistants': { en: 'Assistants', es: 'Asistentes' },
+  'nav.assistants': { en: 'AI Assistants', es: 'Asistentes de IA' },
   'nav.manage': { en: 'Manage', es: 'Gestionar' },
   'nav.administration': { en: 'Administration', es: 'Administración' },
   'nav.allServices': { en: 'All services', es: 'Todos los servicios' },
@@ -133,7 +139,7 @@ const SHELL: Messages = {
   'page.activepieces': { en: 'Workflow integration', es: 'Integración de flujos' },
 };
 
-export const MESSAGES: Messages = { ...SHELL, ...ZONE, ...CLUSTER, ...PORTAL, ...ENTITY, ...CONTINUITY, ...MONITORING, ...MANAGE, ...BUSINESS_MAP, ...BUSINESS_MAP_DASHBOARDS, ...DEVELOPMENT, ...INTERCONNECTION, ...ACCESS_ADMIN, ...PROGRAMMES, ...ORGANISATION, ...PRICES, ...PROTECTION, ...SECRETS, ...NAVIGATOR, ...PULLS, ...NETWORKS, ...CHANGES, ...SERVERS, ...FRAME, ...HELP };
+export const MESSAGES: Messages = { ...SHELL, ...ZONE, ...CLUSTER, ...PORTAL, ...ENTITY, ...CONTINUITY, ...MONITORING, ...MANAGE, ...BUSINESS_MAP, ...BUSINESS_MAP_DASHBOARDS, ...DEVELOPMENT, ...PAAS, ...INTERCONNECTION, ...ACCESS_ADMIN, ...PROGRAMMES, ...ORGANISATION, ...PRICES, ...PROTECTION, ...SECRETS, ...IDE, ...NAVIGATOR, ...PULLS, ...NETWORKS, ...CHANGES, ...SERVERS, ...SERVERS_ADMIN, ...GATEWAYS_TEXT, ...MAILBOX, ...MAILBOX_FORMS, ...FRAME, ...HELP };
 
 const KEY = 'rq-console-lang';
 

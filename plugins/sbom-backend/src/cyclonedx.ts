@@ -13,6 +13,8 @@ export interface Component {
 }
 
 export interface SbomSummary {
+  /** the format of the document; without it, CycloneDX */
+  format?: 'SPDX';
   specVersion?: string;
   generatedAt?: string;
   generator?: string;
@@ -72,6 +74,18 @@ function flatten(components: RawComponent[] = []): RawComponent[] {
 const count = (values: string[]) =>
   values.reduce<Record<string, number>>((acc, v) => ({ ...acc, [v]: (acc[v] ?? 0) + 1 }), {});
 
+/** The figures of a list of components, the list by ecosystem and name. */
+export function summaryOfComponents(all: Component[]) {
+  const components = [...all].sort((a, b) => a.ecosystem.localeCompare(b.ecosystem) || a.name.localeCompare(b.name));
+  return {
+    total: components.length,
+    ecosystems: count(components.map(c => c.ecosystem)),
+    licenses: count(components.flatMap(c => (c.licenses.length ? c.licenses : ['(none)']))),
+    frameworks: components.filter(c => c.name.startsWith('refresquito-')),
+    components,
+  };
+}
+
 export function summarize(raw: unknown): SbomSummary {
   const bom = raw as RawBom;
   if (!bom || bom.bomFormat !== 'CycloneDX') throw new Error('Not a CycloneDX document');
@@ -84,8 +98,7 @@ export function summarize(raw: unknown): SbomSummary {
       ecosystem: ecosystemOf(c),
       purl: c.purl,
       licenses: licensesOf(c),
-    }))
-    .sort((a, b) => a.ecosystem.localeCompare(b.ecosystem) || a.name.localeCompare(b.name));
+    }));
   const tools = bom.metadata?.tools;
   const tool = (Array.isArray(tools) ? tools : tools?.components ?? [])[0];
   const subject = bom.metadata?.component;
@@ -94,10 +107,6 @@ export function summarize(raw: unknown): SbomSummary {
     generatedAt: bom.metadata?.timestamp,
     generator: tool?.name ? `${tool.name}${tool.version ? ` ${tool.version}` : ''}` : undefined,
     subject: subject?.name ? `${subject.name}${subject.version ? `@${subject.version}` : ''}` : undefined,
-    total: components.length,
-    ecosystems: count(components.map(c => c.ecosystem)),
-    licenses: count(components.flatMap(c => (c.licenses.length ? c.licenses : ['(none)']))),
-    frameworks: components.filter(c => c.name.startsWith('refresquito-')),
-    components,
+    ...summaryOfComponents(components),
   };
 }

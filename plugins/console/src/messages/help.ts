@@ -73,10 +73,14 @@ const TEXTS: Record<string, Texts> = {
   },
   interconnection: {
     what: ['The landing and integration zones: the way in and out of the platform, piece by piece, for people and for systems.', 'Las zonas de aterrizaje y de integración: la entrada y la salida de la plataforma, pieza a pieza, para personas y para sistemas.'],
-    how: [['Order a missing piece in Marketplace, tab Components.', 'Pide una pieza que falte en Marketplace, pestaña Componentes.']],
+    how: [
+      ['Order a missing piece in Marketplace, tab Components.', 'Pide una pieza que falte en Marketplace, pestaña Componentes.'],
+      ['Change the routes, the networks and Coraza of an APISIX in Gateways: the edits gather and leave in one pull request.', 'Cambia las rutas, las redes y Coraza de un APISIX en Pasarelas: las ediciones se juntan y salen en un solo pull request.'],
+    ],
     words: [
       ['U2M: a person who uses a system.', 'U2M: una persona que usa un sistema.'],
       ['M2M: a system that talks to another.', 'M2M: un sistema que habla con otro.'],
+      ['Coraza: the firewall that reads each request and looks for attacks.', 'Coraza: el cortafuegos que lee cada petición y busca ataques.'],
     ],
   },
   'zone-storage': {
@@ -142,6 +146,14 @@ const TEXTS: Record<string, Texts> = {
     how: [['Look at the ones at 80 % or more: an application stops when its volume is full.', 'Mira los que están al 80 % o más: una aplicación se para cuando su volumen se llena.']],
     words: [['Volume: the disk where an application keeps its data.', 'Volumen: el disco donde una aplicación guarda sus datos.']],
   },
+  'cluster-servers': {
+    what: ['The servers of this cluster outside Kubernetes: jump, backup and core. A cluster may have none of them.', 'Los servidores de este clúster fuera de Kubernetes: el de salto, el de backup y el core. Un clúster puede no tener ninguno.'],
+    how: [['Changes are asked for in the platform portal, in Servers administration, and each one is a pull request.', 'Los cambios se piden en el portal de plataforma, en Administración de servidores, y cada uno es un pull request.']],
+    words: [
+      ['Jump server: the only way in by SSH to the nodes and the other servers.', 'Servidor de salto: la única entrada por SSH a los nodos y a los otros servidores.'],
+      ['Core server: keeps the identity, the certificates and the secrets outside the cluster.', 'Servidor core: guarda la identidad, los certificados y los secretos fuera del clúster.'],
+    ],
+  },
   cis: {
     what: ['The CIS checks of Kubernetes and of the operating system of its nodes, and how to fix what fails.', 'Los controles CIS de Kubernetes y del sistema operativo de sus nodos, y cómo arreglar lo que falla.'],
     how: [['Open a failing check to see where it fails and its remediation.', 'Abre un control que falla para ver dónde falla y cómo se arregla.']],
@@ -175,6 +187,22 @@ const TEXTS: Record<string, Texts> = {
       ['The form creates the repository and opens what is needed to deploy it.', 'El formulario crea el repositorio y abre lo necesario para desplegarla.'],
     ],
     words: [['Line: a version of the framework that is maintained until a date.', 'Línea: una versión del framework que se mantiene hasta una fecha.']],
+  },
+  paas: {
+    what: ['Run an application that is already in containers, or a product of somebody else, without a framework.', 'Ejecuta una aplicación que ya está en contenedores, o un producto de terceros, sin framework.'],
+    how: [
+      ['Ask for a managed namespace. The platform team approves it.', 'Pide un namespace gestionado. Lo aprueba el equipo de plataforma.'],
+      ['Push your images to Harbor, and keep the manifests in your repository: Helm, Kustomize or YAML. Argo CD deploys them.', 'Sube tus imágenes a Harbor y guarda los manifiestos en tu repositorio: Helm, Kustomize o YAML. Argo CD los despliega.'],
+      ['Choose the version of each stage in the page Images of your application.', 'Elige la versión de cada entorno en la página Imágenes de tu aplicación.'],
+    ],
+    words: [
+      ['Managed namespace: a place for an application already in containers, without a framework.', 'Namespace gestionado: un sitio para una aplicación que ya está en contenedores, sin framework.'],
+      ['Digest: the name of one exact image. A tag can move to another one; a digest cannot.', 'Digest: el nombre de una imagen exacta. Una etiqueta puede pasar a otra; un digest no.'],
+    ],
+  },
+  ide: {
+    what: ['Write code in the browser, with the tools of the platform already installed.', 'Programa en el navegador, con las herramientas de la plataforma ya instaladas.'],
+    how: [['Start with a blank space, or with the code of an application.', 'Empieza con un espacio en blanco o con el código de una aplicación.']],
   },
   assistants: {
     what: ['Assistants that know Refresquito. Each one has a job and sees only what it needs for it.', 'Asistentes que conocen Refresquito. Cada uno tiene un trabajo y solo ve lo que necesita para hacerlo.'],

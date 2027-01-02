@@ -15,9 +15,9 @@ const under = (path: string, base: string) => path === base || path.startsWith(`
 
 /** [area, the console paths of the portal that belong to it]; the first match wins. */
 const AREA_PATHS: Array<[string, string[]]> = [
-  ['create', ['/console/create', '/console/development']],
+  ['create', ['/console/create', '/console/development', '/console/paas/new']],
   ['newframework', ['/console/new-framework']],
-  ['frameworks', ['/console/frameworks', '/console/heatmap']],
+  ['frameworks', ['/console/frameworks', '/console/heatmap', '/console/ide', '/console/paas']],
   ['business', ['/console/business-map', '/console/data-continuity', '/console/continuity-navigator']],
   ['continuity', ['/console/continuity']],
   ['costs', ['/console/costs']],

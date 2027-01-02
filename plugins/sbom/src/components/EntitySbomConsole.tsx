@@ -3,7 +3,8 @@ import { useEntity } from '@backstage/plugin-catalog-react';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import { Fragment, type ReactNode, useMemo, useState } from 'react';
-import { sbomSources } from '../annotations';
+import { isManagedNamespace, type SbomSource } from '../annotations';
+import { WithSources } from './ManagedSources';
 import { type ImageScan, useDownload, useSbom, useVulnerabilities, type Vulnerability } from '../api';
 
 /** The SBOM tab of the console: what to fix first, the vulnerabilities as a worklist, runtimes, licences, components. */
@@ -531,7 +532,7 @@ const Worklist = ({ scan, system }: { scan: ImageScan; system?: string }) => {
 };
 
 /** One image (or release): verdict, worklist, runtimes and base image, licences, components. */
-const SourceView = ({ kind, imageRef: ref, system }: { kind: 'image' | 'release'; imageRef: string; system?: string }) => {
+const SourceView = ({ kind, imageRef: ref, system, managed }: { kind: 'image' | 'release'; imageRef: string; system?: string; managed?: boolean }) => {
   const sbom = useSbom(kind, ref);
   const vulns = useVulnerabilities(kind === 'image' ? ref : '');
   const download = useDownload();
@@ -581,7 +582,7 @@ const SourceView = ({ kind, imageRef: ref, system }: { kind: 'image' | 'release'
               <>
                 <dt>Components</dt>
                 <dd>
-                  {s.total} in its SBOM ({s.specVersion ? `CycloneDX ${s.specVersion}` : 'CycloneDX'})
+                  {s.total} in its SBOM ({s.format ?? 'CycloneDX'}{s.specVersion ? ` ${s.specVersion}` : ''})
                 </dd>
               </>
             )}
@@ -600,8 +601,8 @@ const SourceView = ({ kind, imageRef: ref, system }: { kind: 'image' | 'release'
           </Box>
           {s && (
             <Box>
-              <Box component="button" type="button" onClick={() => download(kind, ref).catch(e => setDlError((e as Error).message))} sx={plainBtn}>
-                Download the SBOM (CycloneDX)
+              <Box component="button" type="button" onClick={() => download(kind, ref, s.format).catch(e => setDlError((e as Error).message))} sx={plainBtn}>
+                Download the SBOM ({s.format ?? 'CycloneDX'})
               </Box>
               {dlError && (
                 <Typography variant="caption" color="error" display="block">
@@ -617,7 +618,7 @@ const SourceView = ({ kind, imageRef: ref, system }: { kind: 'image' | 'release'
             {s && denied > 0 && <Tag tone="crit">{denied} denied</Tag>}
             {s && denied === 0 && <Tag tone="ok">policy OK · none denied</Tag>}
           </Box>
-          {!s && <Typography color="text.secondary">{ref} has no SBOM attached: it was built before its CI made them.</Typography>}
+          {!s && <Typography color="text.secondary">{ref} has no SBOM{managed ? ': Harbor makes it when the image is pushed for one platform.' : ' attached: it was built before its CI made them.'}</Typography>}
           {s && (
             <>
               <Box sx={{ display: 'flex', height: 10, borderRadius: 999, overflow: 'hidden' }}>
@@ -691,10 +692,8 @@ const SourceView = ({ kind, imageRef: ref, system }: { kind: 'image' | 'release'
   );
 };
 
-/** The SBOM tab inside the console: one image or release at a time. */
-export const EntitySbomConsoleContent = () => {
+const Sources = ({ sources }: { sources: SbomSource[] }) => {
   const { entity } = useEntity();
-  const sources = sbomSources(entity);
   const [i, setI] = useState(0);
   if (!sources.length) return <Typography color="text.secondary">The catalog says no image or release of it.</Typography>;
   const cur = sources[Math.min(i, sources.length - 1)];
@@ -712,7 +711,10 @@ export const EntitySbomConsoleContent = () => {
           ),
         )}
       </Box>
-      <SourceView key={cur.ref} kind={cur.kind} imageRef={cur.ref} system={system} />
+      <SourceView key={cur.ref} kind={cur.kind} imageRef={cur.ref} system={system} managed={isManagedNamespace(entity)} />
     </Box>
   );
 };
+
+/** The SBOM tab inside the console: one image or release at a time. */
+export const EntitySbomConsoleContent = () => <WithSources>{sources => <Sources sources={sources} />}</WithSources>;

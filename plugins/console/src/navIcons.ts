@@ -4,11 +4,14 @@ import HowToRegIcon from '@mui/icons-material/HowToReg';
 import FactCheckIcon from '@mui/icons-material/FactCheck';
 import AccountTreeIcon from '@mui/icons-material/AccountTree';
 import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings';
+import AddBoxIcon from '@mui/icons-material/AddBox';
+import CloudQueueIcon from '@mui/icons-material/CloudQueue';
 import AddCircleIcon from '@mui/icons-material/AddCircle';
 import ApiIcon from '@mui/icons-material/Api';
 import AssignmentIcon from '@mui/icons-material/Assignment';
 import AppsIcon from '@mui/icons-material/Apps';
 import ArchitectureIcon from '@mui/icons-material/Architecture';
+import IntegrationInstructionsIcon from '@mui/icons-material/IntegrationInstructions';
 import CodeIcon from '@mui/icons-material/Code';
 import ComputerIcon from '@mui/icons-material/Computer';
 import DashboardIcon from '@mui/icons-material/Dashboard';
@@ -49,6 +52,7 @@ import SchemaIcon from '@mui/icons-material/Schema';
 import ShieldIcon from '@mui/icons-material/Shield';
 import StorageIcon from '@mui/icons-material/Storage';
 import StorefrontIcon from '@mui/icons-material/Storefront';
+import SecurityIcon from '@mui/icons-material/Security';
 import SyncAltIcon from '@mui/icons-material/SyncAlt';
 import VerifiedIcon from '@mui/icons-material/Verified';
 import VerifiedUserIcon from '@mui/icons-material/VerifiedUser';
@@ -62,7 +66,10 @@ export const NAV_ICONS: Record<string, SvgIconComponent> = {
   '/console/infrastructure/marketplace': StorefrontIcon,
   '/console/infrastructure/programmes': AssignmentIcon,
   '/console/infrastructure/servers': DnsIcon,
+  '/console/infrastructure/servers-admin': DnsIcon,
+  '/console/cluster/servers': DnsIcon,
   '/console/infrastructure/interconnection': SyncAltIcon,
+  '/console/infrastructure/gateways': SecurityIcon,
   '/console/infrastructure/changes': HistoryIcon,
   '/console/cluster/changes': HistoryIcon,
   '/console/changes': HistoryIcon,
@@ -103,6 +110,9 @@ export const NAV_ICONS: Record<string, SvgIconComponent> = {
   '/console/development/python-framework-app': TerminalIcon,
   '/console/development/spring-framework-app': WidgetsIcon,
   '/console/new-framework': AddCircleIcon,
+  '/console/ide': IntegrationInstructionsIcon,
+  '/console/paas': CloudQueueIcon,
+  '/console/paas/new': AddBoxIcon,
   '/console/ops-assistant': EngineeringIcon,
   '/console/sec-assistant': ShieldIcon,
   '/console/functional-assistant': LightbulbIcon,

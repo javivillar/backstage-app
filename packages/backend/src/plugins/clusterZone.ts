@@ -8,6 +8,8 @@
  * two (public, private) from a host before the five networks of a programme, five (public, common, private, admin,
  * backup) after. Nothing is added here: the console derives the ones not published yet from the zone block and vlan_base.
  */
+import { type ServerArchive, serverArchive, withoutTexts } from './mailboxArchive';
+import { type MailboxView, mailboxViews } from './mailboxView';
 
 type Raw = Record<string, any>;
 
@@ -49,11 +51,57 @@ export type ServerPolicy = { image: string; registered: boolean; cpu: number[]; 
 export type ServerDisk = { name: string; gb: number; kind: string; server?: string };
 /** What the host sees of a service of the server without credentials. ok null: not known. */
 export type ServerCheck = { id: string; label: string; ok: boolean | null; detail?: string };
+/** The report of a core server about its Keycloak (opennebula gateway_server.py keycloak_numbers): every cluster may read it. */
+export type KeycloakNumbers = {
+  result: string; /** groups only: never a user name; empty for who only reads */ detail: string; at?: string;
+  /** it has its account in the realm */ applies: boolean; /** the people come from git */ takenOver: boolean; heldUntil?: string;
+  locked?: number; failedSignIns?: number; /** managed from git */ groups?: number; waiting?: number; differences?: number;
+};
+/** A certificate that the CA of a core server signed. blocks: a shorter maximum waits for it. */
+export type CaCertificate = { name: string; /** how many names more it has */ others?: number; /** the provisioner that asked for it */ by: string; from?: string; to: string; blocks?: boolean };
+/** The report of a core server about its CA. What is missing is not known. digest: of the ca.json it is about, or "none". */
+export type CaState = {
+  digest: string; result: string; /** empty for who only reads */ detail: string; at?: string; /** missing: it does not sign for the cluster yet */ settings?: { defaultDays: number; maxDays: number; /** missing: only its own cluster and the platform get them */ extraNames?: string[] };
+  /** why the host does not publish the file that git has */ hostProblems?: string[]; /** not renewed, in the last 30 days */ ended?: number;
+  /** when its list of certificates began */ since?: string; total?: number; /** less than a third of their life is left */ ending?: number; intermediateEnd?: string; waitsUntil?: string;
+  /** only for the portal of that cluster and the one of the platform; 200 at most, the first to end first */ certificates?: CaCertificate[];
+};
+/** How the OpenBao of a core server is; unknown: why the rest is not there. */
+export type BaoState = {
+  state: 'uninitialized' | 'sealed' | 'open' | 'silent'; at?: string; since?: string; lastCopy?: string; certEnd?: string; bootstrapEnd?: string;
+  /** names of policies: not as the image writes them, and made by somebody else */ policies?: { differ: string[]; other: string[] }; unknown?: string;
+};
 export type ClusterServer = {
   name: string; kind: string; id?: string; state: string; image?: string; cpu?: number; memoryMb?: number; disks: ServerDisk[];
   addresses: { public?: string; common?: string; backup?: string; admin?: string }; aliases: string[]; checks: ServerCheck[];
   /** jump: the administrator networks that reach its port 22, its operators by name, the fingerprint of its key towards the cluster */
   adminCidrs?: string[]; operators?: string[]; keyFingerprint?: string;
+  /** the operators with the fingerprint of the key the VM carries; missing from an older host */
+  operatorKeys?: Array<{ name: string; fingerprint: string }>;
+  /** backup: what the server says it applied and has; missing until it reports (its image is older, or it has just started) */
+  config?: ServerConfigState;
+  /** core: what the server says of its Keycloak, in numbers and without names; missing until it reports */
+  keycloak?: KeycloakNumbers;
+  /** core: its CA and its OpenBao; missing from an image older than 0.1.9 */
+  ca?: CaState;
+  openbao?: BaoState;
+  /** backup: how the archive of the SFTP mailbox of its programme is; missing while the server has not reported it */
+  archive?: ServerArchive;
+};
+export type BucketState = {
+  name: string; lock: string; vault: boolean; identity: boolean; objects?: number; bytes?: number; lastWrite?: string; lastGeneration?: string;
+  /** made from git; key: missing | delivered | stopped | stopped-there (by hand, on the server) */
+  managed: boolean; key?: string;
+};
+export type PendingItem = { what: string; name?: string; why?: string; daily?: number; weekly?: number; at?: string };
+/** The report of a server that takes its configuration from git (gateway_server.py of opennebula). digest: of the file it is about, or "none". */
+export type ServerConfigState = {
+  digest: string; result: string; detail: string; at?: string; countedAt?: string; pending: PendingItem[]; copies?: { daily: number; weekly: number };
+  buckets: BucketState[]; disks: Array<{ mount: string; pct: number }>; alerts: string[]; lastVerify?: { at: string; ok: boolean };
+  /** its store works */
+  running?: boolean;
+  /** the sections it could not make, with the reason: their figures are not known */
+  missing?: { backup?: string; archive?: string };
 };
 /** The portal of a cluster, installed by the host from its list in git (configuration/portal.py of opennebula). */
 export type PortalState = 'none' | 'waiting' | 'installing' | 'installed' | 'failed';
@@ -136,8 +184,19 @@ export type Inventory = {
   backupJobs: Array<{ id: string; name: string; vms: string[]; keepLast?: string; mode?: string; datastore?: string; last?: string; schedule: string[]; outdated: number; errors: number }>;
   vmBackups: Array<{ vm: string; id: string; job?: string; count: number; last?: string; persistentDisks: number }>;
 };
+/** What the VM of a gateway last told the host: the digest it works with, how its last change went, its WAF. */
+export type GatewayReport = { vm: string; applied: string; result: string; waf: string; detail: string; address?: string; at?: string };
+/** An APISIX gateway as the host has it: the digest of each file in git and as published, and why one was refused. */
+export type GatewayState = {
+  zone: string; program: string; traffic: string; published?: string; served?: string; withdrawn: boolean;
+  parts: Record<string, { git?: string; published?: string; problems: string[] }>;
+  vms: GatewayReport[];
+};
+
 export type ZoneView = {
   generated?: string;
+  /** false: OpenNebula did not answer the host this time, so what is missing may exist */
+  opennebula?: boolean;
   /** domain of the names: <vm>.<zone>.<program>.<domain> */
   domain?: string;
   /** what this OpenNebula installation is ([site] role of network.toml): a core site unless it says edge */
@@ -151,7 +210,11 @@ export type ZoneView = {
   /** what a cluster server may be; missing when the host is older than the cluster servers */
   servers?: { policy: Partial<Record<ServerKind, ServerPolicy>> };
   consoleVms?: { applied?: string; vms: ConsoleVmStatus[] };
+  /** missing when the host is older than the gateways */
+  gateways?: GatewayState[];
   inventory?: Inventory;
+  /** the SFTP mailboxes; missing from a host that does not have them switched on, or is older */
+  mailboxes?: MailboxView[];
   warnings: string[];
   host?: { name: string; cpus?: number; memoryGiB?: number; availableGiB?: number; supernet?: string; interfaces: Array<{ name: string; addresses: string[]; up: boolean }> };
   zones: Zone[];
@@ -213,6 +276,59 @@ const nums = (v: unknown): number[] => (Array.isArray(v) ? v.map(Number).filter(
 const disk = (d: Raw): ServerDisk => ({ name: str(d.name), gb: Number(d.gb ?? 0), kind: str(d.kind) || 'data', ...(d.server ? { server: str(d.server) } : {}) });
 
 /** A cluster server as the host publishes it (servers.view of the host), or undefined when the programme has none. */
+const num = (v: unknown) => (typeof v === 'number' ? v : undefined);
+function serverConfig(x: Raw): ServerConfigState {
+  const { copies, last_verify: verify, missing } = x;
+  // JSON of what is not there is null: it is left out
+  const some = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== '')) as T;
+  return {
+    digest: str(x.digest), result: str(x.result), detail: str(x.detail), ...some({ at: str(x.at), countedAt: str(x.counted_at) }),
+    pending: list(x.pending).map(p => some({ what: str(p.what), name: str(p.name), why: str(p.why), daily: num(p.daily), weekly: num(p.weekly), at: str(p.at) })),
+    ...(copies && num(copies.daily) && num(copies.weekly) ? { copies: { daily: copies.daily, weekly: copies.weekly } } : {}),
+    buckets: list(x.buckets).map(b => some({ name: str(b.name), lock: str(b.lock), vault: b.vault !== false, identity: b.identity === true, objects: num(b.objects), bytes: num(b.bytes), lastWrite: str(b.last_write), lastGeneration: str(b.last_generation), managed: b.managed === true, key: str(b.key) })),
+    disks: list(x.disks).map(d => ({ mount: str(d.mount), pct: Number(d.pct) || 0 })),
+    alerts: strs(x.alerts),
+    ...(verify && typeof verify === 'object' ? { lastVerify: { at: str(verify.at), ok: verify.ok === true } } : {}),
+    ...(typeof x.running === 'boolean' ? { running: x.running } : {}),
+    ...(missing && typeof missing === 'object' && (missing.backup || missing.archive) ? { missing: some({ backup: str(missing.backup), archive: str(missing.archive) }) } : {}),
+  };
+}
+function keycloakNumbers(x: Raw): KeycloakNumbers {
+  const fields = { at: str(x.at) || undefined, heldUntil: str(x.held_until) || undefined, locked: num(x.locked), failedSignIns: num(x.failed_sign_ins), groups: num(x.groups), waiting: num(x.waiting), differences: num(x.differences) };
+  return { result: str(x.result), detail: str(x.detail), applies: x.applies === true, takenOver: x.taken_over === true, ...Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) };
+}
+const isRaw = (v: unknown): v is Raw => !!v && typeof v === 'object' && !Array.isArray(v);
+const words = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+const day = (v: unknown) => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : undefined);
+const known = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+function caState(x: Raw): CaState {
+  const s: Raw = isRaw(x.settings) ? x.settings : {};
+  const certificate = (c: Raw): CaCertificate | undefined => {
+    const [name, to] = isRaw(c) ? [words(c.name), day(c.to)] : [];
+    return name && to ? known({ name, others: num(c.others), by: words(c.by) ?? '', from: day(c.from), to, blocks: c.blocks === true ? true : undefined }) : undefined;
+  };
+  return known({
+    digest: str(x.digest), result: str(x.result), detail: str(x.detail), at: day(x.at),
+    settings: num(s.default_days) && num(s.max_days) ? { defaultDays: s.default_days, maxDays: s.max_days, ...(Array.isArray(s.extra_names) ? { extraNames: strs(s.extra_names) } : {}) } : undefined,
+    hostProblems: strs(x.host_problems).length ? strs(x.host_problems) : undefined, ended: num(x.ended),
+    since: day(x.since), total: num(x.total), ending: num(x.ending), intermediateEnd: day(x.intermediate_end), waitsUntil: day(x.waits_until),
+    certificates: Array.isArray(x.certificates) ? x.certificates.map(certificate).filter((c): c is CaCertificate => !!c) : undefined,
+  });
+}
+const BAO_STATES = ['uninitialized', 'sealed', 'open', 'silent'] as const;
+function baoState(x: Raw): BaoState {
+  const p = isRaw(x.policies) ? x.policies : undefined;
+  return known({
+    state: BAO_STATES.find(s => s === x.state) ?? 'silent', at: day(x.at), since: day(x.since), lastCopy: day(x.last_copy), certEnd: day(x.cert_end), bootstrapEnd: day(x.bootstrap_end),
+    policies: p ? { differ: strs(p.differ), other: strs(p.other) } : undefined, unknown: words(x.unknown),
+  });
+}
+/** What the server says of itself: each kind in its own shape. */
+function reported(x: Raw): Pick<ClusterServer, 'config' | 'keycloak' | 'ca' | 'openbao'> {
+  const config = isRaw(x.config) ? x.config : undefined;
+  if (x.kind !== 'core') return config ? { config: serverConfig(config) } : {};
+  return { ...(config ? { keycloak: keycloakNumbers(config) } : {}), ...(isRaw(x.ca) ? { ca: caState(x.ca) } : {}), ...(isRaw(x.openbao) ? { openbao: baoState(x.openbao) } : {}) };
+}
 function server(x: Raw | null | undefined): ClusterServer | undefined {
   if (!x || typeof x !== 'object') return undefined;
   const a = x.addresses && typeof x.addresses === 'object' ? x.addresses : {};
@@ -231,8 +347,17 @@ function server(x: Raw | null | undefined): ClusterServer | undefined {
     checks: list(x.checks).map(c => ({ id: str(c.id), label: str(c.label) || str(c.id), ok: typeof c.ok === 'boolean' ? c.ok : null, detail: c.detail ? str(c.detail) : undefined })),
     ...(Array.isArray(x.admin_cidrs) ? { adminCidrs: strs(x.admin_cidrs) } : {}),
     ...(Array.isArray(x.operators) ? { operators: x.operators.map((o: Raw) => (o && typeof o === 'object' ? str(o.name) : str(o))) } : {}),
+    ...(Array.isArray(x.operator_keys) ? { operatorKeys: list(x.operator_keys).map(k => ({ name: str(k.name), fingerprint: str(k.fingerprint) })) } : {}),
     ...(x.key_fingerprint ? { keyFingerprint: str(x.key_fingerprint) } : {}),
+    ...reported(x),
   };
+}
+
+/** A backup server, with the archive that it reports. */
+function backupServer(x: Raw | null | undefined): ClusterServer | undefined {
+  const seen = server(x);
+  const archive = serverArchive(x?.archive);
+  return seen && archive ? { ...seen, archive } : seen;
 }
 
 /** The policy of the cluster servers ([servers] of network.toml through the host view), or undefined from an older host. */
@@ -295,6 +420,17 @@ export function inventory(raw: Raw | undefined | null): Inventory | undefined {
   };
 }
 
+const gateway = (g: Raw): GatewayState => ({
+  zone: str(g.zone),
+  program: str(g.program),
+  traffic: str(g.traffic),
+  published: g.published ? str(g.published) : undefined,
+  ...(g.served ? { served: str(g.served) } : {}),
+  withdrawn: g.withdrawn === true,
+  parts: Object.fromEntries(Object.entries((g.parts ?? {}) as Record<string, Raw>).map(([name, p]) => [name, { git: p?.git ? str(p.git) : undefined, published: p?.published ? str(p.published) : undefined, problems: Array.isArray(p?.problems) ? p.problems.map(str) : [] }])),
+  vms: (Array.isArray(g.vms) ? g.vms : []).map((v: Raw) => ({ vm: str(v.vm), applied: str(v.applied), result: str(v.result), waf: str(v.waf), detail: str(v.detail), address: v.address ? str(v.address) : undefined, at: v.at ? str(v.at) : undefined })),
+});
+
 export function summariseZone(raw: Raw): ZoneView {
   const drift: DriftItem[] = [];
   const zones: Zone[] = (raw.zones ?? [])
@@ -325,7 +461,7 @@ export function summariseZone(raw: Raw): ZoneView {
         return { name: program, id: str(p.id), status: str(p.status), ok: typeof p.ok === 'boolean' ? p.ok : null, kind: p.kind ? str(p.kind) : undefined, fqdn: p.fqdn || undefined, cluster, networks, securityGroups, vms: (p.vms ?? []).map(vm),
           // the cluster servers (only what a newer host publishes: nothing is added for an older one)
           ...(typeof p.vm_ca === 'boolean' ? { vmCa: p.vm_ca } : {}),
-          ...(p.servers && typeof p.servers === 'object' ? { servers: { core: server(p.servers.core), backup: server(p.servers.backup), jump: server(p.servers.jump), ids: server(p.servers.ids) } } : {}),
+          ...(p.servers && typeof p.servers === 'object' ? { servers: { core: server(p.servers.core), backup: backupServer(p.servers.backup), jump: server(p.servers.jump), ids: server(p.servers.ids) } } : {}),
           ...(Array.isArray(p.kept_disks) ? { keptDisks: p.kept_disks.map(disk) } : {}),
           ...(portal ? { portal } : {}),
         };
@@ -362,6 +498,7 @@ export function summariseZone(raw: Raw): ZoneView {
   const rc = raw.reconcile;
   return {
     generated: raw.generated ? str(raw.generated) : undefined,
+    ...(raw.opennebula === false ? { opennebula: false } : {}),
     domain: raw.domain ? str(raw.domain) : undefined,
     site: raw.site && typeof raw.site === 'object' ? { role: raw.site.role === 'edge' ? 'edge' : 'core' } : undefined,
     catalog,
@@ -392,7 +529,9 @@ export function summariseZone(raw: Raw): ZoneView {
     reconcile: rc ? { started: rc.started, finished: rc.finished, error: rc.error ?? null, segregation: rc.segregation ?? null, clusters: Array.isArray(rc.clusters) ? rc.clusters : [], ...(Array.isArray(rc.servers) ? { servers: rc.servers } : {}), actions: Array.isArray(rc.actions) ? rc.actions : [] } : undefined,
     servers: serversPolicy(raw.servers),
     consoleVms: cv && Array.isArray(cv.vms) ? { applied: cv.applied ? str(cv.applied) : undefined, vms: cv.vms as ConsoleVmStatus[] } : undefined,
+    ...(Array.isArray(raw.gateways) ? { gateways: raw.gateways.filter((g: Raw) => g?.zone && g?.program && g?.traffic).map(gateway) } : {}),
     inventory: inventory(raw.inventory),
+    ...(Array.isArray(raw.mailboxes) ? { mailboxes: mailboxViews(raw.mailboxes) } : {}),
     warnings: (raw.warnings ?? []).map(str),
     host: h
       ? {
@@ -408,3 +547,26 @@ export function summariseZone(raw: Raw): ZoneView {
     drift,
   };
 }
+
+/** Which alert it is, without its text. */
+const alertCode = (text: string) => /^ALERT [a-z][a-z-]{0,39}(?= |$)/.exec(text)?.[0] ?? 'ALERT';
+
+/**
+ * The view for who only reads: the same, without the texts of a backup server (withoutTexts). The alerts of its report also
+ * have the ones of the archives. The view itself is not changed: it is shared.
+ */
+export const zoneForReaders = (view: ZoneView): ZoneView => ({
+  ...view,
+  zones: view.zones.map(z => ({ ...z, programs: z.programs.map(p => {
+    const { backup, core } = p.servers ?? {};
+    const says = !!(core?.keycloak || core?.ca);
+    const quiet = says ? { core: { ...core!, ...(core!.keycloak ? { keycloak: { ...core!.keycloak, detail: '' } } : {}), ...(core!.ca ? { ca: { ...core!.ca, detail: '' } } : {}) } } : {};
+    if (!backup?.archive && !backup?.config) return says ? { ...p, servers: { ...p.servers, ...quiet } } : p;
+    const { archive, config } = backup;
+    return { ...p, servers: { ...p.servers, ...quiet, backup: {
+      ...backup,
+      ...(archive ? { archive: withoutTexts(archive) } : {}),
+      ...(config ? { config: { ...config, detail: '', alerts: config.alerts.map(alertCode) } } : {}),
+    } } };
+  }) })),
+});

@@ -1,3 +1,5 @@
+import type { ServerArchive } from './mailboxEvidence';
+import type { MailboxView } from './mailbox';
 import { useClusterGet } from './namespace';
 
 /** GET /api/cluster/zone (clusterZone.ts): the zone as the OpenNebula host publishes it, read-only. */
@@ -38,11 +40,55 @@ export type ServerPolicy = { image: string; registered: boolean; cpu: number[]; 
 export type ServerDisk = { name: string; gb: number; kind: string; server?: string };
 /** What the host sees of a service of the server without credentials. ok null: not known. */
 export type ServerCheck = { id: string; label: string; ok: boolean | null; detail?: string };
+/** The report of a core server about its Keycloak (backend clusterZone.ts). */
+export type KeycloakNumbers = {
+  result: string; /** groups only: never a user name; empty for who only reads */ detail: string; at?: string;
+  /** it has its account in the realm */ applies: boolean; /** the people come from git */ takenOver: boolean; heldUntil?: string;
+  locked?: number; failedSignIns?: number; /** managed from git */ groups?: number; waiting?: number; differences?: number;
+};
+/** A certificate that the CA of a core server signed. blocks: a shorter maximum waits for it. */
+export type CaCertificate = { name: string; /** how many names more it has */ others?: number; /** the provisioner that asked for it */ by: string; from?: string; to: string; blocks?: boolean };
+/** The report of a core server about its CA. What is missing is not known. digest: of the ca.json it is about, or "none". */
+export type CaState = {
+  digest: string; result: string; /** empty for who only reads */ detail: string; at?: string; /** missing: it does not sign for the cluster yet */ settings?: { defaultDays: number; maxDays: number; /** missing: only its own cluster and the platform get them */ extraNames?: string[] };
+  /** why the host does not publish the file that git has */ hostProblems?: string[]; /** not renewed, in the last 30 days */ ended?: number;
+  /** when its list of certificates began */ since?: string; total?: number; /** less than a third of their life is left */ ending?: number; intermediateEnd?: string; waitsUntil?: string;
+  /** only for the portal of that cluster and the one of the platform; 200 at most, the first to end first */ certificates?: CaCertificate[];
+};
+/** How the OpenBao of a core server is; unknown: why the rest is not there. */
+export type BaoState = {
+  state: 'uninitialized' | 'sealed' | 'open' | 'silent'; at?: string; since?: string; lastCopy?: string; certEnd?: string; bootstrapEnd?: string;
+  /** names of policies: not as the image writes them, and made by somebody else */ policies?: { differ: string[]; other: string[] }; unknown?: string;
+};
 export type ClusterServer = {
   name: string; kind: string; id?: string; state: string; image?: string; cpu?: number; memoryMb?: number; disks: ServerDisk[];
   addresses: { public?: string; common?: string; backup?: string; admin?: string }; aliases: string[]; checks: ServerCheck[];
   /** jump: the administrator networks that reach its port 22, its operators by name, the fingerprint of its key towards the cluster */
   adminCidrs?: string[]; operators?: string[]; keyFingerprint?: string;
+  /** the operators with the fingerprint of the key the VM carries; missing from an older host */
+  operatorKeys?: Array<{ name: string; fingerprint: string }>;
+  /** backup: what the server says it applied and has; missing until it reports */
+  config?: ServerConfigState;
+  /** core: what the server says of its Keycloak, in numbers; missing until it reports */
+  keycloak?: KeycloakNumbers;
+  /** core: its CA and its OpenBao; missing from an image older than 0.1.9 */
+  ca?: CaState;
+  openbao?: BaoState;
+  /** backup: what it says of the archive of the SFTP mailbox of its programme; missing from an older image */
+  archive?: ServerArchive;
+};
+/** A bucket as the backup server has it. managed: made from git; key: missing | delivered | stopped. */
+export type BucketState = { name: string; lock: string; vault: boolean; identity: boolean; objects?: number; bytes?: number; lastWrite?: string; lastGeneration?: string; managed: boolean; key?: string };
+export type CopiesKept = { daily: number; weekly: number };
+/** The report of a server (backend clusterZone.ts). digest: the sha256 of the file of git it is about, or "none". */
+export type ServerConfigState = {
+  digest: string; result: string; detail: string; at?: string; countedAt?: string;
+  pending: Array<{ what: string; name?: string; why?: string; daily?: number; weekly?: number; at?: string }>;
+  copies?: CopiesKept; buckets: BucketState[]; disks: Array<{ mount: string; pct: number }>; alerts: string[]; lastVerify?: { at: string; ok: boolean };
+  /** its store works */
+  running?: boolean;
+  /** what it could not say, and why */
+  missing?: { backup?: string; archive?: string };
 };
 /** The portal of a cluster, installed by the host from its list of services in git (backend clusterZone.ts). */
 export type PortalState = 'none' | 'waiting' | 'installing' | 'installed' | 'failed';
@@ -90,11 +136,15 @@ export type DriftItem = { zone: string; program?: string; kind: string; name: st
 export type ConsoleVmStatus = { zone: string; program: string; name: string; size?: string; image?: string; component?: string; traffic?: string; wanted?: string; state: string; detail?: string; id?: string; requested_by?: string };
 export type ZoneView = {
   generated?: string;
+  /** false: OpenNebula did not answer the host this time, so what is missing may exist */
+  opennebula?: boolean;
   domain?: string;
   /** what this OpenNebula installation is: a core site (landing zones) or an edge site (an integration zone); missing = core */
   site?: { role: 'core' | 'edge' };
   consoleVms?: { applied?: string; vms: ConsoleVmStatus[] };
   inventory?: Inventory;
+  /** the SFTP mailboxes; missing from a host that does not have them switched on */
+  mailboxes?: MailboxView[];
   warnings: string[];
   host?: { name: string; cpus?: number; memoryGiB?: number; availableGiB?: number; supernet?: string; interfaces: Array<{ name: string; addresses: string[]; up: boolean }> };
   zones: Zone[];
@@ -214,11 +264,16 @@ export type ClusterFile = { zone: string; program: string; profile?: string; mas
 export type ServerFile = {
   zone: string; program: string; kind: ServerKind; cpu?: number; memory_mb?: number; data_gb?: number; vault?: string;
   /** jump only: who may reach its port 22, and who logs in */
-  admin_cidrs?: string[]; operators?: Array<{ name: string; ssh_key: string }>;
+  admin_cidrs?: string[]; operators?: Array<{ name: string; ssh_key: string; /** of the key, added by the backend; not in the file */ fingerprint?: string }>;
   delete?: boolean; requested_by?: string; requested_at?: string;
+  /** the version of the file in git, added by the backend: a change says which one it was made over */
+  rev?: string;
 };
+/** How a server is set up in git (configuration/server-config of the infra repository). rev: the version of the file; digest: the sha256 the server reports. */
+export type BucketAsk = { name: string; lock_days?: number; vault?: boolean };
+export type ServerConfigFile = { zone: string; program: string; component: string; rev: string; digest: string; readable: boolean; copies?: CopiesKept; buckets?: BucketAsk[]; /** of a ca.json */ defaultDays?: number; maxDays?: number; extraNames?: string[] };
 /** GET /api/cluster/infra: open pull requests of segregations, clusters and cluster servers, and the cluster and server files in git. */
-export const useInfra = () => useClusterGet<{ allowed: boolean; admins?: string[]; repo: string; pulls: ConsolePull[]; merged?: ConsolePull[]; clusters: ClusterFile[]; /** missing from a backend older than the cluster servers */ servers?: ServerFile[] }>('/infra', 60_000);
+export const useInfra = () => useClusterGet<{ allowed: boolean; admins?: string[]; repo: string; pulls: ConsolePull[]; merged?: ConsolePull[]; clusters: ClusterFile[]; /** missing from a backend older than the cluster servers */ servers?: ServerFile[]; /** this portal may write to the repository of the host; missing from an older backend */ writable?: boolean; /** false: the server files could not be read */ serversKnown?: boolean; /** missing when they could not be read, or from an older backend */ serverConfigs?: ServerConfigFile[] }>('/infra', 60_000);
 /** A service a portal may have: base ones always, optional ones when chosen; needs: the services it does not work without. */
 export type PortalService = { name: string; mode: 'base' | 'optional'; needs: string[] };
 /** files: the list of services in git of each cluster, by "<zone>-<programme>"; [] when it cannot be read as a list. */
@@ -237,8 +292,10 @@ export function pullKind(p: ConsolePull): string {
   if (b.startsWith('seg-')) return 'New segregation';
   if (b.startsWith('segdel-')) return 'Remove segregation';
   if (b.startsWith('server-')) return 'New cluster server';
+  if (b.startsWith('serverset-')) return 'Change cluster server';
   if (b.startsWith('serverdel-')) return 'Delete cluster server';
   if (b.startsWith('portal-')) return 'Cluster portal';
+  if (b.startsWith('mailbox-')) return 'Change SFTP mailbox';
   if (b.startsWith('cluster-')) return 'New cluster';
   if (b.startsWith('clusterdel-')) return 'Delete cluster';
   return 'Change';
@@ -272,6 +329,7 @@ export function lifecycle(p: ConsolePull, r?: ReconcileStatus): Lifecycle {
   if (/ (VM|component)$/.test(kind)) return { label: 'Merged', tone: 'info', detail: 'Argo CD and Crossplane do it: see the VM' };
   // the steps of the host are of the cluster itself: they say nothing of its portal, which has its own state
   if (kind === 'Cluster portal') return { label: 'Merged', tone: 'info', detail: 'the host installs it: see Marketplace › Portal' };
+  if (kind === 'Change SFTP mailbox') return { label: 'Merged', tone: 'info', detail: 'the host and the mailbox take it: see Interconnection › Administer' };
   const after = (at?: string) => !!at && Date.parse(at) >= merged;
   if (kind === 'New segregation' || kind === 'Remove segregation') {
     const s = r?.segregation;
@@ -280,7 +338,7 @@ export function lifecycle(p: ConsolePull, r?: ReconcileStatus): Lifecycle {
   }
   const t = pullTarget(p);
   // a cluster server: the step of its own file (zone, programme and kind) in what the host did with the servers
-  const server = kind === 'New cluster server' || kind === 'Delete cluster server';
+  const server = / cluster server$/.test(kind);
   const step = server ? r?.servers?.find(c => c.zone === t.zone && c.program === t.program && c.kind === t.kind) : r?.clusters.find(c => c.zone === t.zone && c.program === t.program);
   const settled = !!step && (step.state === 'ok' || step.state === 'deleted' || (server && step.state === 'done'));
   if (step?.last && after(step.last.at)) {

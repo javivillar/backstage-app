@@ -1,4 +1,4 @@
-import { inventory, summariseZone } from './clusterZone';
+import { inventory, summariseZone, zoneForReaders } from './clusterZone';
 
 const raw = {
   generated: '2026-11-01T10:00:00',
@@ -202,5 +202,75 @@ describe('the cluster servers in the zone view', () => {
     const p = z.zones[0].programs[0];
     expect('servers' in p || 'vmCa' in p || 'keptDisks' in p).toBe(false);
     expect(z.reconcile && 'servers' in z.reconcile).toBe(false);
+  });
+});
+
+describe('the report of a backup server for who only reads', () => {
+  const config = {
+    digest: 'd1', result: 'refused', detail: 'https://10.0.0.5:8444 said no', pending: [], buckets: [], disks: [],
+    alerts: ['ALERT store-down', 'ALERT archive-login box1 /srv/archive at 10.0.0.9 said no', 'odd /srv/x'],
+  };
+  const view = { zones: [{ zone: 'nato', programs: [{ program: 'p1', servers: { backup: { name: 'b', config } } }, { program: 'p2' }] }] } as any;
+
+  it('has which alerts there are, without their text nor the detail', () => {
+    const seen = zoneForReaders(view).zones[0].programs[0].servers!.backup!.config!;
+    expect(seen.alerts).toEqual(['ALERT store-down', 'ALERT archive-login', 'ALERT']);
+    expect(seen).toMatchObject({ digest: 'd1', result: 'refused', detail: '' });
+    expect(JSON.stringify(zoneForReaders(view))).not.toMatch(/10\.0\.0|\/srv/);
+  });
+
+  it('does not change the view, that is shared', () => {
+    zoneForReaders(view);
+    expect(view.zones[0].programs[0].servers.backup.config).toEqual(config);
+    expect(config.alerts[1]).toContain('10.0.0.9');
+  });
+});
+
+describe('the Keycloak of a core server', () => {
+  const core = { name: 'vm-nato-sirtap-core-0', kind: 'core', state: 'RUNNING', config: { digest: 'd', result: 'waiting', detail: 'superset-admin: settle it', at: '2027-01-02T10:00:00+00:00', applies: true, taken_over: true, locked: 0, groups: 12, differences: 1, members: ['ana'] } };
+  const view = summariseZone({ ...raw, zones: [{ ...raw.zones[1], programs: [{ ...(raw.zones[1] as any).programs[0], servers: { core } }] }] } as any);
+  const of = (v: typeof view) => v.zones[0].programs[0].servers!.core!;
+  it('has its figures, and only what is known', () => {
+    expect(of(view).keycloak).toEqual({ result: 'waiting', detail: 'superset-admin: settle it', at: '2027-01-02T10:00:00+00:00', applies: true, takenOver: true, locked: 0, groups: 12, differences: 1 });
+    expect(of(view).config).toBeUndefined();
+  });
+  it('who only reads does not get its texts', () => {
+    expect(of(zoneForReaders(view)).keycloak).toMatchObject({ detail: '', groups: 12 });
+    expect(of(view).keycloak!.detail).not.toBe('');
+  });
+});
+
+describe('the CA and the OpenBao of a core server', () => {
+  const row = { name: 'a.platform.x', others: 1, by: 'cert-manager', from: '2027-01-02T10:00:00Z', to: '2027-04-02T10:00:00Z', blocks: true };
+  const ca = { digest: 'd', result: 'waiting', detail: 'the shorter maximum waits', at: '2027-01-02T10:00:00Z', settings: { default_days: 20, max_days: 90, extra_names: ['web.x'] }, since: '2027-01-01T00:00:00Z', total: 7, ending: 0, intermediate_end: '2031-01-01T00:00:00Z', waits_until: '2027-03-04T00:00:00Z', certificates: [row] };
+  const openbao = { state: 'open', at: '2027-01-02T10:00:00Z', since: '2027-01-01T00:00:00Z', last_copy: '2027-01-02T01:30:00Z', cert_end: '2027-02-01T00:00:00Z', bootstrap_end: '2027-03-01T00:00:00Z', policies: { differ: ['eso'], other: [] } };
+  const viewOf = (more: object) => summariseZone({ ...raw, zones: [{ ...raw.zones[1], programs: [{ ...(raw.zones[1] as any).programs[0], servers: { core: { name: 'c', kind: 'core', state: 'RUNNING', ...more } } }] }] } as any);
+  const of = (v: ReturnType<typeof viewOf>) => v.zones[0].programs[0].servers!.core!;
+  it('has what the host says', () => {
+    expect(of(viewOf({ ca, openbao }))).toMatchObject({
+      ca: { digest: 'd', result: 'waiting', settings: { defaultDays: 20, maxDays: 90, extraNames: ['web.x'] }, total: 7, ending: 0, intermediateEnd: '2031-01-01T00:00:00Z', waitsUntil: '2027-03-04T00:00:00Z', certificates: [row] },
+      openbao: { state: 'open', lastCopy: '2027-01-02T01:30:00Z', certEnd: '2027-02-01T00:00:00Z', bootstrapEnd: '2027-03-01T00:00:00Z', policies: { differ: ['eso'], other: [] } },
+    });
+    expect(of(viewOf({})).ca).toBeUndefined();
+    expect(of(viewOf({})).openbao).toBeUndefined();
+  });
+  it('leaves out what is not known or of another type, never 0', () => {
+    const seen = of(viewOf({ ca: { digest: 'd', result: 'ok', total: '7', ending: null, since: 'yesterday', settings: { max_days: '90' }, certificates: [{ ...row, others: 'x', blocks: 'yes', body: 's3cr3t' }, { name: 'b' }, 'x', null], ott: 's3cr3t' }, openbao: { state: 'fine', last_copy: 7, policies: [], token: 's3cr3t' } }));
+    expect(seen.ca).toEqual({ digest: 'd', result: 'ok', detail: '', certificates: [{ name: 'a.platform.x', by: 'cert-manager', from: row.from, to: row.to }] });
+    expect(seen.openbao).toEqual({ state: 'silent' });
+  });
+  it('the names are missing in another cluster, and that is not an empty list', () => {
+    const { certificates: _c, ...numbers } = { ...ca, settings: { default_days: 20, max_days: 90 } };
+    expect(of(viewOf({ ca: numbers })).ca).not.toHaveProperty('certificates');
+    expect(of(viewOf({ ca: numbers })).ca!.settings).toEqual({ defaultDays: 20, maxDays: 90 });
+  });
+  it('has what the host refused, and the ones that ended', () => {
+    expect(of(viewOf({ ca: { ...ca, host_problems: ['extra_names[0]: no'], ended: 2 } })).ca).toMatchObject({ hostProblems: ['extra_names[0]: no'], ended: 2 });
+    expect(of(viewOf({ ca })).ca).not.toHaveProperty('hostProblems');
+  });
+  it('who only reads does not get its texts', () => {
+    const view = viewOf({ ca, openbao });
+    expect(of(zoneForReaders(view)).ca).toMatchObject({ detail: '', total: 7 });
+    expect(of(view).ca!.detail).not.toBe('');
   });
 });

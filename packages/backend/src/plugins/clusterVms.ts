@@ -23,6 +23,15 @@ export class ReadOnlyError extends Error {
   }
 }
 
+/** A file that is not in the branch as it was when the change was checked: nothing was written. */
+export class ChangedError extends Error {
+  readonly status = 409;
+  constructor(readonly path: string) {
+    super(`Someone changed ${path} at the same time: try again.`);
+    this.name = 'ConflictError';
+  }
+}
+
 type Settings = { getOptionalBoolean(key: string): boolean | undefined };
 /** The refusal of the writes to refresquito-services and opennebula (console.platformRepoReadOnly), if any. */
 export const platformRefusal = (config: Settings) => (config.getOptionalBoolean('console.platformRepoReadOnly') ? PLATFORM_READ_ONLY : undefined);
@@ -192,12 +201,99 @@ export class GitHubFiles {
     return { text: Buffer.from(body.content, 'base64').toString('utf8'), sha: body.sha };
   }
 
-  /** The files of a folder (name, path, sha); [] when the folder does not exist. */
-  async list(dir: string): Promise<Array<{ name: string; path: string; sha: string }>> {
-    const res = await this.fetchFn(`${this.url(dir)}?ref=${encodeURIComponent(this.branch)}`, { headers: this.headers() });
+  /** Whether a file or a folder is in the branch. GitHub also says 404 of a repository that the token cannot see. */
+  async exists(path: string): Promise<boolean> {
+    const res = await this.fetchFn(`${this.url(path)}?ref=${encodeURIComponent(this.branch)}`, { headers: this.headers() });
+    if (res.status === 404) return false;
+    await this.check(res, path);
+    return true;
+  }
+
+  /** A file byte by byte, at the branch or at a commit; undefined when it is not there. cut: over 1 MB GitHub gives no content. */
+  async read(path: string, ref = this.branch): Promise<{ raw: Buffer; sha: string; cut: boolean } | undefined> {
+    const res = await this.fetchFn(`${this.url(path)}?ref=${encodeURIComponent(ref)}`, { headers: this.headers() });
+    if (res.status === 404) return undefined;
+    await this.check(res, path);
+    const body = (await res.json()) as { content: string; sha: string; size?: number };
+    const raw = Buffer.from(body.content, 'base64');
+    return { raw, sha: body.sha, cut: (body.size ?? 0) > raw.length };
+  }
+
+  /** Whether a commit of the branch changed that file (looked for in its last 1000 changes). */
+  async touched(path: string, commit: string): Promise<boolean> {
+    for (let page = 1; page <= 10; page++) {
+      const res = await this.fetchFn(this.api(`commits?sha=${encodeURIComponent(this.branch)}&path=${encodeURIComponent(path)}&per_page=100&page=${page}`), { headers: this.headers() });
+      await this.check(res, `the commits of ${path}`);
+      const some = (await res.json()) as Array<{ sha: string }>;
+      if (some.some(c => c.sha === commit)) return true;
+      if (some.length < 100) return false;
+    }
+    return false;
+  }
+
+  /** The files of a folder (name, path, sha), or its folders, at the branch or at a commit; [] when the folder does not exist. */
+  async list(dir: string, type: 'file' | 'dir' = 'file', ref = this.branch): Promise<Array<{ name: string; path: string; sha: string }>> {
+    const res = await this.fetchFn(`${this.url(dir)}?ref=${encodeURIComponent(ref)}`, { headers: this.headers() });
     if (res.status === 404) return [];
     await this.check(res, dir);
-    return ((await res.json()) as Array<{ name: string; path: string; sha: string; type: string }>).filter(f => f.type === 'file');
+    return ((await res.json()) as Array<{ name: string; path: string; sha: string; type: string }>).filter(f => f.type === type);
+  }
+
+  /** The last commit of the branch. */
+  async head(): Promise<string> {
+    const ref = await this.fetchFn(this.api(`git/ref/heads/${encodeURIComponent(this.branch)}`), { headers: this.headers() });
+    await this.check(ref, `branch ${this.branch}`);
+    return ((await ref.json()) as { object: { sha: string } }).object.sha;
+  }
+
+  /** The same repository as it was at a commit, for reading only. */
+  at(sha: string): GitHubFiles {
+    return new GitHubFiles(this.repo, sha, this.token, this.fetchFn, 'A past version is only read.');
+  }
+
+  /** The last commits of the branch that changed something under a path, newest first. */
+  async commits(path: string, limit = 20): Promise<Array<{ sha: string; title: string; at: string }>> {
+    const res = await this.fetchFn(this.api(`commits?sha=${encodeURIComponent(this.branch)}&path=${encodeURIComponent(path)}&per_page=${limit}`), { headers: this.headers() });
+    await this.check(res, path);
+    const list = (await res.json()) as Array<{ sha: string; commit: { message: string; committer?: { date?: string } } }>;
+    return list.map(c => ({ sha: c.sha, title: c.commit.message.split('\n')[0], at: c.commit.committer?.date ?? '' }));
+  }
+
+  /** The files a commit changed; sha: the one of the content it left, also of a removed file (then the one it had). */
+  async filesOfCommit(sha: string): Promise<Array<{ path: string; sha: string; removed: boolean; /** its name before, when it changed */ from?: string }>> {
+    const files: Array<{ filename: string; sha: string; status: string; previous_filename?: string }> = [];
+    // GitHub gives 3000 at most
+    for (let page = 1; page <= 30; page++) {
+      const res = await this.fetchFn(this.api(`commits/${encodeURIComponent(sha)}?per_page=100&page=${page}`), { headers: this.headers() });
+      await this.check(res, `commit ${sha}`);
+      const some = ((await res.json()) as { files?: typeof files }).files ?? [];
+      files.push(...some);
+      if (some.length < 100) break;
+    }
+    return files.map(f => ({ path: f.filename, sha: f.sha, removed: f.status === 'removed', ...(f.status === 'renamed' && f.previous_filename ? { from: f.previous_filename } : {}) }));
+  }
+
+  /**
+   * Merges a pull request at the commit that was checked, and deletes its branch. When GitHub does not take it (it
+   * cannot be merged, or somebody pushed to its branch since) nothing changed, and `refused` is what it says.
+   */
+  async merge(pull: { number: number; branch: string }, sha: string): Promise<{ refused?: string }> {
+    this.assertWritable();
+    const res = await this.send(this.api(`pulls/${pull.number}/merge`), 'PUT', { sha, merge_method: 'merge' });
+    if (res.status === 405 || res.status === 409) return { refused: ((await res.json().catch(() => ({}))) as { message?: string }).message ?? `GitHub answered ${res.status}` };
+    await this.check(res, `pull request ${pull.number}`);
+    // a courtesy: it is merged
+    await this.fetchFn(this.api(`git/refs/heads/${pull.branch}`), { method: 'DELETE', headers: this.headers() }).catch(() => undefined);
+    return {};
+  }
+
+  /** The merged pull request a commit came with, if any: the one into this branch before one into another. branch: its own; commit: the one it left in its base. */
+  async pullOfCommit(sha: string): Promise<{ number: number; title: string; url: string; merged: string; body?: string; branch?: string; commit?: string; base?: string } | undefined> {
+    const res = await this.fetchFn(this.api(`commits/${encodeURIComponent(sha)}/pulls`), { headers: this.headers() });
+    await this.check(res, `commit ${sha}`);
+    const merged = ((await res.json()) as Array<{ number: number; title: string; html_url: string; body?: string | null; merged_at?: string | null; merge_commit_sha?: string | null; head?: { ref: string }; base?: { ref: string } }>).filter(x => x.merged_at);
+    const p = merged.find(x => x.base?.ref === this.branch) ?? merged[0];
+    return p ? { number: p.number, title: p.title, url: p.html_url, merged: p.merged_at!, ...(p.body ? { body: p.body } : {}), ...(p.head ? { branch: p.head.ref } : {}), ...(p.merge_commit_sha ? { commit: p.merge_commit_sha } : {}), ...(p.base ? { base: p.base.ref } : {}) } : undefined;
   }
 
   /** The sha of a file, or undefined when it does not exist. */
@@ -222,40 +318,51 @@ export class GitHubFiles {
 
   /**
    * A pull request against the branch with these changes: a new branch console/<slug>-<time> from it, one commit per
-   * file, then the pull request. Returns its number and address.
+   * file, then the pull request. Returns its number and address. `seen`: a folder and all its files, with their
+   * sha, that the change was checked with; when the commit the branch starts from has another list, ChangedError and
+   * nothing is written. When a later step fails, the branch made here is deleted.
    */
-  async pullRequest(slug: string, title: string, body: string, changes: FileChange[]): Promise<{ number: number; url: string }> {
+  async pullRequest(slug: string, title: string, body: string, changes: FileChange[], seen?: { dir: string; files: Array<{ path: string; sha: string }> }): Promise<{ number: number; url: string }> {
     this.assertWritable();
     const ref = await this.fetchFn(this.api(`git/ref/heads/${encodeURIComponent(this.branch)}`), { headers: this.headers() });
     await this.check(ref, `branch ${this.branch}`);
     const base = ((await ref.json()) as { object: { sha: string } }).object.sha;
+    if (seen) {
+      const lineOf = (files: Array<{ path: string; sha: string }>) => files.map(f => `${f.path} ${f.sha}`).sort().join('\n');
+      if (lineOf(await this.list(seen.dir, 'file', base)) !== lineOf(seen.files)) throw new ChangedError(seen.dir);
+    }
     const branch = `${PR_PREFIX}${slug}-${Date.now().toString(36)}`;
     await this.check(await this.send(this.api('git/refs'), 'POST', { ref: `refs/heads/${branch}`, sha: base }), `branch ${branch}`);
-    for (const c of changes) {
-      const sha = await this.sha(c.path, branch);
-      if (c.text === null) {
-        if (sha) await this.remove(c.path, sha, title, branch);
-      } else {
-        await this.put(c.path, c.text, title, sha, branch);
+    try {
+      for (const c of changes) {
+        const sha = await this.sha(c.path, branch);
+        if (c.text === null) {
+          if (sha) await this.remove(c.path, sha, title, branch);
+        } else {
+          await this.put(c.path, c.text, title, sha, branch);
+        }
       }
+      const pr = await this.send(this.api('pulls'), 'POST', { title, head: branch, base: this.branch, body });
+      await this.check(pr, 'pull request');
+      const made = (await pr.json()) as { number: number; html_url: string };
+      return { number: made.number, url: made.html_url };
+    } catch (e) {
+      // a courtesy: what is told is why it failed
+      await this.fetchFn(this.api(`git/refs/heads/${branch}`), { method: 'DELETE', headers: this.headers() }).catch(() => undefined);
+      throw e;
     }
-    const pr = await this.send(this.api('pulls'), 'POST', { title, head: branch, base: this.branch, body });
-    await this.check(pr, 'pull request');
-    const made = (await pr.json()) as { number: number; html_url: string };
-    return { number: made.number, url: made.html_url };
   }
 
   /**
    * A pull request with all its files in ONE commit (git data API: one tree with the contents inline, one commit, the
    * branch, the pull request): five requests whatever the number of files. The contents API (pullRequest) makes a
    * commit per file, and GitHub limits content creation to some 500 requests an hour: an import of thousands of files
-   * would take hours. A text of null deletes the file.
+   * would take hours. A text of null deletes the file. from: the commit the changes were made over (the last one when
+   * not said): what was merged since is then a conflict or stays, never undone.
    */
-  async pullRequestInOneCommit(branch: string, title: string, body: string, changes: FileChange[]): Promise<{ number: number; url: string; branch: string }> {
+  async pullRequestInOneCommit(branch: string, title: string, body: string, changes: FileChange[], from?: string): Promise<{ number: number; url: string; branch: string }> {
     this.assertWritable();
-    const ref = await this.fetchFn(this.api(`git/ref/heads/${encodeURIComponent(this.branch)}`), { headers: this.headers() });
-    await this.check(ref, `branch ${this.branch}`);
-    const base = ((await ref.json()) as { object: { sha: string } }).object.sha;
+    const base = from ?? (await this.head());
     const commit = await this.fetchFn(this.api(`git/commits/${base}`), { headers: this.headers() });
     await this.check(commit, `commit ${base}`);
     const baseTree = ((await commit.json()) as { tree: { sha: string } }).tree.sha;
@@ -286,11 +393,16 @@ export class GitHubFiles {
       .map(p => ({ number: p.number, title: p.title, url: p.html_url, branch: p.head.ref, created: p.created_at, body: p.body ?? '', merged: p.merged_at! }));
   }
 
-  /** The open pull requests of the console (branch console/...), newest first. */
-  async openPulls(): Promise<ConsolePull[]> {
-    const res = await this.fetchFn(this.api(`pulls?state=open&base=${encodeURIComponent(this.branch)}&per_page=50`), { headers: this.headers() });
-    await this.check(res, 'pull requests');
-    const list = (await res.json()) as Array<{ number: number; title: string; html_url: string; created_at: string; body?: string | null; head: { ref: string } }>;
+  /** The open pull requests of the console (branch console/...), newest first; pages: how many of 50, at most. */
+  async openPulls(pages = 1): Promise<ConsolePull[]> {
+    const list: Array<{ number: number; title: string; html_url: string; created_at: string; body?: string | null; head: { ref: string } }> = [];
+    for (let page = 1; page <= pages; page++) {
+      const res = await this.fetchFn(this.api(`pulls?state=open&base=${encodeURIComponent(this.branch)}&per_page=50${page > 1 ? `&page=${page}` : ''}`), { headers: this.headers() });
+      await this.check(res, 'pull requests');
+      const some = (await res.json()) as typeof list;
+      list.push(...some);
+      if (some.length < 50) break;
+    }
     return list
       .filter(p => p.head.ref.startsWith(PR_PREFIX))
       .map(p => ({ number: p.number, title: p.title, url: p.html_url, branch: p.head.ref, created: p.created_at, body: p.body ?? '' }));

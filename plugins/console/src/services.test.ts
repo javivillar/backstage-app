@@ -38,14 +38,16 @@ access-administration access-requests control-evidence roles-permissions`
   .split(/\s+/)
   .map(p => `/console/${p}`)
   .concat('/console');
+/** the pages that came after the old menu */
+const NEW = ['/console/infrastructure/servers-admin', '/console/infrastructure/gateways', '/console/cluster/servers', '/console/paas', '/console/paas/new', '/console/ide'];
 
 describe('the services of the console', () => {
   it.each(OLD_MENU)('keeps %s, once', path => {
     expect(all.filter(s => s.entries.some(e => e.to === path)).map(s => s.id)).toHaveLength(1);
   });
 
-  it('has nothing the old menu did not have', () => {
-    expect(all.flatMap(s => s.entries.map(e => e.to)).filter(p => !OLD_MENU.includes(p))).toEqual([]);
+  it('has nothing else but the new pages', () => {
+    expect(all.flatMap(s => s.entries.map(e => e.to)).filter(p => !OLD_MENU.includes(p))).toEqual(NEW);
   });
 
   it.each([
@@ -55,11 +57,15 @@ describe('the services of the console', () => {
     ['/console/infrastructure', 'platform-status'],
     ['/console/infrastructure/vm/x', 'vms'],
     ['/console/infrastructure/clusters/a/b', 'clusters'],
+    ['/console/infrastructure/mailboxes/nato/landing/users', 'interconnection'],
     ['/console/infrastructure/platform/nato/sirtap', 'zones'],
     ['/console/clusters', 'clusters'],
     ['/console/clusters/x', 'cluster-status'],
     ['/console/cluster/scale', 'scaling'],
     ['/console/create/templates/default/x', 'development'],
+    ['/console/ide', 'ide'],
+    ['/console/paas/app/x/change', 'paas'],
+    ['/console/paas/new', 'paas'],
     ['/console/manage/keycloak', 'service-management'],
   ])('%s belongs to %s', (path, id) => {
     expect(serviceOf(path, all)?.id).toBe(id);

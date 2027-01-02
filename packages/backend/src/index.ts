@@ -61,12 +61,16 @@ backend.add(import('./plugins/costs'));
 backend.add(import('./plugins/protection'));
 // The secrets of an application for its tab Secrets: the list without values, one value at a time with a reason and a record.
 backend.add(import('./plugins/appSecrets'));
+// Platform as a Service: the managed namespaces, asking for one and changing it by pull request (plugins/managedNamespaces.ts).
+backend.add(import('./plugins/managedNamespaces'));
 // the register of changes of the three consoles (Changes): pull requests, who asked, who approved, applied or not
 backend.add(import('./plugins/changes'));
 // the overview of this cluster (nodes, Argo CD applications, volumes) for the console (page /console/cluster)
 backend.add(import('./plugins/cluster'));
 // Manage through git: the Manage pages of the console change objects of the platform services by pull request
 backend.add(import('./plugins/manage'));
+// Deploy to dev (tab IDE of an application): the pull request of its version in dev, which the console merges
+backend.add(import('./plugins/deployDev'));
 // Business map: the continuity check of the chain under each business process (/api/business-map/continuity,
 // /api/business-map/processes/:namespace/:name/check); businessMap.criticality of the app-config
 backend.add(businessMapPlugin);

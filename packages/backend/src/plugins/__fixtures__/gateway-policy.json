@@ -1,0 +1,92 @@
+{
+  "allowed_plugins": [
+    "client-control",
+    "proxy-buffering",
+    "proxy-control",
+    "request-id",
+    "cors",
+    "ua-restriction",
+    "referer-restriction",
+    "csrf",
+    "uri-blocker",
+    "request-validation",
+    "multi-auth",
+    "hmac-auth",
+    "basic-auth",
+    "jwt-auth",
+    "key-auth",
+    "acl",
+    "consumer-restriction",
+    "attach-consumer-label",
+    "authz-keycloak",
+    "data-mask",
+    "proxy-cache",
+    "graphql-proxy-cache",
+    "proxy-rewrite",
+    "workflow",
+    "api-breaker",
+    "graphql-limit-count",
+    "limit-conn",
+    "limit-count",
+    "limit-req",
+    "gzip",
+    "traffic-label",
+    "traffic-split",
+    "redirect",
+    "response-rewrite",
+    "oas-validator",
+    "websocket-proxy",
+    "grpc-transcode"
+  ],
+  "auth_plugins": [
+    "multi-auth",
+    "hmac-auth",
+    "basic-auth",
+    "jwt-auth",
+    "key-auth"
+  ],
+  "secret_fields": {
+    "csrf": [
+      "key"
+    ],
+    "hmac-auth": [
+      "secret_key"
+    ],
+    "basic-auth": [
+      "password"
+    ],
+    "jwt-auth": [
+      "secret"
+    ],
+    "key-auth": [
+      "key"
+    ],
+    "authz-keycloak": [
+      "client_secret"
+    ],
+    "graphql-limit-count": [
+      "redis_password",
+      "sentinel_password",
+      "introspection_headers"
+    ],
+    "limit-conn": [
+      "redis_password"
+    ],
+    "limit-count": [
+      "redis_password",
+      "sentinel_password"
+    ],
+    "limit-req": [
+      "redis_password"
+    ]
+  },
+  "max_routes": 30,
+  "max_items": 200,
+  "max_plugins": 2000,
+  "max_values": 20000,
+  "reserved_labels": [
+    "platform",
+    "acme",
+    "config"
+  ]
+}

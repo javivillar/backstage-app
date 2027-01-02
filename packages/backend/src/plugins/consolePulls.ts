@@ -158,6 +158,16 @@ export class PullReader {
     return pulls;
   }
 
+  /** The open one whose branch starts with the prefix, however old it is; list() has only the newest pull requests. */
+  async openWith(prefix: string): Promise<{ number: number } | undefined> {
+    for (let page = 1; ; page++) {
+      const some = await this.get<Listed[]>(`pulls?state=open&base=${encodeURIComponent(this.branch)}&per_page=100&page=${page}`);
+      if (!some) throw new Error(`The pull requests of ${this.repo} could not be read.`);
+      const found = some.find(p => p.head.ref.startsWith(prefix));
+      if (found || some.length < 100) return found && { number: found.number };
+    }
+  }
+
   /** Forget what is kept (after the console opens a pull request). */
   forget() {
     this.kept.clear();

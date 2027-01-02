@@ -19,6 +19,9 @@ describe('portal permissions in the console', () => {
     expect(areaOfPath('/console/create/templates/default/python-app')).toBe('create');
     expect(areaOfPath('/console/development/spring-framework-app')).toBe('create');
     expect(areaOfPath('/console/new-framework')).toBe('newframework');
+    expect(areaOfPath('/console/paas/new')).toBe('create');
+    expect(areaOfPath('/console/ide')).toBe('frameworks');
+    expect(areaOfPath('/console/paas/app/x')).toBe('frameworks');
     expect(areaOfPath('/console/frameworks/python-3.2')).toBe('frameworks');
     expect(areaOfPath('/console/business-map/process/new')).toBe('business');
     expect(areaOfPath('/console/continuity/pki-oneke')).toBe('continuity');

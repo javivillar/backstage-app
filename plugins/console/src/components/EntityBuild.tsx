@@ -29,7 +29,7 @@ const ago = (iso?: string) => {
 };
 
 /** GET through the GitHub proxy of Backstage (/api/proxy/github). */
-function useGithub<T>(path?: string) {
+export function useGithub<T>(path?: string) {
   const discovery = useApi(discoveryApiRef);
   const { fetch } = useApi(fetchApiRef);
   const [state, setState] = useState<{ loading: boolean; data?: T; error?: string }>({ loading: !!path });

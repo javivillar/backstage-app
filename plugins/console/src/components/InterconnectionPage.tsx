@@ -3,8 +3,10 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import { Fragment, useState } from 'react';
+import { GATEWAYS } from '../gateways';
 import { useI18n } from '../i18n';
 import { type ComponentRow, componentTitle, interconnectionKind, type InterZone, type PathNode, pathLanes, type SiteRole } from '../interconnection';
+import { mailboxPath } from '../mailbox';
 import { useClusterPost } from '../post';
 import { useRq } from '../theme/consoleTheme';
 import { pullKind, vmHref } from '../zone';
@@ -243,15 +245,27 @@ export const InterconnectionPage = () => {
                     )}
                   </span>,
                   r.address ? <Id>{r.address}</Id> : '—',
-                  r.name ? (
-                    <Button size="small" variant="outlined" color="error" disabled={!allowed || busy} onClick={() => setPending(r)} aria-label={t('ic.comp.deleteId', { name: r.vm })}>
-                      {t('vmr.delete')}
-                    </Button>
-                  ) : (
-                    <Typography variant="caption" color="text.secondary">
-                      {t('ic.comp.notInGit')}
-                    </Typography>
-                  ),
+                  <Box sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+                    {r.component === 'apisix' && r.traffic && (
+                      <Button size="small" variant="outlined" component={Link as any} to={`${GATEWAYS}/${r.zone}-${r.program}-${r.traffic}`} aria-label={t('gw.administerId', { id: r.vm })}>
+                        {t('gw.administer')}
+                      </Button>
+                    )}
+                    {r.component === 'sftpgo' && (
+                      <Button size="small" variant="outlined" component={Link as any} to={mailboxPath(r.zone, r.program)} aria-label={t('mbx.administerId', { name: r.vm })}>
+                        {t('mbx.administer')}
+                      </Button>
+                    )}
+                    {r.name ? (
+                      <Button size="small" variant="outlined" color="error" disabled={!allowed || busy} onClick={() => setPending(r)} aria-label={t('ic.comp.deleteId', { name: r.vm })}>
+                        {t('vmr.delete')}
+                      </Button>
+                    ) : (
+                      <Typography variant="caption" color="text.secondary">
+                        {t('ic.comp.notInGit')}
+                      </Typography>
+                    )}
+                  </Box>,
                 ])}
               />
             )}

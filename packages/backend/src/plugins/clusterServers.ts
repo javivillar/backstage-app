@@ -26,7 +26,7 @@ export function serverNics(kind: string): readonly ServerNic[] {
 }
 
 /** An operator of a jump server: a personal Linux account with one public key. */
-export type JumpOperator = { name: string; ssh_key: string };
+export type JumpOperator = { name: string; ssh_key: string; /** only in what the console is sent (jumpLists.ts), never in the file */ fingerprint?: string };
 /** A request file. cpu, memory_mb and data_gb are always written by the console; a delete keeps what the file had. */
 export type ServerFile = {
   zone: string; program: string; kind: ServerKind; cpu?: number; memory_mb?: number; data_gb?: number; vault?: string;

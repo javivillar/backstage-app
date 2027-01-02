@@ -11,6 +11,7 @@
  * Who approved: who merged it. A review by somebody else is shown, and is what makes a change seen by two people.
  */
 import { askedBy } from './consolePulls';
+import { appOfBranch } from './deployDevModel';
 
 /** One of the three consoles: the platform (OpenNebula), a Kubernetes cluster, the portal of its services. */
 export type Scope = 'platform' | 'cluster' | 'portal';
@@ -147,6 +148,8 @@ export type HostStatus = { commit?: string; at?: string; error?: string | null; 
 export type HostReason = 'behind' | 'error' | 'segregation' | 'cluster' | 'clusterPending';
 
 const DOC = /(\.(md|html|png|svg|drawio)$)|(^|\/)docs\/|^\.github\/|^evidence\/|(^|\/)(LICENSE|CODEOWNERS)$/i;
+/** A file of an SFTP mailbox; the host has them only in the landing segregation of a zone (configuration/mailboxes.py). */
+const MAILBOX_FILE = /^configuration\/mailboxes\/([a-z][a-z0-9]{1,5})-(landing)\/[^/]+\.json$/;
 const unique = <T,>(xs: T[]) => [...new Set(xs)];
 const paths = (p: RawPull) => (p.files?.nodes ?? []).map(f => f.path);
 /** Every file of the pull request is known (GitHub is asked for the first ones only). */
@@ -209,6 +212,9 @@ export function classify(role: RepoRole, p: RawPull, own?: string): Classified |
     if (clusters.length) return { scopes: own && clusters.some(c => c.includes(own)) ? ['platform', 'cluster'] : ['platform'], kind: 'cluster', via: branch.startsWith('console/') ? 'console' : undefined, affects: clusters };
     if (files.some(f => /programmes\.(toml|py)$/.test(f))) return { scopes: ['platform'], kind: 'programme', affects: [] };
     if (files.some(f => /network\.toml$/.test(f))) return { scopes: ['platform'], kind: 'network', via: branch.startsWith('console/') ? 'console' : undefined, affects: [] };
+    // the files of an SFTP mailbox: a component, as the virtual machine it runs in
+    const mailboxes = unique(files.flatMap(f => MAILBOX_FILE.exec(f)?.slice(1).join('/') ?? []));
+    if (mailboxes.length) return { scopes: ['platform'], kind: 'vm', via: branch.startsWith('console/') ? 'console' : undefined, affects: mailboxes };
     if (under('harbor/')) return { scopes: ['platform'], kind: 'registry', affects: [] };
     if (under('configuration/')) return { scopes: ['platform'], kind: 'tooling', affects: [] };
     return { scopes: ['platform'], kind: 'other', affects: [] };
@@ -231,6 +237,9 @@ export function classify(role: RepoRole, p: RawPull, own?: string): Classified |
   if (branch.startsWith('console/org-')) return { scopes: ['portal'], kind: 'businessModel', via: 'organisation', affects: model };
   if (branch.startsWith('console/bpmn-')) return { scopes: ['portal'], kind: 'businessModel', via: 'bpmn', affects: model };
   if (/^business-(map-import|map-adopt|process)-/.test(branch)) return { scopes: ['portal'], kind: 'businessModel', via: 'businessImport', affects: model };
+  // Deploy to dev, of the tab IDE: a promotion to dev that the console merges (deployDev.ts)
+  const deployed = appOfBranch(branch);
+  if (deployed) return both('promotion', 'promote', [`${deployed}-dev`]);
   if (branch.startsWith('promote-')) return both('promotion', 'promote', [branch.slice('promote-'.length).replace(/-[0-9a-f]{7,12}$/, '')]);
   if (branch.startsWith('deploy-')) return both('application', 'deploy', [branch.slice('deploy-'.length)]);
   if (branch.startsWith('console/')) return both('other', 'console', charts);
@@ -281,7 +290,8 @@ const SLACK_MS = 60_000;
 /**
  * Whether the host has a merged pull request of its repository. It has it when its checkout is at the merge commit
  * or a later one; then it is applied unless the host says that applying what the pull request touches failed: the
- * networks (network.toml) or one of its cluster files. Undefined when the host does not say where it is.
+ * networks (network.toml) or one of its cluster files. Undefined when the host does not say where it is, and for the
+ * files of a mailbox that it already has.
  */
 export function hostAppliedOf(p: RawPull, host: HostStatus): { state: 'applied' | 'pending' | 'unapplied'; commit: string; reason?: HostReason } | undefined {
   if (!p.mergedAt || !host.commit) return undefined;
@@ -294,6 +304,8 @@ export function hostAppliedOf(p: RawPull, host: HostStatus): { state: 'applied' 
   const steps = host.clusters.filter(c => c.file && mine.includes(c.file));
   if (steps.some(c => c.state === 'failed' || c.state === 'refused')) return { state: 'unapplied', commit, reason: 'cluster' };
   if (steps.some(c => c.state === 'pending')) return { state: 'pending', commit, reason: 'clusterPending' };
+  // the host having the files of a mailbox is not the mailbox working with them: only its own report says that
+  if (files.some(f => MAILBOX_FILE.test(f))) return undefined;
   return { state: 'applied', commit };
 }
 

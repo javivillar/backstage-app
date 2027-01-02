@@ -16,8 +16,10 @@ import {
   hasGrafanaDashboard,
   EntityDataContent,
   EntityProtectionContent,
+  EntityIdeContent,
   EntitySecretsContent,
   hasAppSecrets,
+  hasIde,
   hasDataProduct,
   EntityNetworkContent,
   EntityUserJourneyContent,
@@ -60,6 +62,7 @@ import Inventory from '@mui/icons-material/Inventory2';
 import BubbleChart from '@mui/icons-material/BubbleChart';
 import SupportAgent from '@mui/icons-material/SupportAgent';
 import Key from '@mui/icons-material/Key';
+import Code from '@mui/icons-material/Code';
 import VpnKey from '@mui/icons-material/VpnKey';
 import BusinessIcon from '@mui/icons-material/Business';
 import { EntitySecurityContent, isSecurityAvailable } from '@internal/plugin-keycloak';
@@ -121,7 +124,7 @@ import { EntityKubernetesContent, isKubernetesAvailable } from '@backstage/plugi
 import { TopologyPage } from '@backstage-community/plugin-topology/legacy';
 import { FillTopology } from './FillTopology';
 import { EntityDatahubCard, EntityDatahubContent, isDatahubAvailable } from '@internal/plugin-datahub';
-import { EntityQualityConsoleContent, EntityQualityDetailContent, EntitySbomConsoleContent, EntitySbomContent, isSbomAvailable } from '@internal/plugin-sbom';
+import { EntityQualityConsoleContent, EntityQualityDetailContent, EntitySbomConsoleContent, EntitySbomContent, isManagedNamespace, isSbomAvailable } from '@internal/plugin-sbom';
 import { EntityTechInsightsScorecardContent } from '@backstage-community/plugin-tech-insights';
 import { EntityServiceMetadataCard, hasServiceMetadata } from './EntityServiceMetadataCard';
 import { EntityAvailabilityCard } from './EntityAvailabilityCard';
@@ -405,12 +408,14 @@ const dependenciesContent = (
 );
 
 /**
- * An application of the platform (it runs images with their SBOM, or is built on a line of the Python Framework):
+ * An application of the platform (it runs images with their SBOM, is built on a line of the Python Framework, or is a
+ * managed namespace):
  * its scorecard Quality & Security (Tech Insights; facts in plugins/sbom-backend/src/techInsights.ts).
  */
 const isApplication = (entity: Entity) =>
   !(entity.metadata.tags ?? []).includes('framework-line') &&
-  (!!entity.metadata.annotations?.['refresquito.io/sbom-images'] ||
+  (isManagedNamespace(entity) ||
+    !!entity.metadata.annotations?.['refresquito.io/sbom-images'] ||
     !!entity.metadata.annotations?.['refresquito.io/framework-line']);
 
 /** the security assistant, about this project: its page with ?project=<name> (packages/app/.../SecAssistantPage.tsx) */
@@ -900,6 +905,10 @@ export const consoleEntityPage = entityPageWith(
     {/* the secrets of a business application: which exist, where they come from, who reads them; a value on request */}
     <EntityLayout.Route path="/secrets" title={tabLabel(<VpnKey />, 'Secrets')} if={hasAppSecrets}>
       <EntitySecretsContent />
+    </EntityLayout.Route>
+    {/* the code of a business application, opened in the IDE service of the program (Eclipse Che) */}
+    <EntityLayout.Route path="/ide" title={tabLabel(<Code />, 'IDE')} if={hasIde}>
+      <EntityIdeContent />
     </EntityLayout.Route>
     <EntityLayout.Route path="/costs" title={tabLabel(<Savings />, 'Costs')} if={hasNamespace}>
       <ConsoleCosts />
