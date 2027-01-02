@@ -12,17 +12,13 @@ import { when } from '../../protection';
 import type { KeycloakNumbers } from '../../zone';
 import { Table } from '../NetworkPage';
 import { EmptyState, Facts, Id, Pill, type Tone } from '../ui';
+import { Head } from './Head';
 import { SignInForm } from './SignInForm';
 
 const TONE: Record<KcSituation, Tone> = { noKey: 'neu', noAnswer: 'warn', noReport: 'neu', old: 'neu', noAccount: 'neu', noFiles: 'info', held: 'warn', git: 'pos' };
 type T = ReturnType<typeof useI18n>['t'];
 /** A figure nobody said is not a zero. */
 const figure = (n?: number) => (n === undefined ? '—' : String(n));
-const Head = ({ children }: { children: ReactNode }) => (
-  <Typography variant="h6" component="h3" sx={{ fontSize: 15, fontWeight: 600 }}>
-    {children}
-  </Typography>
-);
 const policyText = (p: SignInPolicy | undefined, t: T) => POLICY_FIELDS.filter(k => p?.[k] !== undefined).map(k => `${t(`sad.kc.p.${k}`)}: ${p![k]}`).join(' · ') || '—';
 
 /** What every cluster may know of it: no names. */

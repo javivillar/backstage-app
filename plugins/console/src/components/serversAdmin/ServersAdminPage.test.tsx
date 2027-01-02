@@ -188,3 +188,36 @@ describe('from the platform', () => {
     expect(await screen.findByText('Choose a cluster to see its servers.')).toBeInTheDocument();
   });
 });
+
+describe('the CA and OpenBao of the core server', () => {
+  const ca = { digest: 'none', result: 'ok', detail: '', at: ago(1), settings: { defaultDays: 30, maxDays: 90, extraNames: [] }, total: 3, ending: 0, certificates: [] };
+  const core = (more: object) => ({ name: 'vm-nato-sirtap-core-0', kind: 'core', state: 'RUNNING', disks: [], addresses: {}, aliases: [], checks: [], ...more }) as unknown as ClusterServer;
+  const withCore = (more: object) => {
+    zone = { ...zone!, zones: zone!.zones.map(z => (z.name === 'nato' ? { ...z, programs: z.programs.map(p => (p.name === 'sirtap' ? { ...p, servers: { ...p.servers, core: core(more) } } : p)) } : z)) };
+  };
+  const platform = { platform: true, route: '/?zone=nato&programme=sirtap' };
+  it('has the two parts, and the form only in the portal that writes', async () => {
+    withCore({ ca, openbao: { state: 'sealed', at: ago(1) } });
+    infra = git({ serverConfigs: [] });
+    await page(platform);
+    await card('core');
+    expect(within(screen.getByTestId('sad-certificates')).getByRole('button', { name: 'Create pull request' })).toBeDisabled();
+    expect(within(screen.getByTestId('sad-openbao')).getByText('Sealed')).toBeInTheDocument();
+    expect(within(screen.getByTestId('sad-openbao')).queryByRole('button')).toBeNull();
+  });
+  it('where it cannot be written, it says where', async () => {
+    withCore({ ca });
+    infra = git({ serverConfigs: [], writable: false });
+    await page(platform);
+    await card('core');
+    expect(within(screen.getByTestId('sad-certificates')).queryByRole('button')).toBeNull();
+    expect(section('core').getByText('Changes are asked for in the platform portal.')).toBeInTheDocument();
+  });
+  it('no form when the files of git could not be read', async () => {
+    withCore({ ca });
+    infra = git();
+    await page(platform);
+    await card('core');
+    expect(within(screen.getByTestId('sad-certificates')).queryByRole('button')).toBeNull();
+  });
+});
