@@ -60,7 +60,7 @@ export type HostRequest = HostAsk & {
 
 export type HostGroup = {
   name: string;
-  state: 'ok' | 'waiting' | 'unmanaged' | 'missing' | 'failed';
+  state: 'ok' | 'waiting' | 'refused' | 'unmanaged' | 'missing' | 'failed';
   component?: string;
   kind?: string;
   members: string[];

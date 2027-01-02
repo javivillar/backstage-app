@@ -92,6 +92,10 @@ export async function ensureAccessGroup(config: Config, person: KeycloakPerson, 
   const host = accessHostOf(config);
   if (peopleInGit(await settings.json(), Boolean(host))) {
     if (!host) throw new Error(`The people of this cluster come from git, and this portal has no key to ask for ${person.username} in "${ACCESS_GROUP}"`);
+    const links = await kcFetch(config, `/users/${person.id}/federated-identity`);
+    if (!links.ok) throw new Error(`Keycloak identity lookup failed: ${links.status}`);
+    const [hub] = (await links.json()) as Array<{ identityProvider: string }>;
+    if (hub) throw new Error(`${person.username} signs in through ${hub.identityProvider}: their groups come from there. Put them in "${ACCESS_GROUP}" in its portal.`);
     await host.ask({ action: 'add', group: ACCESS_GROUP, username: person.username, asked_by: askedBy, reason: 'A project of Activepieces', product_admin: true });
     return { asked: true };
   }

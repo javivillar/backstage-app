@@ -11,12 +11,14 @@ describe('the access group of Activepieces', () => {
   let attributes: Record<string, string>;
   let groups: Array<{ name: string }>;
   let hostStatus: number;
+  let hubs: Array<{ identityProvider: string }>;
 
   beforeEach(() => {
     calls = [];
     attributes = {};
     groups = [];
     hostStatus = 202;
+    hubs = [];
     global.fetch = (async (url: string, init: RequestInit = {}) => {
       const answer = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body, text: async () => '' });
       if (url.endsWith('/token')) return answer({ access_token: 't', expires_in: 300 });
@@ -24,6 +26,7 @@ describe('the access group of Activepieces', () => {
       if (url.startsWith(requests.url)) return answer({}, hostStatus);
       if (url.endsWith('/admin/realms/R')) return answer({ attributes });
       if (url.endsWith('/users/u-ana/groups')) return answer(groups);
+      if (url.endsWith('/federated-identity')) return answer(hubs);
       if (url.includes('/groups?')) return answer([{ id: 'g', name: 'activepieces-user' }]);
       return answer({}, 204);
     }) as unknown as typeof fetch;
@@ -36,6 +39,13 @@ describe('the access group of Activepieces', () => {
   it('puts the person in it', async () => {
     expect(await ensureAccessGroup(new ConfigReader({ keycloakAdmin: { ...keycloakAdmin, access: { requests } } }), ana, 'luis')).toEqual({ asked: false });
     expect(writes()).toEqual([['PUT', 'https://iam.test/admin/realms/R/users/u-ana/groups/g', undefined]]);
+  });
+
+  it('does not ask for somebody whose groups come from a hub', async () => {
+    attributes = { 'refresquito.people': 'git' };
+    hubs = [{ identityProvider: 'common' }];
+    await expect(ensureAccessGroup(new ConfigReader({ keycloakAdmin: { ...keycloakAdmin, access: { requests } } }), ana, 'luis')).rejects.toThrow('signs in through common');
+    expect(calls.filter(([, url]) => url.startsWith(requests.url))).toEqual([]);
   });
 
   it('asks the host when the people come from git', async () => {

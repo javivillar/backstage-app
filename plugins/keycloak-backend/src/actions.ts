@@ -1,5 +1,6 @@
 import { administersProduct, PORTAL_ADMIN_GROUPS, productAdminGroups } from '@internal/backstage-plugin-portal-access-common';
 import { createTemplateAction } from '@backstage/plugin-scaffolder-node';
+import { accessHostOf, peopleInGit } from '@internal/backstage-plugin-portal-access-common';
 import { Config } from '@backstage/config';
 import { BackstageCredentials, UserInfoService } from '@backstage/backend-plugin-api';
 import { LoggerService } from '@backstage/backend-plugin-api';
@@ -210,6 +211,15 @@ async function getClientFull(config: Config, id: string): Promise<Record<string,
   return res.json();
 }
 
+/** Where the people of the groups come from git, a template puts nobody in or out: it would be undone, or would stop the group. */
+async function refuseGroupsFromGit(config: Config): Promise<void> {
+  const realm = await kcAdminFetch(config, '');
+  if (!realm.ok) throw new Error(`Failed to read the realm: ${realm.status}`);
+  if (peopleInGit((await realm.json()) as { attributes?: Record<string, string> }, Boolean(accessHostOf(config)))) {
+    throw new Error('Who is in each group comes from git in this cluster: leave the groups empty, and ask for them in Access administration. Nothing was changed.');
+  }
+}
+
 export function createKeycloakUserAction(options: {
   config: Config;
   userInfo: UserInfoService;
@@ -277,6 +287,7 @@ export function createKeycloakUserAction(options: {
         nationality = 'ES',
       } = ctx.input;
 
+      if (groups.length) await refuseGroupsFromGit(config);
       const createRes = await kcAdminFetch(config, '/users', {
         method: 'POST',
         body: JSON.stringify({
@@ -645,6 +656,7 @@ export function createKeycloakUpdateUserAction(options: {
         current.attributes as Record<string, string[]> | undefined,
       );
       await requireOwnerOrAdmin(ctx, userInfo, ownerRef);
+      if (groups) await refuseGroupsFromGit(config);
 
       const updateRes = await kcAdminFetch(config, `/users/${found.id}`, {
         method: 'PUT',
