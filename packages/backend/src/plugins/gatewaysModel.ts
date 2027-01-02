@@ -28,13 +28,23 @@ export const gatewaySlug = (id: string) => `gateway-${id}`;
 const list = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]).filter(x => !!x && typeof x === 'object') : []);
 const routesOf = (f?: GatewayFile) => list<GatewayRoute>(f?.routes);
 const exceptionsOf = (r?: GatewayRoute) => list<WafException>(r?.refresquito?.waf?.exceptions);
+type Client = { username?: string; plugins?: Record<string, unknown> };
+const clientsOf = (f?: GatewayFile) => list<Client>(f?.consumers);
+/** the plugins of the whole gateway: the rules of zone.json */
+const globalOf = (files: GatewayFiles) => list<{ plugins?: Record<string, unknown> }>(files.zone?.global_rules).flatMap(r => Object.keys(r.plugins ?? {}));
+const LIMITS = ['limit-count', 'limit-req', 'limit-conn'];
+const GUARDS = [...LIMITS, 'uri-blocker', 'ua-restriction', 'request-validation'];
+const limited = (c: Client) => LIMITS.some(p => c.plugins?.[p]);
 const key = (e: WafException) => `${e.rule} ${e.target ?? ''}`;
 /** a route takes what it does not say from the file of its programme, and that from zone.json */
 const policyOf = (files: GatewayFiles, part: string) => ({ mode: 'DetectionOnly' as WafMode, paranoia: 1, ...files.zone?.waf, ...files[part]?.waf });
 export const effectiveMode = (files: GatewayFiles, part: string, r: GatewayRoute): WafMode => r.refresquito?.waf?.mode ?? policyOf(files, part).mode;
 
-/** auth: a route that asked who calls and no longer does; file: one that could not be read is replaced, so nobody can compare */
-export type Weakening = { kind: 'mode' | 'paranoia' | 'clamav' | 'exception' | 'auth' | 'file'; part: string; route?: string; rule?: number };
+/**
+ * auth: a route that asked who calls and no longer does; guard: a route, or the whole zone, without a plugin that limited
+ * or refused calls; limit: a client without its limit; file: one that could not be read is replaced, so nobody can compare
+ */
+export type Weakening = { kind: 'mode' | 'paranoia' | 'clamav' | 'exception' | 'auth' | 'guard' | 'limit' | 'file'; part: string; route?: string; rule?: number; plugin?: string; client?: string };
 
 const strings = (...v: unknown[]) => v.flat().filter((x): x is string => typeof x === 'string');
 export const matchOf = (r: GatewayRoute) => ({ on: r.status !== 0, hosts: strings(r.host, r.hosts), paths: strings(r.uri, r.uris), methods: strings(r.methods), priority: Number(r.priority) || 0 });
@@ -72,7 +82,10 @@ export function weakened(before: GatewayFiles, after: GatewayFiles, unreadable: 
   const out: Weakening[] = unreadable.filter(p => after[p]).map(part => ({ kind: 'file', part }));
   const next = Object.values(after).flatMap(f => routesOf(f).map(matchOf));
   const was = Object.keys(before).flatMap(part => routesOf(before[part]).map(route => ({ part, route, match: matchOf(route), stays: next.some(m => keeps(m, matchOf(route))) })));
+  const [wasGlobal, global] = [globalOf(before), globalOf(after)];
+  for (const plugin of GUARDS) if (wasGlobal.includes(plugin) && !global.includes(plugin)) out.push({ kind: 'guard', part: 'zone', plugin });
   for (const part of Object.keys(after)) {
+    for (const c of clientsOf(after[part])) if (!limited(c) && clientsOf(before[part]).some(x => x.username === c.username && limited(x))) out.push({ kind: 'limit', part, client: c.username });
     if (before[part] && policyOf(after, part).paranoia < policyOf(before, part).paranoia) out.push({ kind: 'paranoia', part });
     for (const r of routesOf(after[part])) {
       const old = routesOf(before[part]).find(x => x.id === r.id);
@@ -82,11 +95,30 @@ export function weakened(before: GatewayFiles, after: GatewayFiles, unreadable: 
       if (effectiveMode(after, part, r) !== 'On' && from.some(w => effectiveMode(before, w.part, w.route) === 'On')) out.push({ kind: 'mode', part, route: r.id });
       if (!r.refresquito?.clamav && from.some(w => w.route.refresquito?.clamav)) out.push({ kind: 'clamav', part, route: r.id });
       if (!hasAuth(r) && from.some(w => hasAuth(w.route))) out.push({ kind: 'auth', part, route: r.id });
+      for (const plugin of GUARDS) if (!r.plugins?.[plugin] && !global.includes(plugin) && from.some(w => w.route.plugins?.[plugin])) out.push({ kind: 'guard', part, route: r.id, plugin });
       if (from.some(w => w.part !== part && policyOf(before, w.part).paranoia > policyOf(after, part).paranoia)) out.push({ kind: 'paranoia', part, route: r.id });
       const had = new Set(from.flatMap(w => exceptionsOf(w.route)).map(key));
       for (const e of exceptionsOf(r)) if (!had.has(key(e))) out.push({ kind: 'exception', part, route: r.id, rule: e.rule });
     }
   }
+  return out;
+}
+
+/** A client whose only change is its public key: with a new key of Keycloak it happens to many at once. */
+function clientChanges(was: Client[], now: Client[], at: string): string[] {
+  const out: string[] = [];
+  const keys: string[] = [];
+  const bare = (c: Client) => ({ ...c, plugins: { ...c.plugins, 'jwt-auth': { ...(c.plugins?.['jwt-auth'] as object), public_key: '' } } });
+  for (const c of now) {
+    const old = was.find(x => x.username === c.username);
+    if (!old) out.push(`add the client ${c.username} of ${at}`);
+    else if (!isDeepStrictEqual(old, c)) {
+      if (isDeepStrictEqual(bare(old), bare(c))) keys.push(String(c.username));
+      else out.push(`change the client ${c.username} of ${at}`);
+    }
+  }
+  for (const c of was) if (!now.some(x => x.username === c.username)) out.push(`remove the client ${c.username} of ${at}`);
+  if (keys.length) out.push(`change the key of ${keys.length > 1 ? `${keys.length} clients` : `the client ${keys[0]}`} of ${at}`);
   return out;
 }
 
@@ -118,7 +150,9 @@ export function describe(zone: string, before: GatewayFiles, after: GatewayFiles
     for (const s of sb) if (!sa.some(x => isDeepStrictEqual(x, s))) out.push(`let ${s.cidr} in to ${at}`);
     for (const s of sa) if (!sb.some(x => x.cidr === s.cidr)) out.push(`stop admitting ${s.cidr} to ${at}`);
     if (a && !isDeepStrictEqual(a.waf, b.waf)) out.push(`Coraza policy of ${at}`);
-    const rest = ({ routes: _r, sources: _s, waf: _w, upstreams: _u, ...x }: GatewayFile) => x;
+    out.push(...clientChanges(clientsOf(a), clientsOf(b), at));
+    if (!isDeepStrictEqual(a?.global_rules ?? [], b.global_rules ?? [])) out.push(`change the plugins of ${at}`);
+    const rest = ({ routes: _r, sources: _s, waf: _w, upstreams: _u, consumers: _c, global_rules: _g, ...x }: GatewayFile) => x;
     if ((out.length === start && !unreadable.includes(part)) || (a && !isDeepStrictEqual(rest(a), rest(b)))) out.push(`${a ? 'edit' : 'create'} the file of ${at}`);
   }
   return out;
@@ -141,6 +175,8 @@ const weakText = (zone: string, w: Weakening): string => {
   if (w.kind === 'auth') return `the route ${w.route} of ${at} stops asking who calls`;
   if (w.kind === 'file') return `the file of ${at} could not be read: what it protected is not known`;
   if (w.kind === 'clamav') return `the route ${w.route} of ${at} stops scanning files`;
+  if (w.kind === 'guard') return `${w.route ? `the route ${w.route} of ${at}` : at} loses ${w.plugin}`;
+  if (w.kind === 'limit') return `the client ${w.client} of ${at} has no limit any more`;
   return `exception to rule ${w.rule} on the route ${w.route} of ${at}`;
 };
 
