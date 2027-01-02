@@ -1,6 +1,6 @@
 # Cluster servers, phase 3: people and sign-in policy of Keycloak by pull request
 
-Date: 2027-01-02 · Status: **draft, not approved** · Repos: opennebula (host), refresquito-images (core image),
+Date: 2027-01-02 · Status: approved by the owner on 2027-01-02 · Repos: opennebula (host), refresquito-images (core image),
 backstage-app (console), refresquito-services (charts, bootstrap) · Comes from `2026-12-31-cluster-servers-admin-design.md`
 (section 6, phase 3), which stays in force where this document says nothing.
 
@@ -57,7 +57,7 @@ changed from the console at all. This phase closes both, and takes from the cons
 | **A. The core collects** (**chosen by the owner**) | git → host → core server → its own Keycloak | works with the cluster stopped; needs a new core image |
 | B. The reconciler of the cluster | people beside the groups in `iam.yaml` | no image; does not work with the cluster stopped, and the power stays in the cluster |
 
-For how the administrator of a product asks, because of finding 2 (**my call, to be confirmed by the owner**):
+For how the administrator of a product asks, because of finding 2 (confirmed by the owner, 2027-01-02):
 
 | | How | Trade-off |
 |---|---|---|
