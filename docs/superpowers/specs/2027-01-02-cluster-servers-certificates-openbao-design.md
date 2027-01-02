@@ -1,6 +1,6 @@
 # Cluster servers, phase 4: certificates by pull request, OpenBao in view
 
-Date: 2027-01-02 · Status: waiting for the approval of the owner · Repos: opennebula (host), refresquito-images (core image),
+Date: 2027-01-02 · Status: approved by the owner on 2027-01-02 · Repos: opennebula (host), refresquito-images (core image),
 backstage-app (console) · Comes from `2026-12-31-cluster-servers-admin-design.md` (section 6, phase 4), which stays in force where
 this document says nothing. Smaller than phase 3: it uses the paths that phases 2 and 3 made.
 
