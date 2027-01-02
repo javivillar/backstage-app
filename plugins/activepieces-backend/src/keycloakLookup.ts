@@ -1,4 +1,5 @@
 import { Config } from '@backstage/config';
+import { accessHostOf, peopleInGit } from '@internal/backstage-plugin-portal-access-common';
 
 // Minimal Keycloak admin client, reusing the SAME `keycloakAdmin` config
 // block (client-credentials service account `backstage-admin-sa`) the
@@ -76,12 +77,24 @@ export async function getKeycloakPerson(config: Config, username: string): Promi
   return person;
 }
 
-/** Idempotently adds the user to the Activepieces access-gate group. */
-export async function ensureAccessGroup(config: Config, person: KeycloakPerson): Promise<void> {
+/**
+ * Idempotently adds the user to the Activepieces access-gate group. Where the people come from git it is asked of the
+ * host instead (portal-access-common accessHost.ts): `asked`, and the person gets in when that is applied.
+ */
+export async function ensureAccessGroup(config: Config, person: KeycloakPerson, askedBy: string): Promise<{ asked: boolean }> {
   const memberships = await kcFetch(config, `/users/${person.id}/groups`);
   if (!memberships.ok) throw new Error(`Keycloak group lookup failed: ${memberships.status} ${await memberships.text()}`);
   const current = (await memberships.json()) as Array<{ name: string }>;
-  if (current.some(g => g.name === ACCESS_GROUP)) return;
+  if (current.some(g => g.name === ACCESS_GROUP)) return { asked: false };
+
+  const settings = await kcFetch(config, '');
+  if (!settings.ok) throw new Error(`Failed to read the realm: ${settings.status}`);
+  const host = accessHostOf(config);
+  if (peopleInGit(await settings.json(), Boolean(host))) {
+    if (!host) throw new Error(`The people of this cluster come from git, and this portal has no key to ask for ${person.username} in "${ACCESS_GROUP}"`);
+    await host.ask({ action: 'add', group: ACCESS_GROUP, username: person.username, asked_by: askedBy, reason: 'A project of Activepieces', product_admin: true });
+    return { asked: true };
+  }
 
   const groups = await kcFetch(config, `/groups?search=${encodeURIComponent(ACCESS_GROUP)}&exact=true`);
   if (!groups.ok) throw new Error(`Keycloak group search failed: ${groups.status} ${await groups.text()}`);
@@ -90,4 +103,5 @@ export async function ensureAccessGroup(config: Config, person: KeycloakPerson):
 
   const put = await kcFetch(config, `/users/${person.id}/groups/${group.id}`, { method: 'PUT' });
   if (!put.ok) throw new Error(`Failed to add ${person.username} to "${ACCESS_GROUP}": ${put.status} ${await put.text()}`);
+  return { asked: false };
 }

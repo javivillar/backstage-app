@@ -72,6 +72,7 @@ function MembersDialog({
   const [username, setUsername] = useState('');
   const [role, setRole] = useState('Viewer');
   const [error, setError] = useState<string | undefined>();
+  const [later, setLater] = useState<string | undefined>();
 
   const load = useCallback(async () => {
     if (!project) return;
@@ -109,6 +110,8 @@ function MembersDialog({
       setError(await errorText(res));
       return;
     }
+    // people from git: the group that lets them in is a pull request of the host
+    setLater(((await res.json()) as { accessAsked?: boolean }).accessAsked ? username.trim() : undefined);
     setUsername('');
     load();
   };
@@ -131,6 +134,7 @@ function MembersDialog({
       <DialogTitle>Members of "{project.displayName}"</DialogTitle>
       <DialogContent>
         {error && <Typography color="error">Error: {error}</Typography>}
+        {later && <Typography role="status">{later} is in the project, and gets in to Activepieces when the group activepieces-user is applied: about 10 minutes.</Typography>}
         <Typography variant="subtitle2" sx={{ mt: 1 }}>Current members</Typography>
         <Box sx={{ mb: 2 }}>
           {members.length === 0 && <Typography color="textSecondary">None yet.</Typography>}
