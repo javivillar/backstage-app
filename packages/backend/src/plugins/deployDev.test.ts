@@ -109,6 +109,12 @@ const entities = [
   ...['pets', 'old'].map(n => component(`${n}-dev-oneke`, { 'refresquito.io/application': n, 'refresquito.io/stage': 'dev' })),
   { ...component('two-dev-oneke', { 'refresquito.io/application': 'two', 'refresquito.io/stage': 'dev' }), spec: { owner: 'other-team' } },
   component('two-oneke', { 'refresquito.io/application': 'two' }),
+  // as the real catalogue: the developers own the application, and the support its instances
+  component('shop-dev-oneke', { 'refresquito.io/application': 'shop', 'refresquito.io/stage': 'dev' }),
+  component('shop-oneke', { 'refresquito.io/application': 'shop' }),
+  { ...component('shop', {}), spec: { type: 'business-application', owner: 'group:default/developers' } },
+  // a component with the name of an application is not that application
+  { ...component('pets', {}), spec: { type: 'library', owner: 'other-team' } },
 ];
 const real = global.fetch;
 let hub: Hub;
@@ -221,6 +227,14 @@ describe('the button', () => {
     hub.trees.main[appPath('two')] = FILE.replace('pets', 'two');
     expect((await (await start(TEAM))('GET', '/two')).body.canWrite).toBe(true);
     expect((await (await start(['group:default/other-team']))('GET', '/two')).body.canWrite).toBe(false);
+  });
+  it('belongs to who owns the business application, not to who owns its instances', async () => {
+    hub.trees.main[appPath('shop')] = FILE.replace('pets', 'shop');
+    expect((await (await start(['group:default/developers']))('GET', '/shop')).body.canWrite).toBe(true);
+    const support = await start(TEAM);
+    expect((await support('GET', '/shop')).body.canWrite).toBe(false);
+    expect((await support('POST', '/shop', { sha: NEW })).status).toBe(403);
+    expect((await (await start(['group:default/other-team']))('GET', '/pets')).body.canWrite).toBe(false);
   });
   it('is not stopped by a pull request of a fork', async () => {
     hub.add('pets', setDevTag(FILE, NEW));

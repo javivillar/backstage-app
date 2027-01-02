@@ -6,11 +6,12 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { collectTabs, groupTabs } from './ConsoleEntityLayout';
 import { EntityIdeContent } from './EntityIde';
 
+/** As the catalogue has it: the annotation refresquito.io/application is in its instances (pets-dev-oneke), not here. */
 const pets: Entity = {
   apiVersion: 'backstage.io/v1alpha1',
   kind: 'Component',
-  metadata: { name: 'pets', namespace: 'default', annotations: { 'refresquito.io/application': 'pets', 'github.com/project-slug': 'a/pets' } },
-  spec: { type: 'application-instance' },
+  metadata: { name: 'pets', namespace: 'default', annotations: { 'github.com/project-slug': 'a/pets' } },
+  spec: { type: 'business-application' },
 };
 const che = { metadata: { name: 'che-oneke', namespace: 'default', annotations: { 'refresquito.io/url': 'https://ide.x' } } };
 const GITHUB: Record<string, unknown> = {
@@ -42,6 +43,14 @@ async function show(services: unknown[] = [che], github: Record<string, unknown>
 const button = () => screen.findByRole('link', { name: /Open IDE/ });
 
 describe('the tab IDE', () => {
+  it('has the card that deploys this application to dev', async () => {
+    const version = { sha: 'a'.repeat(40), title: 'The first one' };
+    const state = { stage: true, canWrite: true, readOnly: false, merges: true, environments: ['*'], dev: version, main: version, same: true, blockers: [], database: false, commits: [] };
+    await show([che], { ...GITHUB, 'http://deploy-dev/pets': state });
+    expect(await screen.findByText('Deploy to development')).toBeInTheDocument();
+    expect(screen.getByText('Development already has the last version.')).toBeInTheDocument();
+  });
+
   it('opens the default branch in another window, also when it is not among the first hundred', async () => {
     await show();
     await waitFor(async () => expect(await button()).toHaveAttribute('href', 'https://ide.x/#https://github.com/a/pets/tree/main'));
