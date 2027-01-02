@@ -652,12 +652,12 @@ export function accessRouter(options: {
         if (caller.ref === request.proposedBy) throw new Refusal(403, 'Another administrator of the portal approves what you proposed.');
         if (me === request.requester) throw new Refusal(403, 'Nobody approves their own access.');
       }
-      await changeMembership('add', caller, mine, request.group, request.requester, { second: true, reason: request.reason });
+      const { asked } = await changeMembership('add', caller, mine, request.group, request.requester, { second: true, reason: request.reason });
       if (
         !(await requestsOrRefuse().decide(request.id, 'approved', caller.ref))
       )
         throw new Refusal(409, 'Somebody else decided the request meanwhile.');
-      res.json({ ok: true });
+      res.json({ ok: true, ...(asked ? { asked: true } : {}) });
     }),
   );
 

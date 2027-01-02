@@ -145,13 +145,14 @@ export const AccessRequestsPage = () => {
   ];
   const when = (at?: string) => (at ? new Date(at).toLocaleString(lang) : '');
 
-  const run = (work: Promise<unknown>, done: string) => {
+  const run = (work: Promise<unknown>, done: string, later?: string) => {
     setBusy(true);
     setNotice(undefined);
     work
       .then(
-        () => {
-          setNotice({ tone: 'pos', text: done });
+        answer => {
+          // people from git: approved is not yet in the group
+          setNotice({ tone: 'pos', text: later && (answer as { asked?: boolean })?.asked ? later : done });
           setAsking(undefined);
           setRejecting(undefined);
           requests.reload();
@@ -313,6 +314,10 @@ export const AccessRequestsPage = () => {
                                 user: r.requester,
                                 group: r.group,
                               }),
+                              t('req.done.asked.git', {
+                                user: r.requester,
+                                group: r.group,
+                              }),
                             )
                           }
                         >
@@ -439,6 +444,7 @@ export const AccessRequestsPage = () => {
                   <Pill tone={STATE_TONE[r.state]} plain>
                     {t(`req.state.${r.state}`)}
                   </Pill>
+                  {r.progress && ` ${t('req.progress', { state: t(`acc.pr.${r.progress.state}`) })}`}
                 </td>
                 <td>
                   {r.state === 'pending' || r.state === 'withdrawn'
@@ -506,6 +512,7 @@ export const AccessRequestsPage = () => {
                   <Pill tone={STATE_TONE[r.state]} plain>
                     {t(`req.state.${r.state}`)}
                   </Pill>
+                  {r.progress && ` ${t('req.progress', { state: t(`acc.pr.${r.progress.state}`) })}`}
                 </td>
                 <td>
                   {[r.answer, r.state === 'withdrawn' ? '' : who(r.decidedBy)]

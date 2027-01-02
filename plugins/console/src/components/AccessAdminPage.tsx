@@ -1,4 +1,10 @@
 import { Progress } from '@backstage/core-components';
+import Dialog from '@mui/material/Dialog';
+import DialogActions from '@mui/material/DialogActions';
+import DialogContent from '@mui/material/DialogContent';
+import DialogTitle from '@mui/material/DialogTitle';
+import Checkbox from '@mui/material/Checkbox';
+import FormControlLabel from '@mui/material/FormControlLabel';
 import Autocomplete from '@mui/material/Autocomplete';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -13,8 +19,10 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   candidates,
+  MAX_CHANGE_REASON,
   peopleIn,
   productTitle,
+  PROGRESS_TONE,
   useAccessChange,
   useAccessPerson,
   useAccessProduct,
@@ -127,6 +135,54 @@ const Members = ({ group, members, canChange, busy, onChange }: { group: string;
   );
 };
 
+/** People from git: what is on its way for a group, and what its next change meets. */
+const OnItsWay = ({ group }: { group: GroupWithMembers }) => {
+  const { t } = useI18n();
+  const differs = group.server && group.server.state !== 'unmanaged' && (group.server.state !== 'ok' || group.server.missing.length > 0 || group.server.extra.length > 0);
+  if (!group.pending) return null;
+  return (
+    <>
+      {group.pending.length > 0 && (
+        <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 0.5 }}>
+          {group.pending.map(c => (
+            <Box component="li" key={c.id} sx={{ overflowWrap: 'anywhere' }}>
+              {t(`acc.way.${c.action}`, { user: c.username ?? '' })} · {t('acc.way.by', { who: c.askedBy })} <Pill tone={PROGRESS_TONE[c.state]}>{t(`acc.pr.${c.state}`)}</Pill>
+              {c.pull ? ` #${c.pull}` : ''}
+              {c.detail ? ` ${c.detail}` : ''}
+            </Box>
+          ))}
+        </Box>
+      )}
+      {group.firstTime && <Typography color="text.secondary">{t('acc.firstTime')}</Typography>}
+      {differs && <Typography>{t('acc.differs')}</Typography>}
+    </>
+  );
+};
+
+type Asking = { action: 'add' | 'remove'; group: string; username: string; needed: boolean };
+/** People from git: why a change is asked for, before it is sent. */
+const AskDialog = ({ asking, onSend, onClose }: { asking: Asking; onSend: (why: { reason: string; urgent: boolean }) => void; onClose: () => void }) => {
+  const { t } = useI18n();
+  const [reason, setReason] = useState('');
+  const [urgent, setUrgent] = useState(false);
+  const needed = asking.needed || urgent;
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="sm" aria-labelledby="acc-ask-title">
+      <DialogTitle id="acc-ask-title">{t(`acc.ask.${asking.action}`, { user: asking.username, group: asking.group })}</DialogTitle>
+      <DialogContent sx={{ display: 'grid', gap: 1.5, pt: '8px !important' }}>
+        <TextField autoFocus size="small" label={t('acc.ask.reason')} value={reason} onChange={e => setReason(e.target.value)} helperText={t(needed ? 'acc.ask.reason.needed' : 'acc.ask.reason.optional')} inputProps={{ maxLength: MAX_CHANGE_REASON }} />
+        <FormControlLabel control={<Checkbox size="small" checked={urgent} onChange={e => setUrgent(e.target.checked)} />} label={t('acc.ask.urgent')} />
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>{t('req.cancel')}</Button>
+        <Button variant="contained" disabled={needed && !reason.trim()} onClick={() => onSend({ reason: reason.trim(), urgent })}>
+          {t('acc.ask.send')}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+};
+
 /** What kind of group it is, as pills. */
 const Tags = ({ group }: { group: GroupView }) => {
   const { t } = useI18n();
@@ -166,6 +222,7 @@ const GroupRow = ({ group, open, busy, onToggle, onChange }: { group: GroupWithM
         <Box id={panel} sx={{ px: 2.25, pb: 2, display: 'grid', gap: 1.5 }}>
           <Box sx={{ display: { xs: 'block', md: 'none' }, color: 'text.secondary' }}>{group.grants}</Box>
           <Members group={group.name} members={group.members} canChange={group.canChange} busy={busy} onChange={onChange} />
+          <OnItsWay group={group} />
           {group.canChange ? (
             <PersonPicker id={`acc-add-${group.name}`} text={t('acc.add.label')} button={t('acc.add')} exclude={group.members} busy={busy} onPick={p => onChange('add', group.name, p.username)} />
           ) : (
@@ -246,6 +303,7 @@ export const AccessAdminPage = () => {
   const [open, setOpen] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice>();
+  const [asking, setAsking] = useState<Asking>();
 
   const set = (changes: Record<string, string | undefined>) => {
     const next = new URLSearchParams(params);
@@ -253,12 +311,12 @@ export const AccessAdminPage = () => {
     setParams(next, { replace: true });
   };
 
-  const onChange: Change = (action, group, username) => {
+  const send = (action: 'add' | 'remove', group: string, username: string, why?: { reason: string; urgent: boolean }) => {
     setBusy(true);
     setNotice(undefined);
-    change(action, group, username)
+    change(action, group, username, why)
       .then(
-        done => setNotice({ tone: 'pos', text: t(choose([[done.pending, 'acc.done.proposed'], [action === 'add', 'acc.done.add']], 'acc.done.remove'), { user: username, group }) }),
+        done => setNotice({ tone: 'pos', text: t(choose([[done.asked, 'acc.done.asked'], [done.pending, 'acc.done.proposed'], [action === 'add', 'acc.done.add']], 'acc.done.remove'), { user: username, group }) }),
         e => setNotice({ tone: 'neg', text: t('acc.failed', { why: (e as Error).message }) }),
       )
       .finally(() => {
@@ -266,6 +324,15 @@ export const AccessAdminPage = () => {
         product.reload();
         person.reload();
       });
+  };
+  const onChange: Change = (action, group, username) => {
+    // the whole portal works one way or the other, so the product on the screen says it for every group
+    if (product.data?.mode !== 'git') {
+      send(action, group, username);
+      return;
+    }
+    const known = [...product.data.groups, ...(person.data?.groups ?? [])].find(g => g.name === group);
+    setAsking({ action, group, username, needed: Boolean(known?.portalOnly) });
   };
 
   const crumbs: Array<[string, string?]> = [['Portal', '/console'], [t('nav.administration')], [t('acc.title')]];
@@ -325,6 +392,18 @@ export const AccessAdminPage = () => {
               {product.error}
             </EmptyState>
           )}
+          {asking && (
+            <AskDialog
+              asking={asking}
+              onClose={() => setAsking(undefined)}
+              onSend={why => {
+                setAsking(undefined);
+                send(asking.action, asking.group, asking.username, why);
+              }}
+            />
+          )}
+          {detail?.mode === 'git' && <Typography color="text.secondary" sx={{ mb: 2 }}>{t('acc.git')}</Typography>}
+          {detail?.hostError && <Typography role="alert" sx={{ mb: 2 }}>{t('acc.git.hostDown', { error: detail.hostError })}</Typography>}
           {detail && (
             <>
               <Kpis
@@ -342,6 +421,7 @@ export const AccessAdminPage = () => {
                   {admins.map(g => (
                     <Box key={g.name} sx={{ display: 'grid', gap: 1.5 }}>
                       <Members group={g.name} members={g.members} canChange={g.canChange} busy={busy} onChange={onChange} />
+                      <OnItsWay group={g} />
                       {g.canChange ? (
                         <PersonPicker id={`acc-admin-${g.name}`} text={t('acc.add.label')} button={t('acc.add.admin')} exclude={g.members} busy={busy} onPick={p => onChange('add', g.name, p.username)} />
                       ) : (
@@ -388,7 +468,7 @@ export const AccessAdminPage = () => {
                             {new Date(c.at).toLocaleString(lang)}
                           </Box>
                           <td>{c.actor.replace(/^user:[^/]+\//, '')}</td>
-                          <td>{t(c.action === 'add' ? 'acc.change.add' : 'acc.change.remove', { user: c.username, group: c.group })}</td>
+                          <td>{t(c.action === 'add' ? 'acc.change.add' : 'acc.change.remove', { user: c.username, group: c.group })}{c.state && <> <Pill tone={PROGRESS_TONE[c.state]} plain>{t(`acc.pr.${c.state}`)}</Pill></>}{c.pull ? ` #${c.pull}` : ''}</td>
                         </tr>
                       ))}
                     </tbody>

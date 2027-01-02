@@ -55,8 +55,11 @@ jobs:
       - name: Test the servers and the portal of a cluster, and what a portal that only reads refuses
         run: |
           yarn --cwd packages/backend test src/plugins/clusterServers src/plugins/serverConfig src/plugins/jumpLists src/plugins/clusterPortal src/plugins/consolePulls src/plugins/platformReadOnly
-          yarn --cwd plugins/console test src/components/ClusterServers src/components/serversAdmin src/backupAdmin src/clusterServersAdmin src/components/ClusterPortalTab
+          yarn --cwd plugins/console test src/components/ClusterServers src/components/serversAdmin src/components/AccessGit src/keycloakAdmin src/accessAdmin src/backupAdmin src/clusterServersAdmin src/components/ClusterPortalTab
           yarn --cwd plugins/datahub-backend test src/vocabularyRequest
+          yarn --cwd plugins/portal-access-common test
+          yarn --cwd plugins/keycloak-backend test src/access src/scaffolderModule
+          yarn --cwd plugins/activepieces-backend test src/keycloakLookup
 
       - name: Test the secrets tab of an application, the changes and the SFTP mailboxes
         run: |
