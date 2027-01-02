@@ -127,7 +127,7 @@ describe('the pull request', () => {
   });
   it('says the clients and the plugins of the zone', () => {
     const client = (username: string, key: string, more = {}) => ({ username, plugins: { 'jwt-auth': { key: username, public_key: key }, ...more } });
-    const before = { ...live(), cistest: { ...live().cistest, consumers: [client('a', 'k'), client('b', 'k'), client('c', 'k'), client('d', 'k')] } };
+    const before: GatewayFiles = { ...live(), cistest: { ...live().cistest, consumers: [client('a', 'k'), client('b', 'k'), client('c', 'k'), client('d', 'k')] } };
     const after = { cistest: { ...before.cistest, consumers: [client('a', 'k2'), client('b', 'k2'), client('c', 'k', { 'limit-count': {} }), client('e', 'k')] }, zone: { ...before.zone, global_rules: [{ id: 'zone', plugins: { gzip: {} } }] } };
     expect(words('nato', before, after)).toEqual(['change the client c of nato/cistest', 'add the client e of nato/cistest', 'remove the client d of nato/cistest', 'change the key of 2 clients of nato/cistest', 'change the plugins of the whole zone nato']);
     expect(gatewayBody(g, ['x'], [{ kind: 'guard', part: 'zone', plugin: 'limit-count' }, { kind: 'guard', part: 'cistest', route: 'r', plugin: 'uri-blocker' }, { kind: 'limit', part: 'cistest', client: 'a' }], 'because', 'u'))

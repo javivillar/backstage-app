@@ -104,6 +104,8 @@ export type EditKind = Edit['k'];
 const findRoute = (f: GwFile | undefined, id: string) => listOf(f?.routes).find(r => r.id === id);
 const sameException = (e: WafException, rule: number, target?: string) => e.rule === rule && (e.target ?? '') === (target ?? '');
 
+export const authOf = (r: GwRoute) => Object.keys(r.plugins ?? {}).find(p => /-auth$/.test(p));
+
 // who enters each route: without a list, every client of the programme; the host writes the list of names
 type Restriction = { whitelist?: string[] } & Record<string, unknown>;
 const restrictionOf = (r: GwRoute) => r.plugins?.['consumer-restriction'] as Restriction | undefined;
@@ -295,7 +297,6 @@ export const modeOf = (files: GwFiles, part: string, r: GwRoute): WafMode => r.r
 export const exceptionsOf = (r: GwRoute) => listOf(r.refresquito?.waf?.exceptions);
 export const pathsOf = (r: GwRoute) => [r.uri, ...(Array.isArray(r.uris) ? r.uris : [])].filter((u): u is string => typeof u === 'string');
 export const hostsOf = (r: GwRoute) => (Array.isArray(r.hosts) ? r.hosts : []).filter(h => typeof h === 'string');
-export const authOf = (r: GwRoute) => Object.keys(r.plugins ?? {}).find(p => /-auth$/.test(p));
 export type RouteRow = { part: string; file: GwFile; route: GwRoute };
 export const routesOf = (files: GwFiles, parts: string[]): RouteRow[] => parts.flatMap(part => (files[part] ? listOf(files[part].routes).map(route => ({ part, file: files[part], route })) : []));
 

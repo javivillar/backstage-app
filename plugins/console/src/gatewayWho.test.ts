@@ -1,5 +1,5 @@
 import { aloneIn, changedTexts, type Edit, entersIn, type Gateway, type GwClient, type GwFile, liveFiles, outdated, play, pluginOf, textOf } from './gateways';
-import { formOf, keyKind, PLUGIN_FORMS } from './gatewayPlugins';
+import { corsRefused, formOf, keyKind, PLUGIN_FORMS } from './gatewayPlugins';
 
 const client = (username: string, more: Record<string, unknown> = {}): GwClient => ({ username, plugins: { 'jwt-auth': { key: username, algorithm: 'RS256', public_key: 'old' } }, ...more });
 const api = (id: string, whitelist?: string[]) => ({ id, uri: '/api/*', plugins: { 'jwt-auth': {}, ...(whitelist ? { 'consumer-restriction': { whitelist } } : {}) } });
@@ -99,6 +99,10 @@ describe('the forms of the plugins', () => {
     ['response-rewrite', { headers: { set: { a: '1', b: '2' } } }], ['response-rewrite', { status_code: 200 }], ['redirect', { regex_uri: ['a', 'b'] }], ['cors', {}], ['request-id', {}],
   ])('%s %j is not shown in a form that would lose it', (plugin, conf) => {
     expect(formOf(plugin, conf)).toBeUndefined();
+  });
+  it('never write what APISIX refuses in CORS', () => {
+    expect(corsRefused(PLUGIN_FORMS.cors.write({ org: 'https://a.x.io', met: 'GET', cred: true }))).toBe(false);
+    expect([{}, { allow_credential: true }, { allow_credential: true, allow_origins: 'https://a', allow_methods: 'GET' }, { allow_credential: true, allow_origins: 'https://a', allow_methods: 'GET', allow_headers: 'x', expose_headers: '*' }].map(corsRefused)).toEqual([false, true, true, true]);
   });
   it('a block takes the address and what hangs from it, nothing that only starts alike', () => {
     const [rule] = PLUGIN_FORMS['uri-blocker'].write({ ls: '/admin' }).block_rules as string[];

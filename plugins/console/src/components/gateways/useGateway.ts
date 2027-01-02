@@ -89,10 +89,10 @@ function useDraft(id: string) {
   return { edits, add: (e: Edit) => setEdits(l => [...l, e]), undo: (i: number) => setEdits(l => l.filter((_, j) => j !== i)), discard };
 }
 
-export type Tab = 'routes' | 'access' | 'coraza' | 'file' | 'history';
-export const TABS: Tab[] = ['routes', 'access', 'coraza', 'file', 'history'];
-export type Doing = 'route' | 'source' | 'waf' | 'exception' | 'block' | 'review';
-const DOING: Doing[] = ['route', 'source', 'waf', 'exception', 'block', 'review'];
+export type Tab = 'routes' | 'access' | 'coraza' | 'clients' | 'plugins' | 'certificates' | 'file' | 'history';
+export const TABS: Tab[] = ['routes', 'access', 'coraza', 'clients', 'plugins', 'certificates', 'file', 'history'];
+export type Doing = 'route' | 'source' | 'waf' | 'exception' | 'block' | 'client' | 'plugin' | 'review';
+const DOING: Doing[] = ['route', 'source', 'waf', 'exception', 'block', 'client', 'plugin', 'review'];
 export type Where = { tab?: Tab; part?: string; do?: Doing; of?: string; id?: string; rule?: string; target?: string };
 
 export type Gw = {
@@ -115,7 +115,7 @@ export type Gw = {
   part: string;
   parts: string[];
   doing?: Doing;
-  /** the file, the route and the rule the form is about */
+  /** the file, the route (or the client) and the rule (or the plugin) the form is about */
   of: string;
   id: string;
   rule: string;

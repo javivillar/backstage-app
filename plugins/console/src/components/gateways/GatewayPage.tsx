@@ -11,8 +11,11 @@ import { useI18n } from '../../i18n';
 import { useClusterGet } from '../../namespace';
 import { PendingChanges } from '../PendingChanges';
 import { EmptyState, Pill, Section, TitleRow } from '../ui';
+import { CertificatesTab } from './certificates';
+import { ClientFormPage, ClientsTab } from './clients';
 import { BlockFormPage, ExceptionFormPage, PolicyFormPage, RouteFormPage, SourceFormPage } from './forms';
 import { Banner, Choice, editText, partText, SyncFlow, weakText } from './parts';
+import { PluginFormPage, PluginsTab } from './plugins';
 import { ReviewPage } from './ReviewPage';
 import { AccessTab, CorazaTab, FileTab, HistoryTab, RoutesTab } from './tabs';
 import { type Doing, type Gw, type Sent, TABS, useGateway, useGateways } from './useGateway';
@@ -74,7 +77,7 @@ const SentNote = ({ sent }: { sent: Sent }) => {
   );
 };
 
-const FORMS: Record<Exclude<Doing, 'review'>, (p: { gw: Gw }) => JSX.Element> = { route: RouteFormPage, source: SourceFormPage, waf: PolicyFormPage, exception: ExceptionFormPage, block: BlockFormPage };
+const FORMS: Record<Exclude<Doing, 'review'>, (p: { gw: Gw }) => JSX.Element> = { route: RouteFormPage, source: SourceFormPage, waf: PolicyFormPage, exception: ExceptionFormPage, block: BlockFormPage, client: ClientFormPage, plugin: PluginFormPage };
 
 const Tabbed = ({ gw, day }: { gw: Gw; day?: Detections }) => {
   switch (gw.tab) {
@@ -82,6 +85,12 @@ const Tabbed = ({ gw, day }: { gw: Gw; day?: Detections }) => {
       return <AccessTab gw={gw} />;
     case 'coraza':
       return <CorazaTab gw={gw} day={day} />;
+    case 'clients':
+      return <ClientsTab gw={gw} />;
+    case 'plugins':
+      return <PluginsTab gw={gw} />;
+    case 'certificates':
+      return <CertificatesTab gw={gw} />;
     case 'file':
       return <FileTab gw={gw} />;
     case 'history':

@@ -96,3 +96,9 @@ export function keyKind(pem: string): 'RS256' | 'ES256' | 'EdDSA' | undefined {
   if (head.includes('06082a8648ce3d030107')) return 'ES256';
   return head.includes('06032b6570') ? 'EdDSA' : undefined;
 }
+
+/** What APISIX refuses in CORS and its schema does not say: with the session of a person, no field may be "*". */
+export const corsRefused = (c: Conf) =>
+  c.allow_credential === true &&
+  // the first three are "*" when they are not said
+  (['allow_origins', 'allow_methods', 'allow_headers'].some(k => (c[k] ?? '*') === '*') || c.expose_headers === '*' || c.timing_allow_origins === '*');
