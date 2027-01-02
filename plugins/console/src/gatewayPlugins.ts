@@ -20,6 +20,8 @@ const text = (v: unknown) => (typeof v === 'string' ? v : '');
 const texts = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const plain = (s: string) => s.replace(/\\([.*+?^${}()|[\]\\])/g, '$1');
+/** what people write for an address and what hangs from it: /admin, /admin/, /admin/* and /admin* are the same */
+export const addressOf = (x: string) => x.replace(/\*$/, '').replace(/\/+$/, '');
 /** the address, and what hangs from it */
 const BELOW = '(?:[/?]|$)';
 const without = (c: Conf | undefined, ...fields: string[]): Conf => Object.fromEntries(Object.entries(c ?? {}).filter(([k]) => !fields.includes(k)));
@@ -59,7 +61,7 @@ export const PLUGIN_FORMS: Record<string, PluginForm> = {
   'uri-blocker': {
     start: { ls: '/admin' },
     read: c => ({ ls: texts(c.block_rules).map(r => plain(r.slice(1, -BELOW.length))).join(', ') }),
-    write: (v, old = { rejected_code: 403 }) => ({ ...old, block_rules: partsOfText(v.ls).map(x => `^${escaped(x.replace(/\/+$/, ''))}${BELOW}`) }),
+    write: (v, old = { rejected_code: 403 }) => ({ ...old, block_rules: partsOfText(v.ls).map(x => `^${escaped(addressOf(x))}${BELOW}`) }),
   },
   gzip: {
     start: {},
@@ -80,6 +82,9 @@ export function formOf(plugin: string, conf: Conf): Values | undefined {
   return JSON.stringify(sorted(form.write(values, conf))) === JSON.stringify(sorted(conf)) ? values : undefined;
 }
 
+/** A public key as the file needs it: lines of 64, whatever way it was pasted. */
+export const tidyKey = (pem: string) => `-----BEGIN PUBLIC KEY-----\n${(pem.replace(/-----[A-Z ]+-----/g, '').replace(/\s/g, '').match(/.{1,64}/g) ?? []).join('\n')}\n-----END PUBLIC KEY-----\n`;
+
 /** The algorithm a public key is for, by what its DER says it is; undefined when the text is not one whole public key. */
 export function keyKind(pem: string): 'RS256' | 'ES256' | 'EdDSA' | undefined {
   const m = /^-----BEGIN PUBLIC KEY-----\s+([A-Za-z0-9+/=\s]+?)\s+-----END PUBLIC KEY-----$/.exec(pem.trim());
@@ -92,7 +97,8 @@ export function keyKind(pem: string): 'RS256' | 'ES256' | 'EdDSA' | undefined {
   }
   // the identifiers of the algorithm, at the start of the key
   const head = hex.slice(0, 64);
-  if (head.includes('06092a864886f70d010101')) return 'RS256';
+  // one of RSA under 2048 bits is not safe: its DER has 294 bytes or more
+  if (head.includes('06092a864886f70d010101')) return hex.length >= 2 * 290 ? 'RS256' : undefined;
   if (head.includes('06082a8648ce3d030107')) return 'ES256';
   return head.includes('06032b6570') ? 'EdDSA' : undefined;
 }

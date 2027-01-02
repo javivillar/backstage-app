@@ -3,8 +3,8 @@ import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { aloneIn, type Edit, entersIn, GATEWAYS, type GwClient, type GwFile, isKeycloak, listOf, partId, partsOf, pathsOf, hostsOf, authOf } from '../../gateways';
-import { keyKind } from '../../gatewayPlugins';
+import { aloneIn, asksWho, clientsOf, type Edit, entersIn, GATEWAYS, type GwClient, hostsOf, isKeycloak, partId, partsOf, pathsOf } from '../../gateways';
+import { keyKind, tidyKey } from '../../gatewayPlugins';
 import { useI18n } from '../../i18n';
 import { useClusterGet } from '../../namespace';
 import { useRq } from '../../theme/consoleTheme';
@@ -28,16 +28,15 @@ const perMinute = (c?: GwClient): string | undefined => {
   if (!l) return '';
   return l.time_window === 60 && typeof l.count === 'number' ? String(l.count) : undefined;
 };
-const bare = (pem?: string) => (pem ?? '').replace(/\s/g, '');
-const authRoutes = (f?: GwFile) => listOf(f?.routes).filter(r => authOf(r));
+const bare = (pem?: unknown) => String(pem ?? '').replace(/\s/g, '');
 const useKeys = (gw: Gw) => useClusterGet<{ keys: Record<string, RealmKey> }>(gw.g.traffic === 'm2m' ? `/infra/gateways/${encodeURIComponent(gw.g.id)}/keys` : undefined, 300_000);
 
 const ClientsCard = ({ gw, part }: P & { part: string }) => {
   const { t } = useI18n();
   const file = gw.next[part];
-  const clients = listOf(file?.consumers);
-  const routes = authRoutes(file).length;
-  const live = listOf(gw.live[part]?.consumers);
+  const clients = clientsOf(file);
+  const routes = asksWho(file).length;
+  const live = clientsOf(gw.live[part]);
   const where = (c: GwClient) => {
     const ids = entersIn(file, c.username);
     if (!ids.length) return <Pill tone="warn">{t('gw.cl.nowhere')}</Pill>;
@@ -92,7 +91,7 @@ const KeysCard = ({ gw, parts }: P & { parts: string[] }) => {
   const { t } = useI18n();
   const { data, error } = useKeys(gw);
   const state = (part: string) => {
-    const mine = listOf(gw.next[part]?.consumers).filter(isKeycloak);
+    const mine = clientsOf(gw.next[part]).filter(isKeycloak);
     if (!mine.length) return t('gw.cl.key.none');
     const realm = data?.keys[part];
     if (!data && !error) return t('gw.cl.key.asking');
@@ -134,7 +133,7 @@ export const ClientsTab = ({ gw }: P) => {
   }
   const programmes = gw.parts.filter(p => p !== 'zone');
   // clients written by hand in the file of the zone are shown too
-  const parts = gw.parts.filter(p => p !== 'zone' || listOf(gw.next.zone?.consumers).length);
+  const parts = gw.parts.filter(p => p !== 'zone' || clientsOf(gw.next.zone).length);
   if (!parts.length) return <Section><EmptyState title={t('gw.cl.zone')}>{t('gw.cl.zoneWhy')}</EmptyState></Section>;
   return (
     <>
@@ -165,13 +164,13 @@ const ALGORITHMS = ['ES256', 'RS256', 'EdDSA'];
 export const ClientFormPage = ({ gw }: P) => {
   const { t } = useI18n();
   const { g } = gw;
-  const old = gw.id ? listOf(gw.next[gw.of]?.consumers).find(c => c.username === gw.id) : undefined;
+  const old = gw.id ? clientsOf(gw.next[gw.of]).find(c => c.username === gw.id) : undefined;
   const { data, error } = useKeys(gw);
   const [f, setF] = useState(() => ({
     part: gw.of || (g.programmes[0]?.name ?? ''), kind: !old || isKeycloak(old) ? 'kc' : 'own', name: '',
-    alg: (old && jwtOf(old)?.algorithm) || 'ES256', pk: old && !isKeycloak(old) ? (jwtOf(old)?.public_key ?? '').trim() : '', limit: old ? perMinute(old) ?? '' : '600',
+    alg: (old && jwtOf(old)?.algorithm) || 'ES256', pk: old && !isKeycloak(old) ? String(jwtOf(old)?.public_key ?? '').trim() : '', limit: old ? perMinute(old) ?? '' : '600',
     // the routes it does not enter: a new client enters all of them
-    out: old ? authRoutes(gw.next[gw.of]).map(r => r.id).filter(id => !entersIn(gw.next[gw.of], old.username).includes(id)) : [] as string[],
+    out: old ? asksWho(gw.next[gw.of]).map(r => r.id).filter(id => !entersIn(gw.next[gw.of], old.username).includes(id)) : [] as string[],
   }));
   const set = (more: Partial<typeof f>) => setF(x => ({ ...x, ...more }));
   const { part } = f;
@@ -180,15 +179,16 @@ export const ClientFormPage = ({ gw }: P) => {
   const name = old?.username ?? `${part}-${f.name.trim()}`;
   const limit = f.limit.trim();
   const otherLimit = old ? perMinute(old) === undefined : false;
-  const routes = authRoutes(file);
+  const routes = asksWho(file);
   const enters = routes.map(r => r.id).filter(id => !f.out.includes(id));
+  const before = old ? entersIn(file, old.username) : [];
   const alone = aloneIn(file, name, enters);
   const realm = data?.keys[part];
   const wasKc = !!old && isKeycloak(old);
   // one of Keycloak keeps the key it has: the new one is set for all of them at once, in the tab
   const realmKey = wasKc ? jwtOf(old!)?.public_key : realm?.key;
   const kind = keyKind(f.pk);
-  const names = partsOf(g).flatMap(p => listOf(gw.next[p]?.consumers).map(c => c.username));
+  const names = partsOf(g).flatMap(p => clientsOf(gw.next[p]).map(c => c.username));
 
   const secret = /PRIVATE KEY/.test(f.pk);
   const realmText = () => {
@@ -206,18 +206,20 @@ export const ClientFormPage = ({ gw }: P) => {
           [null, t('gw.k.expiry')] as Check,
         ]),
     [otherLimit || /^([1-9]\d{0,6})?$/.test(limit), t('gw.k.number')],
-    ...(alone.length ? [[false, t('gw.cl.only', { routes: alone.join(', ') })] as Check] : []),
+    ...(alone.length ? [[false, t('gw.k.alone', { routes: alone.join(', ') })] as Check] : []),
     ...(enters.length ? [] : [[null, t('gw.k.nowhere')] as Check]),
   ];
 
   const edit = (): Edit => {
     const { 'limit-count': had, ...plugins } = old?.plugins ?? {};
-    const jwt = { ...(plugins['jwt-auth'] as Jwt | undefined), key: old ? jwtOf(old)?.key ?? name : name, algorithm: kc ? (wasKc && jwtOf(old!)?.algorithm) || 'RS256' : f.alg, public_key: kc ? realmKey ?? '' : `${f.pk.trim()}\n` };
+    const jwt = { ...(plugins['jwt-auth'] as Jwt | undefined), key: old ? jwtOf(old)?.key ?? name : name, algorithm: kc ? (wasKc && jwtOf(old!)?.algorithm) || 'RS256' : f.alg, public_key: kc ? realmKey ?? '' : tidyKey(f.pk) };
     const count = otherLimit || !limit ? undefined : { rejected_code: 429, key: 'consumer_name', ...(had as object | undefined), count: Number(limit), time_window: 60 };
     const { desc, ...rest } = old ?? { username: name };
     const said = kc ? `keycloak of ${partId(g, part)}` : desc;
     return {
-      k: 'client', part, rev: gw.rev(part), ...(old ? { old: true } : {}), routes: enters,
+      k: 'client', part, rev: gw.rev(part), ...(old ? { old: true } : {}),
+      // only what changes: the rest stays as it is, also what this form did not show
+      enters: enters.filter(id => !before.includes(id)), leaves: old ? f.out.filter(id => before.includes(id)) : f.out,
       client: { ...rest, username: name, ...(said && (kc || !wasKc) ? { desc: said } : {}), plugins: { ...plugins, 'jwt-auth': jwt, ...(otherLimit ? { 'limit-count': had } : {}), ...(count ? { 'limit-count': count } : {}) } },
     };
   };

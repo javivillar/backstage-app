@@ -366,6 +366,35 @@ describe('the plugins and the certificate', () => {
     expect(await screen.findByText(/no field of CORS may be/)).toBeVisible();
     expect(await button('Add to the change')).toBeDisabled();
   });
+  it('never writes a CORS that would take the route away', async () => {
+    answer.gateways[0].parts.cistest.text = textOf(file({ routes: [{ ...file().routes![0], plugins: { cors: { allow_origins: 'https://a.x.io', allow_methods: 'GET', allow_headers: '*' } } }] }));
+    await page('/g/nato-landing-u2m?do=plugin&of=cistest&id=petstore&rule=cors');
+    fireEvent.click(await screen.findByLabelText('With the session of the person'));
+    expect(await screen.findByText(/no field of CORS may be/)).toBeVisible();
+    expect(await button('Add to the change')).toBeDisabled();
+  });
+  it('says it is gone when the plugin of the address is not there, and stands odd files', async () => {
+    await page('/g/nato-landing-u2m?do=plugin&of=cistest&id=petstore&rule=request-id');
+    expect(await screen.findByText('It is no longer there')).toBeVisible();
+  });
+  it.each(['clients', 'plugins', 'certificates'])('opens %s with a file of odd shapes', async tab => {
+    const odd = { ...file({ traffic: 'm2m' }), consumers: [{ username: {} }, { username: 'a', desc: 'keycloak of x', plugins: { 'jwt-auth': { public_key: 7 } } }, 'x'], routes: [{ id: 'r', plugins: 'x' }], global_rules: [{ id: 'z', plugins: 'text' }] };
+    answer.gateways[1] = gateway({ id: 'nato-landing-m2m', traffic: 'm2m', parts: { cistest: { rev: 'r1', text: JSON.stringify(odd) }, zone: { rev: 'r1', text: JSON.stringify({ ...odd, part: 'zone' }) } } });
+    await page(`/g/nato-landing-m2m?tab=${tab}`);
+    expect(await screen.findByRole('tab', { selected: true })).toBeVisible();
+    expect(screen.queryByText(/Something went wrong|Error:/)).toBeNull();
+  });
+  it('tells the clients that a limit of their route does not reach', async () => {
+    const own = { username: 'cistest-a', plugins: { 'jwt-auth': {}, 'limit-count': { count: 600, time_window: 60 } } };
+    answer.gateways[1] = gateway({ id: 'nato-landing-m2m', traffic: 'm2m', parts: { cistest: { rev: 'r1', text: textOf(file({ traffic: 'm2m', consumers: [own], routes: [{ id: 'pets', uri: '/*', plugins: { 'jwt-auth': {} } }] })) } } });
+    await page('/g/nato-landing-m2m?do=plugin&of=cistest&id=pets');
+    expect(await screen.findByText('It does not reach cistest-a: they have their own limit')).toBeVisible();
+  });
+  it('does not say the certificate has the address of a file that was refused', async () => {
+    answer.gateways[0].state!.parts.cistest = { git: 'new', published: 'x', problems: ['bad'] };
+    await page('/g/nato-landing-u2m?tab=certificates');
+    expect((await screen.findByText('petstore.nato.landing.x.io')).closest('tr')).toHaveTextContent('It is requested when');
+  });
   it('does not let a redirect go round in circles', async () => {
     answer.gateways[0].parts.cistest.text = textOf(file({ routes: [{ ...file().routes![0], plugins: {} }] }));
     await page('/g/nato-landing-u2m?do=plugin&of=cistest&id=petstore');

@@ -1,5 +1,5 @@
-import { aloneIn, changedTexts, type Edit, entersIn, type Gateway, type GwClient, type GwFile, liveFiles, outdated, play, pluginOf, textOf } from './gateways';
-import { corsRefused, formOf, keyKind, PLUGIN_FORMS } from './gatewayPlugins';
+import { aloneIn, changedTexts, type Edit, entersIn, type Gateway, type GwClient, type GwFile, liveFiles, lost, outdated, play, pluginOf, textOf } from './gateways';
+import { corsRefused, formOf, keyKind, PLUGIN_FORMS, tidyKey } from './gatewayPlugins';
 
 const client = (username: string, more: Record<string, unknown> = {}): GwClient => ({ username, plugins: { 'jwt-auth': { key: username, algorithm: 'RS256', public_key: 'old' } }, ...more });
 const api = (id: string, whitelist?: string[]) => ({ id, uri: '/api/*', plugins: { 'jwt-auth': {}, ...(whitelist ? { 'consumer-restriction': { whitelist } } : {}) } });
@@ -11,15 +11,15 @@ const lists = (f: GwFile) => Object.fromEntries(f.routes!.map(r => [r.id, (r.plu
 
 describe('the clients of a programme', () => {
   it('a new one enters the chosen routes, and the ones that were there keep entering', () => {
-    const f = run(file([client('a')], api('x'), api('y')), { ...base, k: 'client', client: client('b'), routes: ['x'] });
+    const f = run(file([client('a')], api('x'), api('y')), { ...base, k: 'client', client: client('b'), enters: ['x'], leaves: ['y'] });
     expect(lists(f)).toEqual({ x: undefined, y: ['a'] });
     expect([entersIn(f, 'a'), entersIn(f, 'b')]).toEqual([['x', 'y'], ['x']]);
     // a third one does not get in where nobody said it
-    expect(lists(run(f, { ...base, k: 'client', client: client('c'), routes: [] }))).toEqual({ x: ['a', 'b'], y: ['a'] });
+    expect(lists(run(f, { ...base, k: 'client', client: client('c'), enters: [], leaves: ['x', 'y'] }))).toEqual({ x: ['a', 'b'], y: ['a'] });
   });
   it('a change that only touches its limit leaves the lists and the order as they were', () => {
     const was = file([client('a'), client('b')], api('x', ['a', 'b']), api('y', ['a']));
-    const f = run(was, { ...base, k: 'client', old: true, client: client('a', { desc: 'd' }), routes: ['x', 'y'] });
+    const f = run(was, { ...base, k: 'client', old: true, client: client('a', { desc: 'd' }), enters: [], leaves: [] });
     expect([lists(f), f.consumers!.map(c => c.username)]).toEqual([{ x: ['a', 'b'], y: ['a'] }, ['a', 'b']]);
   });
   it('removing one takes it out of every list and never opens a route', () => {
@@ -32,9 +32,24 @@ describe('the clients of a programme', () => {
     expect(aloneIn(file([client('a')], api('x')), 'a', [])).toEqual(['x']);
     expect(aloneIn(file([], api('x'), api('y')), 'new', ['x'])).toEqual(['y']);
   });
+  it('a change of its limit does not touch a route that asks by its service', () => {
+    const f = file([client('a'), client('b')], { id: 's', uri: '/s', service_id: 's', plugins: { 'consumer-restriction': { whitelist: ['a', 'b'] } } } as never);
+    expect(entersIn(f, 'a')).toEqual(['s']);
+    expect(lists(run(f, { ...base, k: 'client', old: true, client: client('a', { desc: 'd' }), enters: [], leaves: [] }))).toEqual({ s: ['a', 'b'] });
+  });
+  it('undoing an edit tells which later ones have lost what they change', () => {
+    const g = gw(file([client('a'), client('b')], api('x')));
+    const rename: Edit = { ...base, k: 'route', old: 'x', route: api('z') };
+    const limit: Edit = { ...base, k: 'client', old: true, client: client('a', { desc: 'd' }), enters: [], leaves: [] };
+    const rest: Edit[] = [{ ...base, k: 'plugin', id: 'z', plugin: 'gzip', conf: {} }, { ...base, k: 'client', client: client('c'), enters: ['z'], leaves: [] }, { ...base, k: 'client', old: true, client: client('c'), enters: [], leaves: [] }, { ...base, k: 'client-del', name: 'c' }];
+    expect(lost(g, [rename, limit, ...rest])).toEqual([]);
+    expect(lost(g, [limit, ...rest])).toEqual([rest[0], rest[1]]);
+    expect(lost(g, [rename, limit, rest[2], rest[3]])).toEqual([rest[2]]);
+    expect(lists(run(file([client('a'), client('b')], api('x')), limit))).toEqual({ x: undefined });
+  });
   it('keeps what a restriction says besides the list', () => {
     const r = { ...api('x'), plugins: { 'jwt-auth': {}, 'consumer-restriction': { whitelist: ['a'], rejected_code: 404 } } };
-    const f = run(file([client('a')], r), { ...base, k: 'client', client: client('b'), routes: ['x'] });
+    const f = run(file([client('a')], r), { ...base, k: 'client', client: client('b'), enters: ['x'], leaves: [] });
     expect(f.routes![0].plugins!['consumer-restriction']).toEqual({ whitelist: ['a', 'b'], rejected_code: 404 });
   });
   it('a new key of Keycloak goes to its clients only', () => {
@@ -63,7 +78,7 @@ describe('the plugins', () => {
     const now = gw(file([client('a')], api('x')));
     const stale = { part: 'cistest', rev: 'r0' };
     const edits: Edit[] = [
-      { ...stale, k: 'client', client: client('a'), routes: [] }, { ...stale, k: 'client', client: client('b'), routes: [] }, { ...stale, k: 'client', old: true, client: client('gone'), routes: [] },
+      { ...stale, k: 'client', client: client('a'), enters: [], leaves: [] }, { ...stale, k: 'client', client: client('b'), enters: [], leaves: [] }, { ...stale, k: 'client', old: true, client: client('gone'), enters: [], leaves: [] },
       { ...stale, k: 'plugin', id: 'x', plugin: 'jwt-auth', conf: {} }, { ...stale, k: 'plugin', id: 'x', plugin: 'gzip', conf: {} }, { ...stale, k: 'plugin', id: 'x', was: true, plugin: 'gzip', conf: {} },
     ];
     expect(outdated(now, edits).map(e => edits.indexOf(e))).toEqual([0, 2, 3, 5]);
@@ -104,6 +119,9 @@ describe('the forms of the plugins', () => {
     expect(corsRefused(PLUGIN_FORMS.cors.write({ org: 'https://a.x.io', met: 'GET', cred: true }))).toBe(false);
     expect([{}, { allow_credential: true }, { allow_credential: true, allow_origins: 'https://a', allow_methods: 'GET' }, { allow_credential: true, allow_origins: 'https://a', allow_methods: 'GET', allow_headers: 'x', expose_headers: '*' }].map(corsRefused)).toEqual([false, true, true, true]);
   });
+  it.each(['/admin', '/admin/', '/admin/*', '/admin*'])('%s blocks the address and what hangs from it', ls => {
+    expect(PLUGIN_FORMS['uri-blocker'].write({ ls }).block_rules).toEqual(['^/admin(?:[/?]|$)']);
+  });
   it('a block takes the address and what hangs from it, nothing that only starts alike', () => {
     const [rule] = PLUGIN_FORMS['uri-blocker'].write({ ls: '/admin' }).block_rules as string[];
     expect(['/admin', '/admin/x', '/admin?a', '/administrators', '/api/admin'].map(u => new RegExp(rule).test(u))).toEqual([true, true, true, false, false]);
@@ -118,4 +136,10 @@ it('tells what a public key is for, and refuses what is not one', () => {
   expect(keyKind(pem('MCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE='))).toBe('EdDSA');
   expect(keyKind(pem(`MIIBIjANBgkqhkiG9w0BAQEFAAOC${'A'.repeat(364)}`))).toBe('RS256');
   for (const bad of ['', 'x', pem(ec, 'PRIVATE'), pem('????'), `${pem(ec)}\n${pem(ec, 'PRIVATE')}`]) expect(keyKind(bad)).toBeUndefined();
+  const short = `MIGfMA0GCSqGSIb3DQEBAQUAA4GN${'A'.repeat(188)}`;
+  expect(keyKind(pem(short))).toBeUndefined();
+  for (const way of [`-----BEGIN PUBLIC KEY----- ${ec} -----END PUBLIC KEY-----`, `  -----BEGIN PUBLIC KEY-----  \n  ${ec.slice(0, 50)} \r\n ${ec.slice(50)}\n  -----END PUBLIC KEY-----`]) {
+    expect(keyKind(way)).toBe('ES256');
+    expect(tidyKey(way)).toBe(`-----BEGIN PUBLIC KEY-----\n${ec.slice(0, 64)}\n${ec.slice(64)}\n-----END PUBLIC KEY-----\n`);
+  }
 });

@@ -164,6 +164,7 @@ export function editText(g: Gateway, e: Edit, t: T): string {
 export function weakText(g: Gateway, w: Weakening, t: T): string {
   const part = partText(g, w.part, t);
   if (w.kind === 'guard') return t('gw.weak.guard', { at: w.route ?? part, what: pluginName(w.plugin ?? '', t) });
+  if (w.kind === 'looser') return t('gw.weak.looser', { at: w.client ?? w.route ?? part, what: pluginName(w.plugin ?? '', t) });
   return t(w.kind === 'paranoia' && w.route ? 'gw.weak.paranoiaRoute' : `gw.weak.${w.kind}`, { route: w.route ?? '', rule: w.rule ?? '', client: w.client ?? '', part });
 }
 

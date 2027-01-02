@@ -42,7 +42,7 @@ const Draft = ({ gw }: { gw: Gw }) => {
             <Box component="li" key={i} sx={{ display: 'flex', gap: 1, justifyContent: 'space-between', alignItems: 'center' }}>
               <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                 {what}
-                {gw.old.includes(e) && <Typography variant="caption" color="error" component="div">{t('gw.draft.outdated')}</Typography>}
+                {gw.old.includes(e) && <Typography variant="caption" color="error" component="div">{t(gw.lost.includes(e) ? 'gw.draft.lost' : 'gw.draft.outdated')}</Typography>}
               </Box>
               <Button size="small" aria-label={t('gw.draft.undoThis', { what })} onClick={() => gw.undo(i)}>{t('gw.draft.undo')}</Button>
             </Box>

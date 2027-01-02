@@ -33,7 +33,7 @@ export type Gateway = {
 };
 /** plugins: the ones the rules of the host admit; missing with an older backend */
 export type GatewaysAnswer = { plugins?: string[]; allowed: boolean; writable: boolean; domain?: string; generated?: string; hostRun?: string; gateways: Gateway[] };
-export type Weakening = { kind: 'mode' | 'paranoia' | 'clamav' | 'exception' | 'auth' | 'guard' | 'limit' | 'file'; part: string; route?: string; rule?: number; plugin?: string; client?: string };
+export type Weakening = { kind: 'mode' | 'paranoia' | 'clamav' | 'exception' | 'auth' | 'guard' | 'looser' | 'limit' | 'file'; part: string; route?: string; rule?: number; plugin?: string; client?: string };
 /** title: the one its pull request would have */
 export type CheckAnswer = { problems: Record<string, string[]>; weak: Weakening[]; title?: string };
 export type Detection = { part: string; route: string; rule: number; target: string; message: string; count: number; blocked: number };
@@ -88,8 +88,8 @@ export type Edit = Base &
     | { k: 'mode'; id: string; mode: WafMode }
     | { k: 'exception-add'; id: string; exception: WafException }
     | { k: 'exception-del'; id: string; rule: number; target?: string }
-    /** old: it was there; routes: the ones it enters, of those that ask who calls */
-    | { k: 'client'; old?: boolean; client: GwClient; routes: string[] }
+    /** old: it was there; enters, leaves: the routes where that changes, and no other */
+    | { k: 'client'; old?: boolean; client: GwClient; enters: string[]; leaves: string[] }
     | { k: 'client-del'; name: string }
     /** the public key of the Keycloak of the programme, for every client of it */
     | { k: 'client-key'; key: string }
@@ -110,21 +110,24 @@ export const authOf = (r: GwRoute) => Object.keys(r.plugins ?? {}).find(p => /-a
 type Restriction = { whitelist?: string[] } & Record<string, unknown>;
 const restrictionOf = (r: GwRoute) => r.plugins?.['consumer-restriction'] as Restriction | undefined;
 const listedIn = (r: GwRoute) => { const l = restrictionOf(r)?.whitelist; return Array.isArray(l) ? l : undefined; };
-const namesOf = (f: GwFile | undefined) => listOf(f?.consumers).map(c => c.username);
-const asksWho = (f: GwFile | undefined) => listOf(f?.routes).filter(r => !!authOf(r) || !!listedIn(r));
+/** The clients that can be shown: a file of git may be anything. */
+export const clientsOf = (f: GwFile | undefined) => listOf(f?.consumers).filter(c => typeof c.username === 'string');
+const namesOf = (f: GwFile | undefined) => clientsOf(f).map(c => c.username);
+/** The routes that ask who calls, by themselves or with a list of clients (their service asks). */
+export const asksWho = (f: GwFile | undefined) => listOf(f?.routes).filter(r => !!authOf(r) || !!listedIn(r));
 /** The routes that ask who calls and let this client in. */
 export const entersIn = (f: GwFile | undefined, name: string) => asksWho(f).filter(r => (listedIn(r) ?? namesOf(f)).includes(name)).map(r => r.id);
 /** The routes that would be left with nobody if this client only entered `routes`: the host refuses it. */
 export const aloneIn = (f: GwFile | undefined, name: string, routes: string[]) =>
   asksWho(f).filter(r => !routes.includes(r.id) && !(listedIn(r) ?? namesOf(f)).some(n => n !== name && namesOf(f).includes(n))).map(r => r.id);
-export const isKeycloak = (c: GwClient) => /^keycloak of /.test(c.desc ?? '');
+export const isKeycloak = (c: GwClient) => /^keycloak of /.test(String(c.desc ?? ''));
 
 /** was: the clients before the change, the ones a route without a list let in. */
-function admit(f: GwFile, was: string[], name: string, routes: string[]) {
+function admit(f: GwFile, was: string[], name: string, enters: string[], leaves: string[]) {
   const names = namesOf(f);
   for (const r of asksWho(f)) {
-    const list = (listedIn(r) ?? was).filter(n => names.includes(n) && (n !== name || routes.includes(r.id)));
-    if (routes.includes(r.id) && names.includes(name) && !list.includes(name)) list.push(name);
+    const list = (listedIn(r) ?? was).filter(n => names.includes(n) && (n !== name || !leaves.includes(r.id)));
+    if (enters.includes(r.id) && names.includes(name) && !list.includes(name)) list.push(name);
     if (same(list, listedIn(r))) continue;
     const { whitelist: _, type: _t, ...rest } = restrictionOf(r) ?? {};
     const everybody = names.every(n => list.includes(n));
@@ -136,13 +139,15 @@ function admit(f: GwFile, was: string[], name: string, routes: string[]) {
 /** The rules of the whole gateway, in zone.json. */
 type GlobalRule = { id: string; plugins?: Record<string, unknown> };
 export const globalRules = (f: GwFile | undefined) => listOf(f?.global_rules as GlobalRule[] | undefined);
+/** The plugins of a route or of a rule, when they are what they should be. */
+export const pluginsOf = (o?: { plugins?: unknown }) => (o?.plugins && typeof o.plugins === 'object' && !Array.isArray(o.plugins) ? (o.plugins as Record<string, unknown>) : {});
 /** What a plugin says on a route or, without id, on the whole gateway; undefined when it is not there. */
 export const pluginOf = (f: GwFile | undefined, id: string | undefined, plugin: string) =>
-  (id ? findRoute(f, id)?.plugins : globalRules(f).find(r => r.plugins && plugin in r.plugins)?.plugins)?.[plugin] as Record<string, unknown> | undefined;
+  pluginsOf(id ? findRoute(f, id) : globalRules(f).find(r => plugin in pluginsOf(r)))[plugin] as Record<string, unknown> | undefined;
 
 function setPlugin(f: GwFile, id: string | undefined, plugin: string, conf?: Record<string, unknown>) {
   const change = <T extends { plugins?: Record<string, unknown> }>(o: T): T => {
-    const { [plugin]: _, ...rest } = o.plugins ?? {};
+    const { [plugin]: _, ...rest } = pluginsOf(o);
     // one that was there keeps its place
     return { ...o, plugins: conf ? { ...o.plugins, [plugin]: copy(conf) } : rest };
   };
@@ -151,9 +156,9 @@ function setPlugin(f: GwFile, id: string | undefined, plugin: string, conf?: Rec
     return;
   }
   const rules = globalRules(f);
-  const at = Math.max(0, rules.findIndex(r => r.plugins && plugin in r.plugins));
+  const at = Math.max(0, rules.findIndex(r => plugin in pluginsOf(r)));
   if (!rules.length) rules.push({ id: 'zone' });
-  const left = rules.map((r, i) => (i === at ? change(r) : r)).filter(r => Object.keys(r.plugins ?? {}).length);
+  const left = rules.map((r, i) => (i === at ? change(r) : r)).filter(r => Object.keys(pluginsOf(r)).length);
   if (left.length) f.global_rules = left;
   else delete f.global_rules;
 }
@@ -218,13 +223,13 @@ function apply(g: Gateway, files: GwFiles, e: Edit) {
       const was = namesOf(f);
       const { client } = e;
       f.consumers = was.includes(client.username) ? listOf(f.consumers).map(c => (c.username === client.username ? copy(client) : c)) : [...listOf(f.consumers), copy(client)];
-      admit(f, was, client.username, e.routes);
+      admit(f, was, client.username, e.enters, e.leaves);
       break;
     }
     case 'client-del': {
       const was = namesOf(f);
       f.consumers = listOf(f.consumers).filter(c => c.username !== e.name);
-      admit(f, was, e.name, []);
+      admit(f, was, e.name, [], []);
       break;
     }
     case 'client-key':
@@ -287,6 +292,42 @@ export function outdated(g: Gateway, edits: Edit[]): Edit[] {
   return edits.filter(e => {
     if (e.k === 'restore') return Object.entries(e.revs).some(([p, r]) => rev(p) !== r) || Object.keys(g.parts).some(p => !(p in e.revs));
     return (e.k !== 'file' && broken.includes(e.part)) || (rev(e.part) !== e.rev && there(e));
+  });
+}
+
+/**
+ * Edits about something that is not there when their turn comes: an edit before them was undone, or git no longer has it.
+ * They would do nothing, or bring back what was there: they are to be undone and made again.
+ */
+export function lost(g: Gateway, edits: Edit[]): Edit[] {
+  const files = copy(liveFiles(g).files);
+  return edits.filter(e => {
+    const f = files[e.part];
+    const noRoute = (...ids: string[]) => ids.some(id => !findRoute(f, id));
+    const gone = (): boolean => {
+      switch (e.k) {
+        case 'route':
+          return !!e.old && noRoute(e.old);
+        case 'route-del':
+        case 'mode':
+        case 'exception-add':
+        case 'exception-del':
+          return noRoute(e.id);
+        case 'client':
+          return noRoute(...e.enters, ...e.leaves) || (!!e.old && !namesOf(f).includes(e.client.username));
+        case 'client-del':
+          return !namesOf(f).includes(e.name);
+        case 'plugin':
+          return (!!e.id && noRoute(e.id)) || (!!e.was && !pluginOf(f, e.id, e.plugin));
+        case 'plugin-del':
+          return !pluginOf(f, e.id, e.plugin);
+        default:
+          return false;
+      }
+    };
+    const is = gone();
+    apply(g, files, e);
+    return is;
   });
 }
 

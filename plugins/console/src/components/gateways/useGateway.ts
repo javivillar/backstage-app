@@ -1,7 +1,7 @@
 import { discoveryApiRef, fetchApiRef, useApi } from '@backstage/core-plugin-api';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { changedTexts, type CheckAnswer, type Edit, type Gateway, type GatewaysAnswer, type GwFiles, liveFiles, outdated, partsOf, play } from '../../gateways';
+import { changedTexts, type CheckAnswer, type Edit, type Gateway, type GatewaysAnswer, type GwFiles, liveFiles, lost, outdated, partsOf, play } from '../../gateways';
 import { useClusterGet } from '../../namespace';
 
 export type SentLogin = { app: string; pull?: { number: number; url: string }; why?: string };
@@ -104,7 +104,9 @@ export type Gw = {
   next: GwFiles;
   broken: string[];
   edits: Edit[];
+  /** the ones to be undone: over a file that changed, or (lost) about something that is not there */
   old: Edit[];
+  lost: Edit[];
   texts: Record<string, string>;
   verdict: Verdict;
   add: (e: Edit) => void;
@@ -132,6 +134,8 @@ export function useGateway(g: Gateway, answer: GatewaysAnswer): Gw {
   const next = useMemo(() => play(g, live, draft.edits), [g, live, draft.edits]);
   const texts = useMemo(() => changedTexts(live, next), [live, next]);
   const verdict = useCheck(g.id, texts);
+  const gone = useMemo(() => lost(g, draft.edits), [g, draft.edits]);
+  const stale = outdated(g, draft.edits);
   const all = partsOf(g);
   const said = (k: string) => search.get(k) ?? '';
   const part = all.includes(said('part')) ? said('part') : 'all';
@@ -139,7 +143,8 @@ export function useGateway(g: Gateway, answer: GatewaysAnswer): Gw {
     g, answer, live, next, broken, texts, verdict,
     can: answer.allowed && answer.writable,
     edits: draft.edits,
-    old: outdated(g, draft.edits),
+    old: draft.edits.filter(e => stale.includes(e) || gone.includes(e)),
+    lost: gone,
     add: draft.add,
     undo: draft.undo,
     discard: draft.discard,

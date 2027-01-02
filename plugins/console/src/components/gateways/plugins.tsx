@@ -2,8 +2,8 @@ import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Typography from '@mui/material/Typography';
 import { type ReactNode, useState } from 'react';
-import { authOf, type Edit, globalRules, type GwRoute, hostsOf, listOf, partId, pathsOf, pluginOf, routesOf, suffixOf } from '../../gateways';
-import { type Conf, corsRefused, formOf, LIMIT_KEYS, partsOfText, PLUGIN_FORMS, type Values, WINDOWS } from '../../gatewayPlugins';
+import { authOf, clientsOf, type Edit, entersIn, globalRules, type GwRoute, hostsOf, listOf, partId, pathsOf, pluginOf, pluginsOf, routesOf, suffixOf } from '../../gateways';
+import { addressOf, type Conf, corsRefused, formOf, LIMIT_KEYS, partsOfText, PLUGIN_FORMS, type Values, WINDOWS } from '../../gatewayPlugins';
 import { useI18n } from '../../i18n';
 import { Table } from '../NetworkPage';
 import { EmptyState, Id, Section } from '../ui';
@@ -69,11 +69,17 @@ const Actions = ({ gw, part, id, plugin }: P & { part: string; id?: string; plug
   );
 };
 
+/** The clients a limit of a route does not reach: APISIX puts the one of the client in its place. */
+const withOwnLimit = (gw: Gw, part: string, id: string | undefined, plugin: string) => {
+  if (!id || !/^limit-/.test(plugin)) return [];
+  return clientsOf(gw.next[part]).filter(c => plugin in pluginsOf(c) && entersIn(gw.next[part], c.username).includes(id)).map(c => c.username);
+};
+
 export const PluginsTab = ({ gw }: P) => {
   const { t } = useI18n();
   const routes = routesOf(gw.next, gw.parts);
-  const rows = routes.flatMap(r => Object.entries(r.route.plugins ?? {}).map(([plugin, conf]) => ({ part: r.part, id: r.route.id, plugin, conf: (conf ?? {}) as Conf })));
-  const whole = globalRules(gw.next.zone).flatMap(r => Object.entries(r.plugins ?? {}).map(([plugin, conf]) => ({ plugin, conf: (conf ?? {}) as Conf })));
+  const rows = routes.flatMap(r => Object.entries(pluginsOf(r.route)).map(([plugin, conf]) => ({ part: r.part, id: r.route.id, plugin, conf: (conf ?? {}) as Conf })));
+  const whole = globalRules(gw.next.zone).flatMap(r => Object.entries(pluginsOf(r)).map(([plugin, conf]) => ({ plugin, conf: (conf ?? {}) as Conf })));
   const fresh = (part: string, id: string | undefined, plugin: string, conf: Conf) => JSON.stringify(pluginOf(gw.live[part], id, plugin)) !== JSON.stringify(conf);
   const actions = gw.can ? [t('gw.r.actions')] : [];
   return (
@@ -88,7 +94,10 @@ export const PluginsTab = ({ gw }: P) => {
             head={[t('gw.p.what'), t('gw.r.route'), t('gw.programme'), t('gw.p.value'), ...actions]}
             rows={rows.map(r => [
               <Name key="n" plugin={r.plugin} fresh={fresh(r.part, r.id, r.plugin, r.conf)} />, r.id, r.part === 'zone' ? t('gw.zone') : partId(gw.g, r.part),
-              <Box key="v" sx={{ overflowWrap: 'anywhere' }}>{valueText(r.plugin, r.conf, t)}</Box>,
+              <Box key="v" sx={{ overflowWrap: 'anywhere' }}>
+                {valueText(r.plugin, r.conf, t)}
+                {withOwnLimit(gw, r.part, r.id, r.plugin).length > 0 && <Typography variant="caption" color="text.secondary" component="div">{t('gw.k.ownLimit', { names: withOwnLimit(gw, r.part, r.id, r.plugin).join(', ') })}</Typography>}
+              </Box>,
               ...(gw.can ? [<Actions key="a" gw={gw} {...r} />] : []),
             ])}
           />
@@ -154,7 +163,7 @@ function checksOf(plugin: string, v: Values, where: { route?: GwRoute; suffix: s
     case 'ua-restriction':
       return [[partsOfText(v.ls).every(Boolean), t('gw.k.agents')], [null, t('gw.k.agentsWeak')]];
     case 'uri-blocker':
-      return [[partsOfText(v.ls).every(x => /^\/[^\s/]\S*$/.test(x)), t('gw.k.paths')]];
+      return [[partsOfText(v.ls).every(x => /^\/[^\s/*][^\s*]*$/.test(addressOf(x))), t('gw.k.paths')]];
     default:
       return [];
   }
@@ -220,12 +229,15 @@ export const PluginFormPage = ({ gw }: P) => {
   const id = whole ? undefined : row?.route.id;
   const json = jsonObject(f.text);
   const taken = !editing && !!pluginOf(gw.next[part], id, plugin);
+  const conf = inJson ? json : PLUGIN_FORMS[plugin]?.write(f.values, was);
+  const own = withOwnLimit(gw, part, id, plugin);
   const checks: Check[] = [
-    ...(inJson ? [[!!json && !!plugin, t('gw.k.json')] as Check, ...(plugin === 'cors' && json && corsRefused(json) ? [[false, t('gw.k.corsJson')] as Check] : [])] : checksOf(plugin, f.values, { route: row?.route, suffix: suffixOf(g, gw.answer.domain) }, t)),
+    ...(inJson ? [[!!json && !!plugin, t('gw.k.json')] as Check] : checksOf(plugin, f.values, { route: row?.route, suffix: suffixOf(g, gw.answer.domain) }, t)),
+    ...(plugin === 'cors' && conf && corsRefused(conf) ? [[false, t('gw.k.corsJson')] as Check] : []),
+    ...(own.length ? [[null, t('gw.k.ownLimit', { names: own.join(', ') })] as Check] : []),
     ...(editing ? [] : [[!taken, t('gw.k.already')] as Check]),
     ...(whole ? [[null, t('gw.k.everyProgramme')] as Check] : []),
   ];
-  const conf = inJson ? json : PLUGIN_FORMS[plugin].write(f.values, was);
   const e: Edit | undefined = conf && (whole || row) ? { k: 'plugin', part, rev: gw.rev(part), id, plugin, conf, ...(editing ? { was: true } : {}) } : undefined;
   const c = useCandidate(gw, e, checks);
   if ((editing && !was) || (!whole && !row)) return <Gone gw={gw} />;
