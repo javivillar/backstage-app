@@ -126,6 +126,10 @@ export const Split = ({ children, side }: { children: ReactNode; side: ReactNode
 
 export const partText = (g: Pick<Gateway, 'zone'>, part: string, t: T) => (part === 'zone' ? t('gw.wholeZone') : partId(g, part));
 
+/** The plugins that have a name in words. */
+const NAMED = ['limit-count', 'cors', 'redirect', 'response-rewrite', 'ua-restriction', 'uri-blocker', 'gzip', 'request-id', 'jwt-auth', 'consumer-restriction'];
+export const pluginName = (plugin: string, t: T) => (NAMED.includes(plugin) ? t(`gw.p.n.${plugin}`) : plugin);
+
 export function editText(g: Gateway, e: Edit, t: T): string {
   const part = partText(g, e.part, t);
   switch (e.k) {
@@ -143,13 +147,26 @@ export function editText(g: Gateway, e: Edit, t: T): string {
       return t('gw.e.exception-add', { rule: e.exception.rule, id: e.id, part });
     case 'exception-del':
       return t('gw.e.exception-del', { rule: e.rule, id: e.id, part });
+    case 'client':
+      return t(e.old ? 'gw.e.client-edit' : 'gw.e.client', { name: e.client.username, part });
+    case 'client-del':
+      return t('gw.e.client-del', { name: e.name, part });
+    case 'plugin':
+      return t(e.was ? 'gw.e.plugin-edit' : 'gw.e.plugin', { what: pluginName(e.plugin, t), at: e.id ? `${e.id} · ${part}` : t('gw.p.whole') });
+    case 'plugin-del':
+      return t('gw.e.plugin-del', { what: pluginName(e.plugin, t), at: e.id ? `${e.id} · ${part}` : t('gw.p.whole') });
     case 'restore':
       return t('gw.e.restore', { label: e.label });
     default:
       return t(`gw.e.${e.k}`, { part });
   }
 }
-export const weakText = (g: Gateway, w: Weakening, t: T) => t(w.kind === 'paranoia' && w.route ? 'gw.weak.paranoiaRoute' : `gw.weak.${w.kind}`, { route: w.route ?? '', rule: w.rule ?? '', part: partText(g, w.part, t) });
+export function weakText(g: Gateway, w: Weakening, t: T): string {
+  const part = partText(g, w.part, t);
+  if (w.kind === 'guard') return t('gw.weak.guard', { at: w.route ?? part, what: pluginName(w.plugin ?? '', t) });
+  if (w.kind === 'looser') return t('gw.weak.looser', { at: w.client ?? w.route ?? part, what: pluginName(w.plugin ?? '', t) });
+  return t(w.kind === 'paranoia' && w.route ? 'gw.weak.paranoiaRoute' : `gw.weak.${w.kind}`, { route: w.route ?? '', rule: w.rule ?? '', client: w.client ?? '', part });
+}
 
 /** The detections of a route in words: without data it says so, never "none". */
 export function dayText(d: Detections | undefined, r: Pick<RouteRow, 'part' | 'route'>, t: T): string {

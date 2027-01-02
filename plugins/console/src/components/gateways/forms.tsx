@@ -20,7 +20,7 @@ import { type Gw, useCheck } from './useGateway';
 
 type P = { gw: Gw };
 
-const Field = ({ label, hint, value, onChange, options, wide, code, disabled, type }: { label: string; hint?: ReactNode; value: string; onChange: (v: string) => void; options?: Array<[string, string]>; wide?: boolean; code?: boolean; disabled?: boolean; type?: string }) => (
+export const Field = ({ label, hint, value, onChange, options, wide, code, disabled, type }: { label: string; hint?: ReactNode; value: string; onChange: (v: string) => void; options?: Array<[string, string]>; wide?: boolean; code?: boolean; disabled?: boolean; type?: string }) => (
   <TextField
     className={wide || code ? 'wide' : undefined}
     size="small"
@@ -45,7 +45,7 @@ const Field = ({ label, hint, value, onChange, options, wide, code, disabled, ty
     ))}
   </TextField>
 );
-const Tick = ({ label, hint, value, onChange }: { label: string; hint: string; value: boolean; onChange: (v: boolean) => void }) => (
+export const Tick = ({ label, hint, value, onChange }: { label: string; hint: string; value: boolean; onChange: (v: boolean) => void }) => (
   <Box className="wide">
     <FormControlLabel control={<Checkbox size="small" checked={value} onChange={e => onChange(e.target.checked)} />} label={label} />
     <Typography variant="caption" color="text.secondary" component="div" sx={{ pl: 3.75, mt: -0.5 }}>
@@ -55,7 +55,7 @@ const Tick = ({ label, hint, value, onChange }: { label: string; hint: string; v
 );
 
 /** The change a form would add: what it does to the files, and what the rules say of it. */
-function useCandidate(gw: Gw, edit: Edit | undefined, local: Check[]) {
+export function useCandidate(gw: Gw, edit: Edit | undefined, local: Check[]) {
   const { t } = useI18n();
   // the form shows the files as they were when it was opened: over another version it would undo what changed
   const [opened] = useState(() => gw.g.parts);
@@ -79,13 +79,13 @@ function useCandidate(gw: Gw, edit: Edit | undefined, local: Check[]) {
     ready: ok && fine && Object.keys(changed).length > 0,
   };
 }
-const leave = (gw: Gw) => () => gw.go({});
-const enter = (gw: Gw, e: Edit | undefined) => () => {
+export const leave = (gw: Gw) => () => gw.go({});
+export const enter = (gw: Gw, e: Edit | undefined) => () => {
   if (e) gw.add(e);
   gw.go({});
 };
 const modes = (t: (k: string) => string): Array<[string, string]> => [['DetectionOnly', t('gw.detects')], ['On', t('gw.blocks')]];
-const jsonObject = (text: string): Record<string, unknown> | undefined => {
+export const jsonObject = (text: string): Record<string, unknown> | undefined => {
   try {
     const o = JSON.parse(text);
     return o && typeof o === 'object' && !Array.isArray(o) ? o : undefined;
@@ -93,7 +93,7 @@ const jsonObject = (text: string): Record<string, unknown> | undefined => {
     return undefined;
   }
 };
-const Gone = ({ gw }: P) => {
+export const Gone = ({ gw }: P) => {
   const { t } = useI18n();
   return (
     <Section>
@@ -103,7 +103,7 @@ const Gone = ({ gw }: P) => {
     </Section>
   );
 };
-const rowOf = (gw: Gw): RouteRow | undefined => routesOf(gw.next, gw.of ? [gw.of] : []).find(r => r.route.id === gw.id);
+export const rowOf = (gw: Gw): RouteRow | undefined => routesOf(gw.next, gw.of ? [gw.of] : []).find(r => r.route.id === gw.id);
 
 // ---- a route
 

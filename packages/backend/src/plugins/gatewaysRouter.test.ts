@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'crypto';
 import { readFileSync } from 'fs';
 import express from 'express';
 import { join } from 'path';
@@ -91,6 +92,47 @@ describe('/infra/gateways', () => {
     const { gateways } = (await request(app({ readZone: async () => view })).get('/g')).body;
     expect(gateways.map((g: { id: string }) => g.id)).toEqual(['nato-landing-u2m', 'nato-landing-m2m', 'nato-integration-u2m', 'nato-integration-m2m']);
     expect(gateways[0].programmes).toEqual([{ name: 'cistest' }]);
+  });
+  describe('the keys of the realms', () => {
+    const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const der = publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+    const pem = publicKey.export({ type: 'spki', format: 'pem' });
+    const issuer = 'https://iam.nato.cistest.iaas.refresquito.io/realms/RefresquitoTime';
+    const keys = async (fetch: () => Promise<Response>, id = 'nato-landing-m2m') => {
+      const spy = jest.fn(fetch);
+      const api = app({ fetch: spy as unknown as typeof globalThis.fetch });
+      const res = await request(api).get(`/g/${id}/keys`);
+      await request(api).get(`/g/${id}/keys`);
+      return { status: res.status, keys: res.body.keys, calls: spy.mock.calls as unknown[][] };
+    };
+    const says = (o: unknown, init?: ResponseInit) => async () => new Response(JSON.stringify(o), init);
+    it('gives the public key each realm publishes, asked once', async () => {
+      const a = await keys(says({ public_key: der }));
+      expect(a.keys).toEqual({ cistest: { issuer, key: pem } });
+      expect(a.calls).toEqual([[issuer, expect.objectContaining({ redirect: 'error' })]]);
+    });
+    it('says when there is none, and never makes one up', async () => {
+      const small = generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+      expect((await keys(async () => { throw new Error('down'); })).keys).toEqual({ cistest: { issuer, why: 'unreachable' } });
+      expect((await keys(says({}, { status: 503 }))).keys).toEqual({ cistest: { issuer, why: 'unreachable' } });
+      for (const public_key of [small, 'x', undefined, 7]) expect((await keys(says({ public_key }))).keys).toEqual({ cistest: { issuer, why: 'invalid' } });
+      expect((await keys(says({ public_key: der, more: 'x'.repeat(70_000) }))).keys).toEqual({ cistest: { issuer, why: 'invalid' } });
+    });
+    it('one realm that does not answer does not hide another', async () => {
+      const two = { ...zone, zones: zone.zones.map(z => ({ ...z, programs: [...z.programs, { ...z.programs.find(p => p.name === 'cistest')!, name: 'sirtap' }] })) };
+      const fetch = (async (url: string) => { if (url.includes('sirtap')) throw new Error('down'); return says({ public_key: der })(); }) as unknown as typeof globalThis.fetch;
+      expect((await request(app({ fetch, readZone: async () => two })).get('/g/nato-landing-m2m/keys')).body.keys).toMatchObject({ cistest: { key: pem }, sirtap: { why: 'unreachable' } });
+    });
+    it('asks nobody for a gateway of people or one that is not there', async () => {
+      expect(await keys(says({}), 'nato-landing-u2m')).toEqual({ status: 200, keys: {}, calls: [] });
+      expect((await keys(says({}), 'nato-x-m2m')).status).toBe(404);
+    });
+  });
+  it('lists the plugins that the rules admit, and works without them', async () => {
+    expect((await request(app()).get('/g')).body.plugins).toContain('limit-count');
+    delete infra.files[`${D}/gateway-policy.json`];
+    const res = await request(app()).get('/g');
+    expect([res.status, res.body.plugins]).toEqual([200, []]);
   });
   it('needs a session', async () => {
     const who = async () => { throw new Error('nobody'); };

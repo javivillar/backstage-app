@@ -10,6 +10,7 @@ import { ReadOnlyError } from './clusterVms';
 import type { GatewayState, ZoneView } from './clusterZone';
 import type { DetectionReader, Detections } from './gatewayDetections';
 import { describe as describeChanges, gatewayBody, gatewayId, gatewaySlug, gatewayTitle, type GatewayFile, type GatewayFiles, type Traffic, TRAFFICS, weakened, type Weakening, withRedirect } from './gatewaysModel';
+import { keyReader } from './gatewayKeys';
 import { checkFile, clashes, type Facts, type GatewayPolicy, type Rules } from './gatewayRules';
 
 export type GatewayView = {
@@ -37,6 +38,8 @@ export type GatewaysOptions = {
   /** who asks; throws without a session */
   who: (req: express.Request) => Promise<{ user: string; admin: boolean }>;
   detections?: DetectionReader;
+  /** to ask the realms for their public keys */
+  fetch?: typeof globalThis.fetch;
   record?: (user: string, target: string, pull: number) => void;
 };
 
@@ -72,6 +75,7 @@ export function gatewaysRouter(o: GatewaysOptions): Router {
   let rules: { at: number; value: Rules } | undefined;
   const read = new Map<string, { at: number; parts: GatewayView['parts'] }>();
   const versions = new Map<string, Version>();
+  const keyOf = keyReader(o.fetch);
 
   /** The rules of the image in use, from the repository of the host: the console never keeps a copy of its own. */
   const readRules = async (): Promise<Rules> => {
@@ -250,7 +254,9 @@ export function gatewaysRouter(o: GatewaysOptions): Router {
       const [parts, last] = await Promise.all([readParts(g.id), versionsOf(g.id, 5).catch(() => null)]);
       return { ...g, parts, ...(last ? last[0] && { latest: last[0] } : { latest: null }) };
     }));
-    return { allowed: who.admin, writable: o.writable, domain: view.domain, generated: view.generated, hostRun: view.reconcile?.started, gateways };
+    // without the rules the page still shows the files: only the forms of plugins need the list
+    const plugins = await readRules().then(r => r.policy.allowed_plugins ?? [], () => []);
+    return { plugins, allowed: who.admin, writable: o.writable, domain: view.domain, generated: view.generated, hostRun: view.reconcile?.started, gateways };
   }));
 
   router.post('/check', answer(async req => {
@@ -292,6 +298,13 @@ export function gatewaysRouter(o: GatewaysOptions): Router {
     const past = o.infra.at(req.params.sha);
     const files = (await past.list(folder(g.id))).filter(f => f.name.endsWith('.json') && PART.test(f.name.slice(0, -5)));
     return { files: Object.fromEntries(await Promise.all(files.map(async f => [f.name.slice(0, -5), (await past.get(f.path)).text] as const))) };
+  }));
+
+  router.get('/:id/keys', answer(async req => {
+    const { g, facts } = await find(req.params.id);
+    // people are no clients of the gateway: nothing to check with a key
+    const programmes = g.traffic === 'm2m' && facts ? g.programmes : [];
+    return { keys: Object.fromEntries(await Promise.all(programmes.map(async p => [p.name, await keyOf(g.zone, p.name, facts!.domain)] as const))) };
   }));
 
   router.get('/:id/detections', answer(async req => {

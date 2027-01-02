@@ -83,6 +83,40 @@ describe('what lowers the protection', () => {
     expect(weakened(before, moved)).toEqual([{ kind: 'paranoia', part: 'sirtap', route: 'petstore' }]);
     expect(weakened(before, { ...before, cistest: { ...before.cistest, routes: [{ ...before.cistest.routes[0], id: 'shop' }] } })).toEqual([]);
   });
+  it('sees a route, the zone or a client that loses its limits and blocks', () => {
+    const limited = { plugins: { 'limit-count': { count: 5 }, 'uri-blocker': {}, gzip: {} } };
+    const before = live();
+    before.cistest.routes = [route('petstore', limited)];
+    const renamed = live();
+    renamed.cistest.routes = [route('other', { hosts: ['petstore.nato.landing.x.io'], plugins: { 'uri-blocker': {} } })];
+    expect(weakened(before, renamed)).toEqual([{ kind: 'guard', part: 'cistest', route: 'other', plugin: 'limit-count' }]);
+    const moved = { ...renamed, zone: { ...renamed.zone, global_rules: [{ id: 'zone', plugins: { 'limit-count': { count: 5 } } }] } };
+    expect(weakened(before, moved)).toEqual([]);
+    expect(weakened(moved, { ...moved, zone: file('zone') })).toEqual([{ kind: 'guard', part: 'zone', plugin: 'limit-count' }]);
+    const client = (username: string, plugins: object) => ({ username, plugins: { 'jwt-auth': { key: username }, ...plugins } });
+    const clients = { ...before, cistest: { ...before.cistest, consumers: [client('a', { 'limit-count': {} }), client('b', { 'limit-count': {} })] } };
+    expect(weakened(clients, { ...clients, cistest: { ...clients.cistest, consumers: [client('a', {})] } })).toEqual([{ kind: 'limit', part: 'cistest', client: 'a' }]);
+  });
+  it('does not take another value on the whole gateway for the one a route loses', () => {
+    const zone = { ...live().zone, global_rules: [{ id: 'zone', plugins: { 'uri-blocker': { block_rules: ['^/metrics'] } } }] };
+    const before: GatewayFiles = { ...live(), zone };
+    before.cistest.routes = [route('petstore', { plugins: { 'uri-blocker': { block_rules: ['^/admin'] } } })];
+    expect(weakened(before, { ...live(), zone })).toEqual([{ kind: 'guard', part: 'cistest', route: 'petstore', plugin: 'uri-blocker' }]);
+  });
+  it('sees a limit that goes up, a block that goes away and a CORS for any site', () => {
+    const on = (plugins: object, client: object = {}) => ({ ...live(), cistest: { ...live().cistest, routes: [route('petstore', { plugins })], consumers: [{ username: 'a', plugins: client }] } });
+    const limit = (count: number, time_window = 60) => ({ 'limit-count': { count, time_window } });
+    const loose = (plugin: string) => [{ kind: 'looser', part: 'cistest', route: 'petstore', plugin }];
+    expect(weakened(on(limit(10)), on(limit(99)))).toEqual(loose('limit-count'));
+    expect(weakened(on(limit(10)), on(limit(10, 1)))).toEqual(loose('limit-count'));
+    expect(weakened(on(limit(10)), on(limit(5)))).toEqual([]);
+    expect(weakened(on({ 'uri-blocker': { block_rules: ['a', 'b'] } }), on({ 'uri-blocker': { block_rules: ['a', 'c'] } }))).toEqual(loose('uri-blocker'));
+    expect(weakened(on({ 'ua-restriction': { denylist: ['a'] } }), on({ 'ua-restriction': { denylist: ['a', 'b'] } }))).toEqual([]);
+    expect(weakened(on({ cors: { allow_origins: 'https://a' } }), on({ cors: { allow_origins: '*' } }))).toEqual(loose('cors'));
+    expect(weakened(on({}, limit(10)), on({}, limit(99)))).toEqual([{ kind: 'looser', part: 'cistest', client: 'a', plugin: 'limit-count' }]);
+    const zone = (count: number) => ({ ...live(), zone: { ...live().zone, global_rules: [{ id: 'zone', plugins: limit(count) }] } });
+    expect(weakened(zone(1), zone(2))).toEqual([{ kind: 'looser', part: 'zone', plugin: 'limit-count' }]);
+  });
   it('marks a file that nobody could read', () => {
     const { zone } = live();
     expect(weakened({ zone }, { zone, cistest: live().cistest }, ['cistest'])).toEqual([{ kind: 'file', part: 'cistest' }]);
@@ -108,8 +142,23 @@ describe('the pull request', () => {
     const after = live();
     after.cistest.routes = [route('petstore', { refresquito: { waf: { mode: 'DetectionOnly' } } })];
     expect(words('nato', live(), after)).toEqual(['Coraza only detects on the route petstore of nato/cistest']);
-    expect(words('nato', live(), { ...live(), cistest: { ...live().cistest, consumers: [{ username: 'x' }] } })).toEqual(['edit the file of nato/cistest']);
+    expect(words('nato', live(), { ...live(), cistest: { ...live().cistest, plugin_metadata: [{ id: 'x' }] } })).toEqual(['edit the file of nato/cistest']);
     expect(words('nato', live(), live())).toEqual([]);
+  });
+  it('says the clients and the plugins of the zone', () => {
+    const client = (username: string, key: string, more = {}) => ({ username, plugins: { 'jwt-auth': { key: username, public_key: key }, ...more } });
+    const before: GatewayFiles = { ...live(), cistest: { ...live().cistest, consumers: [client('a', 'k'), client('b', 'k'), client('c', 'k'), client('d', 'k')] } };
+    const after = { cistest: { ...before.cistest, consumers: [client('a', 'k2'), client('b', 'k2'), client('c', 'k', { 'limit-count': {} }), client('e', 'k')] }, zone: { ...before.zone, global_rules: [{ id: 'zone', plugins: { gzip: {} } }] } };
+    expect(words('nato', before, after)).toEqual(['change the client c of nato/cistest', 'add the client e of nato/cistest', 'remove the client d of nato/cistest', 'change the key of 2 clients of nato/cistest', 'change the plugins of the whole zone nato']);
+    expect(gatewayBody(g, ['x'], [{ kind: 'guard', part: 'zone', plugin: 'limit-count' }, { kind: 'guard', part: 'cistest', route: 'r', plugin: 'uri-blocker' }, { kind: 'limit', part: 'cistest', client: 'a' }], 'because', 'u'))
+      .toContain('- the whole zone loses limit-count\n- the route r of nato/cistest loses uri-blocker\n- the client a of nato/cistest has no limit any more');
+  });
+  it('says the client first and who enters each route', () => {
+    const on = (names: string[], whitelist?: string[]) => ({ ...live(), cistest: { ...live().cistest, consumers: names.map(username => ({ username })), routes: [route('shop', { plugins: whitelist ? { 'consumer-restriction': { whitelist } } : {} })] } });
+    expect(words('nato', on(['a']), on(['a', 'b'], ['a']))).toEqual(['add the client b of nato/cistest', 'only a enter(s) the route shop of nato/cistest']);
+    expect(words('nato', on(['a', 'b'], ['a']), on(['a', 'b']))).toEqual(['every client enters the route shop of nato/cistest']);
+    expect(gatewayBody(g, ['x'], [{ kind: 'looser', part: 'cistest', route: 'r', plugin: 'limit-count' }, { kind: 'looser', part: 'cistest', client: 'a', plugin: 'limit-count' }], 'because', 'u'))
+      .toContain('- the route r of nato/cistest has a looser limit-count\n- the client a of nato/cistest has a looser limit-count');
   });
   it('says a destination that changes', () => {
     const at = (node: string) => ({ ...live(), cistest: { ...live().cistest, upstreams: [{ id: 'petstore', nodes: { [node]: 1 } }] } });
