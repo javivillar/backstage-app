@@ -19,6 +19,9 @@ import {
 } from './activepiecesFlows';
 import { ensureAccessGroup, getKeycloakPerson } from './keycloakLookup';
 
+const APPLIED_LATER = (username: string) =>
+  `${username} gets in to Activepieces when the group activepieces-user is applied: it goes through git, about 10 minutes`;
+
 interface ActionOptions {
   config: Config;
   userInfo: UserInfoService;
@@ -40,7 +43,8 @@ export function createActivepiecesProjectAction({ config, userInfo }: ActionOpti
     },
     async handler(ctx) {
       const caller = await callerInfo(ctx, userInfo);
-      const project = await createManagedProject(config, caller, ctx.input.name.trim());
+      const { project, accessAsked } = await createManagedProject(config, caller, ctx.input.name.trim());
+      if (accessAsked) ctx.logger.info(APPLIED_LATER(caller.username));
       ctx.output('id', project.id);
       ctx.output('name', project.displayName);
       ctx.output('url', projectUrl(config, project.id));
@@ -118,7 +122,8 @@ export function setActivepiecesMemberAction({ config, userInfo }: ActionOptions)
       const caller = await callerInfo(ctx, userInfo);
       await requireProjectPermission(config, caller, ctx.input.projectId, PERM_WRITE_PROJECT_MEMBER);
       const person = await getKeycloakPerson(config, ctx.input.username.trim());
-      await ensureAccessGroup(config, person);
+      const access = await ensureAccessGroup(config, person, caller.username);
+      if (access.asked) ctx.logger.info(APPLIED_LATER(person.username));
       const result = await addOrSetMember(config, ctx.input.projectId, person.email, ctx.input.role);
       ctx.output('status', result.status);
     },

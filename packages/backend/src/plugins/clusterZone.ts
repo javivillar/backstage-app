@@ -51,6 +51,26 @@ export type ServerPolicy = { image: string; registered: boolean; cpu: number[]; 
 export type ServerDisk = { name: string; gb: number; kind: string; server?: string };
 /** What the host sees of a service of the server without credentials. ok null: not known. */
 export type ServerCheck = { id: string; label: string; ok: boolean | null; detail?: string };
+/** The report of a core server about its Keycloak (opennebula gateway_server.py keycloak_numbers): every cluster may read it. */
+export type KeycloakNumbers = {
+  result: string; /** groups only: never a user name; empty for who only reads */ detail: string; at?: string;
+  /** it has its account in the realm */ applies: boolean; /** the people come from git */ takenOver: boolean; heldUntil?: string;
+  locked?: number; failedSignIns?: number; /** managed from git */ groups?: number; waiting?: number; differences?: number;
+};
+/** A certificate that the CA of a core server signed. blocks: a shorter maximum waits for it. */
+export type CaCertificate = { name: string; /** how many names more it has */ others?: number; /** the provisioner that asked for it */ by: string; from?: string; to: string; blocks?: boolean };
+/** The report of a core server about its CA. What is missing is not known. digest: of the ca.json it is about, or "none". */
+export type CaState = {
+  digest: string; result: string; /** empty for who only reads */ detail: string; at?: string; /** missing: it does not sign for the cluster yet */ settings?: { defaultDays: number; maxDays: number; /** missing: only its own cluster and the platform get them */ extraNames?: string[] };
+  /** why the host does not publish the file that git has */ hostProblems?: string[]; /** not renewed, in the last 30 days */ ended?: number;
+  /** when its list of certificates began */ since?: string; total?: number; /** less than a third of their life is left */ ending?: number; intermediateEnd?: string; waitsUntil?: string;
+  /** only for the portal of that cluster and the one of the platform; 200 at most, the first to end first */ certificates?: CaCertificate[];
+};
+/** How the OpenBao of a core server is; unknown: why the rest is not there. */
+export type BaoState = {
+  state: 'uninitialized' | 'sealed' | 'open' | 'silent'; at?: string; since?: string; lastCopy?: string; certEnd?: string; bootstrapEnd?: string;
+  /** names of policies: not as the image writes them, and made by somebody else */ policies?: { differ: string[]; other: string[] }; unknown?: string;
+};
 export type ClusterServer = {
   name: string; kind: string; id?: string; state: string; image?: string; cpu?: number; memoryMb?: number; disks: ServerDisk[];
   addresses: { public?: string; common?: string; backup?: string; admin?: string }; aliases: string[]; checks: ServerCheck[];
@@ -60,6 +80,11 @@ export type ClusterServer = {
   operatorKeys?: Array<{ name: string; fingerprint: string }>;
   /** backup: what the server says it applied and has; missing until it reports (its image is older, or it has just started) */
   config?: ServerConfigState;
+  /** core: what the server says of its Keycloak, in numbers and without names; missing until it reports */
+  keycloak?: KeycloakNumbers;
+  /** core: its CA and its OpenBao; missing from an image older than 0.1.9 */
+  ca?: CaState;
+  openbao?: BaoState;
   /** backup: how the archive of the SFTP mailbox of its programme is; missing while the server has not reported it */
   archive?: ServerArchive;
 };
@@ -268,6 +293,42 @@ function serverConfig(x: Raw): ServerConfigState {
     ...(missing && typeof missing === 'object' && (missing.backup || missing.archive) ? { missing: some({ backup: str(missing.backup), archive: str(missing.archive) }) } : {}),
   };
 }
+function keycloakNumbers(x: Raw): KeycloakNumbers {
+  const fields = { at: str(x.at) || undefined, heldUntil: str(x.held_until) || undefined, locked: num(x.locked), failedSignIns: num(x.failed_sign_ins), groups: num(x.groups), waiting: num(x.waiting), differences: num(x.differences) };
+  return { result: str(x.result), detail: str(x.detail), applies: x.applies === true, takenOver: x.taken_over === true, ...Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)) };
+}
+const isRaw = (v: unknown): v is Raw => !!v && typeof v === 'object' && !Array.isArray(v);
+const words = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+const day = (v: unknown) => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : undefined);
+const known = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+function caState(x: Raw): CaState {
+  const s: Raw = isRaw(x.settings) ? x.settings : {};
+  const certificate = (c: Raw): CaCertificate | undefined => {
+    const [name, to] = isRaw(c) ? [words(c.name), day(c.to)] : [];
+    return name && to ? known({ name, others: num(c.others), by: words(c.by) ?? '', from: day(c.from), to, blocks: c.blocks === true ? true : undefined }) : undefined;
+  };
+  return known({
+    digest: str(x.digest), result: str(x.result), detail: str(x.detail), at: day(x.at),
+    settings: num(s.default_days) && num(s.max_days) ? { defaultDays: s.default_days, maxDays: s.max_days, ...(Array.isArray(s.extra_names) ? { extraNames: strs(s.extra_names) } : {}) } : undefined,
+    hostProblems: strs(x.host_problems).length ? strs(x.host_problems) : undefined, ended: num(x.ended),
+    since: day(x.since), total: num(x.total), ending: num(x.ending), intermediateEnd: day(x.intermediate_end), waitsUntil: day(x.waits_until),
+    certificates: Array.isArray(x.certificates) ? x.certificates.map(certificate).filter((c): c is CaCertificate => !!c) : undefined,
+  });
+}
+const BAO_STATES = ['uninitialized', 'sealed', 'open', 'silent'] as const;
+function baoState(x: Raw): BaoState {
+  const p = isRaw(x.policies) ? x.policies : undefined;
+  return known({
+    state: BAO_STATES.find(s => s === x.state) ?? 'silent', at: day(x.at), since: day(x.since), lastCopy: day(x.last_copy), certEnd: day(x.cert_end), bootstrapEnd: day(x.bootstrap_end),
+    policies: p ? { differ: strs(p.differ), other: strs(p.other) } : undefined, unknown: words(x.unknown),
+  });
+}
+/** What the server says of itself: each kind in its own shape. */
+function reported(x: Raw): Pick<ClusterServer, 'config' | 'keycloak' | 'ca' | 'openbao'> {
+  const config = isRaw(x.config) ? x.config : undefined;
+  if (x.kind !== 'core') return config ? { config: serverConfig(config) } : {};
+  return { ...(config ? { keycloak: keycloakNumbers(config) } : {}), ...(isRaw(x.ca) ? { ca: caState(x.ca) } : {}), ...(isRaw(x.openbao) ? { openbao: baoState(x.openbao) } : {}) };
+}
 function server(x: Raw | null | undefined): ClusterServer | undefined {
   if (!x || typeof x !== 'object') return undefined;
   const a = x.addresses && typeof x.addresses === 'object' ? x.addresses : {};
@@ -288,7 +349,7 @@ function server(x: Raw | null | undefined): ClusterServer | undefined {
     ...(Array.isArray(x.operators) ? { operators: x.operators.map((o: Raw) => (o && typeof o === 'object' ? str(o.name) : str(o))) } : {}),
     ...(Array.isArray(x.operator_keys) ? { operatorKeys: list(x.operator_keys).map(k => ({ name: str(k.name), fingerprint: str(k.fingerprint) })) } : {}),
     ...(x.key_fingerprint ? { keyFingerprint: str(x.key_fingerprint) } : {}),
-    ...(x.config && typeof x.config === 'object' ? { config: serverConfig(x.config) } : {}),
+    ...reported(x),
   };
 }
 
@@ -497,10 +558,12 @@ const alertCode = (text: string) => /^ALERT [a-z][a-z-]{0,39}(?= |$)/.exec(text)
 export const zoneForReaders = (view: ZoneView): ZoneView => ({
   ...view,
   zones: view.zones.map(z => ({ ...z, programs: z.programs.map(p => {
-    const backup = p.servers?.backup;
-    if (!backup?.archive && !backup?.config) return p;
+    const { backup, core } = p.servers ?? {};
+    const says = !!(core?.keycloak || core?.ca);
+    const quiet = says ? { core: { ...core!, ...(core!.keycloak ? { keycloak: { ...core!.keycloak, detail: '' } } : {}), ...(core!.ca ? { ca: { ...core!.ca, detail: '' } } : {}) } } : {};
+    if (!backup?.archive && !backup?.config) return says ? { ...p, servers: { ...p.servers, ...quiet } } : p;
     const { archive, config } = backup;
-    return { ...p, servers: { ...p.servers, backup: {
+    return { ...p, servers: { ...p.servers, ...quiet, backup: {
       ...backup,
       ...(archive ? { archive: withoutTexts(archive) } : {}),
       ...(config ? { config: { ...config, detail: '', alerts: config.alerts.map(alertCode) } } : {}),

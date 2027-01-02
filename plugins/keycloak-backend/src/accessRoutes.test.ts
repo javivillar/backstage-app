@@ -22,13 +22,14 @@ const GROUPS = [
   { id: 'g-hand', name: 'made-by-hand' },
 ];
 let members: Record<string, Set<string>>;
+let realmSettings: { attributes?: Record<string, string> } = {};
 
 jest.mock('./actions', () => ({
   ...jest.requireActual('./actions'),
   kcAdminFetch: async (_config: unknown, path: string, init: { method?: string } = {}) => {
     const answer = (body: unknown, status = 200) => ({ ok: status < 400, status, json: async () => body });
     const users = ['ana', 'luis', 'hugo', 'eva', 'rosa', 'javi'].map(u => ({ id: `u-${u}`, username: u, enabled: true }));
-    if (path === '') return answer({ eventsEnabled: false });
+    if (path === '') return answer({ eventsEnabled: false, ...realmSettings });
     if (path.startsWith('/users?briefRepresentation')) return answer(users);
     if (path.startsWith('/groups?')) return answer(GROUPS);
     const of = /^\/groups\/([^/]+)\/members/.exec(path);
@@ -57,8 +58,9 @@ const REFS: Record<string, string[]> = {
   eva: ['group:default/superset-users'],
 };
 
-async function app(key?: string) {
+async function app(key?: string, settings = {}) {
   const knex = await databases.init('SQLITE_3');
+  await ensureTable(knex);
   await ensureTable(knex);
   await ensureRequestsTable(knex);
   await ensureRequestsTable(knex); // twice: the second start finds it
@@ -73,7 +75,7 @@ async function app(key?: string) {
   api.use(
     express.json(),
     accessRouter({
-      config: new ConfigReader({}),
+      config: new ConfigReader(settings),
       logger: mockServices.logger.mock(),
       catalog: { getEntities: async () => ({ items: [] }) } as never,
       store,
@@ -296,5 +298,156 @@ describe('control and evidence', () => {
     expect(kept.of).toMatchObject({ live: false, takenBy: 'user:default/rosa', state: 'ok' });
     expect(kept.rows.find((r: { group: string }) => r.group === 's3-admins').members).toEqual(['rosa']);
     expect((await as(api, 'sec').get('/evidence/report?snapshot=999')).status).toBe(404);
+  });
+});
+
+describe('people from git', () => {
+  const real = global.fetch;
+  const git = { attributes: { 'refresquito.people': 'git' } };
+  let asked: Array<Record<string, unknown>>;
+  let hostState: { requests: unknown[]; report: unknown; files: Record<string, unknown>; at: string };
+  let down: boolean;
+  const withHost = { keycloakAdmin: { access: { requests: { url: 'https://config.test:8445', key: 'k' } } } };
+  const live = () => JSON.stringify(Object.values(members).map(m => [...m]));
+
+  beforeEach(() => {
+    members = { 'g-admin': new Set(['luis']), 'g-users': new Set(['eva']), 'g-s3': new Set(), 'g-portal': new Set(['rosa', 'javi']), 'g-hand': new Set() };
+    realmSettings = git;
+    asked = [];
+    down = false;
+    hostState = { requests: [], report: null, files: { 'superset-users': { approval: 'product', list: 'full' } }, at: '2027-01-02T10:00:00+00:00' };
+    global.fetch = (async (url: string, init: RequestInit = {}) => {
+      if (down) throw new Error('down');
+      if (url.endsWith('/access/state')) return { ok: true, status: 200, json: async () => hostState };
+      asked.push(JSON.parse(String(init.body)));
+      return { ok: true, status: 202, json: async () => ({}) };
+    }) as unknown as typeof fetch;
+  });
+  afterEach(() => {
+    global.fetch = real;
+    realmSettings = {};
+  });
+
+  it('asks the host and never writes in Keycloak', async () => {
+    const api = await app(undefined, withHost);
+    const before = live();
+    const add = await as(api, 'luis').put('/groups/superset-users/members/ana').send({ reason: 'new in the team' });
+    expect([add.status, add.body.asked]).toEqual([202, true]);
+    expect((await as(api, 'luis').delete('/groups/superset-users/members/eva')).status).toBe(202);
+    expect(asked).toEqual([
+      expect.objectContaining({ action: 'add', group: 'superset-users', username: 'ana', asked_by: 'luis', reason: 'new in the team', urgent: false, product_admin: true }),
+      expect.objectContaining({ action: 'remove', username: 'eva', reason: '' }),
+    ]);
+    expect(live()).toBe(before);
+  });
+
+  it('shows what is under way, also before the host has read it, and its pull request in the history', async () => {
+    const api = await app(undefined, withHost);
+    const { id } = (await as(api, 'luis').put('/groups/superset-users/members/ana')).body;
+    const users = async () => (await as(api, 'luis').get('/products/superset-oneke')).body;
+    let body = await users();
+    expect(body.mode).toBe('git');
+    const group = (name: string) => body.groups.find((g: { name: string }) => g.name === name);
+    expect(group('superset-users')).toMatchObject({ firstTime: false, pending: [{ id, action: 'add', username: 'ana', state: 'asked' }] });
+    expect(group('superset-admin')).toMatchObject({ firstTime: true, pending: [] });
+    hostState.requests = [{ id, action: 'add', group: 'superset-users', username: 'ana', asked_by: 'luis', state: 'merged', pull: 12, at: 'x' }];
+    body = await users();
+    expect(group('superset-users').pending).toEqual([expect.objectContaining({ id, state: 'merged', pull: 12 })]);
+    hostState.requests = [{ id, action: 'add', group: 'superset-users', username: 'ana', asked_by: 'luis', state: 'refused', detail: 'closed', pull: 12, at: 'x' }];
+    body = await users();
+    expect(group('superset-users').pending).toEqual([]);
+    expect(body.changes).toEqual([expect.objectContaining({ action: 'add', username: 'ana', state: 'refused', pull: 12 })]);
+    hostState.requests = []; // the host forgets it after a month; the history does not
+    expect((await users()).changes).toEqual([expect.objectContaining({ state: 'refused', pull: 12 })]);
+    // what was refused is not a change: control and evidence do not count it
+    expect((await as(api, 'sec').get('/evidence/activity')).body.activity).toEqual([]);
+  });
+
+  it('who does not administer the product asks nothing', async () => {
+    const api = await app(undefined, withHost);
+    expect((await as(api, 'eva').put('/groups/superset-users/members/ana')).status).toBe(403);
+    expect((await as(api, 'luis').put('/groups/s3-admins/members/ana').send({ reason: 'x' })).status).toBe(403);
+    expect(asked).toEqual([]);
+  });
+
+  it('a sensitive group or an urgent change needs a reason, and no second administrator of the portal', async () => {
+    const api = await app(undefined, withHost);
+    expect((await as(api, 'rosa').put('/groups/s3-admins/members/ana')).status).toBe(400);
+    expect((await as(api, 'luis').put('/groups/superset-users/members/ana').send({ urgent: true })).status).toBe(400);
+    expect((await as(api, 'rosa').put('/groups/s3-admins/members/ana').send({ reason: 'x'.repeat(201) })).status).toBe(400);
+    const ok = await as(api, 'rosa').put('/groups/s3-admins/members/ana').send({ reason: 'backup drill', urgent: true });
+    expect([ok.status, ok.body.pending]).toEqual([202, undefined]);
+    expect(asked).toEqual([expect.objectContaining({ group: 's3-admins', urgent: true, reason: 'backup drill' })]);
+  });
+
+  it('approving an access request sends it, and the person sees how it goes', async () => {
+    const api = await app(undefined, withHost);
+    const { id } = (await ask(api, 'ana')).body;
+    expect((await as(api, 'luis').post(`/requests/${id}/approval`)).status).toBe(200);
+    expect(asked).toEqual([expect.objectContaining({ action: 'add', username: 'ana', asked_by: 'luis' })]);
+    expect((await as(api, 'ana').get('/requests')).body.mine).toEqual([expect.objectContaining({ id, state: 'approved', progress: { state: 'asked' } })]);
+  });
+
+  it('with the host down nothing is written and the request goes on waiting', async () => {
+    const api = await app(undefined, withHost);
+    const { id } = (await ask(api, 'ana')).body;
+    down = true;
+    const before = live();
+    const refused = await as(api, 'luis').put('/groups/superset-users/members/ana');
+    expect(refused.status).toBe(503);
+    expect(refused.body.error).toContain('does not answer');
+    expect((await as(api, 'luis').post(`/requests/${id}/approval`)).status).toBe(503);
+    expect((await as(api, 'luis').get('/requests')).body.pending).toHaveLength(1);
+    const page = await as(api, 'luis').get('/products/superset-oneke');
+    expect([page.status, page.body.mode, page.body.changes]).toEqual([200, 'git', []]);
+    expect(page.body.hostError).toContain('does not answer');
+    expect(live()).toBe(before);
+  });
+
+  it('a realm from git without a key of the host is never written', async () => {
+    const api = await app();
+    const before = live();
+    expect((await as(api, 'luis').put('/groups/superset-users/members/ana')).status).toBe(503);
+    expect(live()).toBe(before);
+  });
+
+  it('with a host, but not taken over yet, as before', async () => {
+    realmSettings = { attributes: {} };
+    const api = await app(undefined, withHost);
+    expect((await as(api, 'luis').put('/groups/superset-users/members/ana')).status).toBe(200);
+    expect(members['g-users'].has('ana')).toBe(true);
+    expect(asked).toEqual([]);
+    expect((await as(api, 'luis').get('/products/superset-oneke')).body.mode).toBe('direct');
+  });
+
+  it('the server of Keycloak is for the administrators of the portal', async () => {
+    const api = await app(undefined, withHost);
+    hostState.report = { applies: true, groups: [{ name: 'superset-users', members: ['eva'] }] };
+    for (const who of ['luis', 'sec', 'ana']) {
+      expect((await as(api, who).get('/server')).status).toBe(403);
+      for (const path of ['/first', '/settle', '/sign-in']) expect((await as(api, who).post(path, { reason: 'x', group: 'superset-users', sign_in: { max_failures: 5 } })).status).toBe(403);
+    }
+    expect(asked).toEqual([]);
+    expect((await as(api, 'rosa').get('/server')).body).toMatchObject({ mode: 'git', host: true, report: { applies: true }, files: { 'superset-users': {} } });
+    down = true;
+    expect((await as(api, 'rosa').get('/server')).body).toMatchObject({ mode: 'git', host: true, report: null, error: expect.stringContaining('does not answer') });
+    expect((await as(await app(), 'rosa').get('/server')).body).toMatchObject({ host: false });
+  });
+
+  it('asks for the first files, for settling a group and for the policy', async () => {
+    const api = await app(undefined, withHost);
+    expect((await as(api, 'rosa').post('/first', {})).status).toBe(202);
+    expect((await as(api, 'rosa').post('/settle', { group: 'superset-users' })).status).toBe(400); // why
+    expect((await as(api, 'rosa').post('/settle', { group: 'superset-users', reason: 'somebody left by hand' })).status).toBe(202);
+    for (const sign_in of [{}, { max_failures: 2 }, { max_failures: 11 }, { lock_minutes: 4 }, { session_hours: 1.5 }, { password_length: 11 }, { other: 5 }, 'x', undefined, { max_failures: '5' }]) {
+      expect((await as(api, 'rosa').post('/sign-in', { sign_in, reason: 'x' })).status).toBe(400);
+    }
+    expect((await as(api, 'rosa').post('/sign-in', { sign_in: { max_failures: 5 }, reason: ' ' })).status).toBe(400);
+    expect((await as(api, 'rosa').post('/sign-in', { sign_in: { max_failures: 5, idle_minutes: 30 }, reason: 'audit' })).status).toBe(202);
+    expect(asked.map(a => [a.action, a.group, a.sign_in])).toEqual([
+      ['first', undefined, undefined],
+      ['settle', 'superset-users', undefined],
+      ['sign-in', undefined, { max_failures: 5, idle_minutes: 30 }],
+    ]);
   });
 });

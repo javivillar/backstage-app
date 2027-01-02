@@ -69,6 +69,8 @@ backend.add(import('./plugins/changes'));
 backend.add(import('./plugins/cluster'));
 // Manage through git: the Manage pages of the console change objects of the platform services by pull request
 backend.add(import('./plugins/manage'));
+// Deploy to dev (tab IDE of an application): the pull request of its version in dev, which the console merges
+backend.add(import('./plugins/deployDev'));
 // Business map: the continuity check of the chain under each business process (/api/business-map/continuity,
 // /api/business-map/processes/:namespace/:name/check); businessMap.criticality of the app-config
 backend.add(businessMapPlugin);

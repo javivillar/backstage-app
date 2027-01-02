@@ -40,6 +40,26 @@ export type ServerPolicy = { image: string; registered: boolean; cpu: number[]; 
 export type ServerDisk = { name: string; gb: number; kind: string; server?: string };
 /** What the host sees of a service of the server without credentials. ok null: not known. */
 export type ServerCheck = { id: string; label: string; ok: boolean | null; detail?: string };
+/** The report of a core server about its Keycloak (backend clusterZone.ts). */
+export type KeycloakNumbers = {
+  result: string; /** groups only: never a user name; empty for who only reads */ detail: string; at?: string;
+  /** it has its account in the realm */ applies: boolean; /** the people come from git */ takenOver: boolean; heldUntil?: string;
+  locked?: number; failedSignIns?: number; /** managed from git */ groups?: number; waiting?: number; differences?: number;
+};
+/** A certificate that the CA of a core server signed. blocks: a shorter maximum waits for it. */
+export type CaCertificate = { name: string; /** how many names more it has */ others?: number; /** the provisioner that asked for it */ by: string; from?: string; to: string; blocks?: boolean };
+/** The report of a core server about its CA. What is missing is not known. digest: of the ca.json it is about, or "none". */
+export type CaState = {
+  digest: string; result: string; /** empty for who only reads */ detail: string; at?: string; /** missing: it does not sign for the cluster yet */ settings?: { defaultDays: number; maxDays: number; /** missing: only its own cluster and the platform get them */ extraNames?: string[] };
+  /** why the host does not publish the file that git has */ hostProblems?: string[]; /** not renewed, in the last 30 days */ ended?: number;
+  /** when its list of certificates began */ since?: string; total?: number; /** less than a third of their life is left */ ending?: number; intermediateEnd?: string; waitsUntil?: string;
+  /** only for the portal of that cluster and the one of the platform; 200 at most, the first to end first */ certificates?: CaCertificate[];
+};
+/** How the OpenBao of a core server is; unknown: why the rest is not there. */
+export type BaoState = {
+  state: 'uninitialized' | 'sealed' | 'open' | 'silent'; at?: string; since?: string; lastCopy?: string; certEnd?: string; bootstrapEnd?: string;
+  /** names of policies: not as the image writes them, and made by somebody else */ policies?: { differ: string[]; other: string[] }; unknown?: string;
+};
 export type ClusterServer = {
   name: string; kind: string; id?: string; state: string; image?: string; cpu?: number; memoryMb?: number; disks: ServerDisk[];
   addresses: { public?: string; common?: string; backup?: string; admin?: string }; aliases: string[]; checks: ServerCheck[];
@@ -49,6 +69,11 @@ export type ClusterServer = {
   operatorKeys?: Array<{ name: string; fingerprint: string }>;
   /** backup: what the server says it applied and has; missing until it reports */
   config?: ServerConfigState;
+  /** core: what the server says of its Keycloak, in numbers; missing until it reports */
+  keycloak?: KeycloakNumbers;
+  /** core: its CA and its OpenBao; missing from an image older than 0.1.9 */
+  ca?: CaState;
+  openbao?: BaoState;
   /** backup: what it says of the archive of the SFTP mailbox of its programme; missing from an older image */
   archive?: ServerArchive;
 };
@@ -246,7 +271,7 @@ export type ServerFile = {
 };
 /** How a server is set up in git (configuration/server-config of the infra repository). rev: the version of the file; digest: the sha256 the server reports. */
 export type BucketAsk = { name: string; lock_days?: number; vault?: boolean };
-export type ServerConfigFile = { zone: string; program: string; component: string; rev: string; digest: string; readable: boolean; copies?: CopiesKept; buckets?: BucketAsk[] };
+export type ServerConfigFile = { zone: string; program: string; component: string; rev: string; digest: string; readable: boolean; copies?: CopiesKept; buckets?: BucketAsk[]; /** of a ca.json */ defaultDays?: number; maxDays?: number; extraNames?: string[] };
 /** GET /api/cluster/infra: open pull requests of segregations, clusters and cluster servers, and the cluster and server files in git. */
 export const useInfra = () => useClusterGet<{ allowed: boolean; admins?: string[]; repo: string; pulls: ConsolePull[]; merged?: ConsolePull[]; clusters: ClusterFile[]; /** missing from a backend older than the cluster servers */ servers?: ServerFile[]; /** this portal may write to the repository of the host; missing from an older backend */ writable?: boolean; /** false: the server files could not be read */ serversKnown?: boolean; /** missing when they could not be read, or from an older backend */ serverConfigs?: ServerConfigFile[] }>('/infra', 60_000);
 /** A service a portal may have: base ones always, optional ones when chosen; needs: the services it does not work without. */

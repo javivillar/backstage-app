@@ -17,7 +17,7 @@ type P = { gw: Gw };
 type Seen = P & { day?: Detections };
 
 const isNew = (gw: Gw, r: RouteRow) => !same(listOf(gw.live[r.part]?.routes).find(x => x.id === r.route.id), r.route);
-const NewPill = () => {
+export const NewPill = () => {
   const { t } = useI18n();
   return <Pill tone="info">{t('gw.new')}</Pill>;
 };

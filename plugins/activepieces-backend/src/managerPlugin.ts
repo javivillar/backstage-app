@@ -261,9 +261,9 @@ export const activepiecesManagerPlugin = createBackendPlugin({
               return;
             }
             const person = await getKeycloakPerson(config, username);
-            await ensureAccessGroup(config, person);
+            const access = await ensureAccessGroup(config, person, caller.username);
             const result = await addOrSetMember(config, req.params.id, person.email, role);
-            res.json(result);
+            res.json({ ...result, accessAsked: access.asked });
           } catch (e) {
             fail(res, 'POST /projects/:id/members', e as Error);
           }

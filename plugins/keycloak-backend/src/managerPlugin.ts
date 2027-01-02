@@ -14,7 +14,7 @@ import { ensureSnapshotsTable, EvidenceStore } from './evidenceStore';
 import { AccessRequestStore, ensureRequestsTable } from './accessRequests';
 import { AccessStore, ensureTable } from './accessStore';
 import { groupNames } from './accessModel';
-import { administersProduct, permissionsOf, rolesOf } from '@internal/backstage-plugin-portal-access-common';
+import { accessHostOf, administersProduct, permissionsOf, rolesOf } from '@internal/backstage-plugin-portal-access-common';
 
 interface KcUser {
   id: string;
@@ -119,6 +119,26 @@ export const keycloakManagerPlugin = createBackendPlugin({
             },
           }),
         );
+
+        // people from git: how the requests go is in the history also when nobody looks (the host forgets them in a month)
+        const host = accessHostOf(config);
+        if (host && store) {
+          const kept = store;
+          await scheduler.scheduleTask({
+            id: 'access-requests-follow',
+            frequency: { minutes: 15 },
+            timeout: { minutes: 2 },
+            initialDelay: { minutes: 2 },
+            scope: 'global',
+            fn: async () => {
+              try {
+                await kept.follow((await host.state()).requests);
+              } catch (e) {
+                logger.info(`access administration: the requests of the host could not be read: ${(e as Error).message}`);
+              }
+            },
+          });
+        }
 
         // control and evidence (evidenceRoutes.ts): what needs a decision, the activity, the report of access and
         // its snapshots, one every night

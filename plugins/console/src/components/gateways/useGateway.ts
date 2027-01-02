@@ -1,7 +1,7 @@
 import { discoveryApiRef, fetchApiRef, useApi } from '@backstage/core-plugin-api';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { changedTexts, type CheckAnswer, type Edit, type Gateway, type GatewaysAnswer, type GwFiles, liveFiles, outdated, partsOf, play } from '../../gateways';
+import { changedTexts, type CheckAnswer, type Edit, type Gateway, type GatewaysAnswer, type GwFiles, liveFiles, lost, outdated, partsOf, play } from '../../gateways';
 import { useClusterGet } from '../../namespace';
 
 export type SentLogin = { app: string; pull?: { number: number; url: string }; why?: string };
@@ -89,10 +89,10 @@ function useDraft(id: string) {
   return { edits, add: (e: Edit) => setEdits(l => [...l, e]), undo: (i: number) => setEdits(l => l.filter((_, j) => j !== i)), discard };
 }
 
-export type Tab = 'routes' | 'access' | 'coraza' | 'file' | 'history';
-export const TABS: Tab[] = ['routes', 'access', 'coraza', 'file', 'history'];
-export type Doing = 'route' | 'source' | 'waf' | 'exception' | 'block' | 'review';
-const DOING: Doing[] = ['route', 'source', 'waf', 'exception', 'block', 'review'];
+export type Tab = 'routes' | 'access' | 'coraza' | 'clients' | 'plugins' | 'certificates' | 'file' | 'history';
+export const TABS: Tab[] = ['routes', 'access', 'coraza', 'clients', 'plugins', 'certificates', 'file', 'history'];
+export type Doing = 'route' | 'source' | 'waf' | 'exception' | 'block' | 'client' | 'plugin' | 'review';
+const DOING: Doing[] = ['route', 'source', 'waf', 'exception', 'block', 'client', 'plugin', 'review'];
 export type Where = { tab?: Tab; part?: string; do?: Doing; of?: string; id?: string; rule?: string; target?: string };
 
 export type Gw = {
@@ -104,7 +104,9 @@ export type Gw = {
   next: GwFiles;
   broken: string[];
   edits: Edit[];
+  /** the ones to be undone: over a file that changed, or (lost) about something that is not there */
   old: Edit[];
+  lost: Edit[];
   texts: Record<string, string>;
   verdict: Verdict;
   add: (e: Edit) => void;
@@ -115,7 +117,7 @@ export type Gw = {
   part: string;
   parts: string[];
   doing?: Doing;
-  /** the file, the route and the rule the form is about */
+  /** the file, the route (or the client) and the rule (or the plugin) the form is about */
   of: string;
   id: string;
   rule: string;
@@ -132,6 +134,8 @@ export function useGateway(g: Gateway, answer: GatewaysAnswer): Gw {
   const next = useMemo(() => play(g, live, draft.edits), [g, live, draft.edits]);
   const texts = useMemo(() => changedTexts(live, next), [live, next]);
   const verdict = useCheck(g.id, texts);
+  const gone = useMemo(() => lost(g, draft.edits), [g, draft.edits]);
+  const stale = outdated(g, draft.edits);
   const all = partsOf(g);
   const said = (k: string) => search.get(k) ?? '';
   const part = all.includes(said('part')) ? said('part') : 'all';
@@ -139,7 +143,8 @@ export function useGateway(g: Gateway, answer: GatewaysAnswer): Gw {
     g, answer, live, next, broken, texts, verdict,
     can: answer.allowed && answer.writable,
     edits: draft.edits,
-    old: outdated(g, draft.edits),
+    old: draft.edits.filter(e => stale.includes(e) || gone.includes(e)),
+    lost: gone,
     add: draft.add,
     undo: draft.undo,
     discard: draft.discard,

@@ -13,7 +13,10 @@ import { type InfraView, useInfra, useZone } from '../../zone';
 import { PendingChanges } from '../PendingChanges';
 import { EmptyState, Section, TitleRow } from '../ui';
 import { BackupPanel } from './BackupPanel';
+import { CertificatesPanel } from './CertificatesPanel';
 import { JumpForm } from './JumpForm';
+import { KeycloakPanel } from './KeycloakPanel';
+import { OpenBaoPanel } from './OpenBaoPanel';
 import { ServerSection, SituationPill } from './ServerSection';
 
 /** What each server is in one line: the figures it has, "—" for the ones nobody knows. */
@@ -54,13 +57,16 @@ function silentWhy(view: InfraView | undefined, t: (k: string, v?: Record<string
 const Servers = ({ zone, program, view, zoneError }: { zone: string; program: string; view?: InfraView; zoneError?: string }) => {
   const { t } = useI18n();
   const infra = useInfra();
+  const { cluster } = useConsoleConfig();
   // each change asked here, so the card of the pull requests is read again
   const [asked, setAsked] = useState(0);
   if (infra.loading && !infra.data) return <Progress />;
   const now = new Date();
   const servers = adminServers(view, infra.data, zone, program, now);
   const gitUnread = !infra.data || infra.data.serversKnown === false;
-  const configFile = infra.data?.serverConfigs?.find(c => c.zone === zone && c.program === program && c.component === 'backup');
+  const configOf = (component: 'backup' | 'ca') => infra.data?.serverConfigs?.find(c => c.zone === zone && c.program === program && c.component === component);
+  const editable = (s: AdminServer) => !gitUnread && !!infra.data?.serverConfigs && canChange(s, infra.data) === 'yes';
+  const fqdn = view?.zones.find(z => z.name === zone)?.programs.find(p => p.name === program)?.fqdn;
   const done = () => {
     setAsked(n => n + 1);
     infra.reload();
@@ -83,14 +89,22 @@ const Servers = ({ zone, program, view, zoneError }: { zone: string; program: st
             {s.kind === 'jump' && s.server && !gitUnread && (
               <JumpForm zone={zone} program={program} file={fileOf(infra.data?.servers, zone, program, 'jump')} server={s.server} pulls={infra.data?.pulls ?? []} onDone={done} />
             )}
+            {s.kind === 'core' && s.server && (
+              <>
+                <KeycloakPanel own={zone === cluster.zone && program === cluster.program} numbers={s.server.keycloak} />
+                <CertificatesPanel zone={zone} program={program} fqdn={fqdn} state={s.server.ca} file={configOf('ca')} pulls={infra.data?.pulls ?? []} editable={editable(s)} onDone={done} />
+                <OpenBaoPanel state={s.server.openbao} />
+              </>
+            )}
             {s.kind === 'backup' && s.server && (
-              <BackupPanel zone={zone} program={program} config={s.server.config} file={configFile} pulls={infra.data?.pulls ?? []} editable={!gitUnread && !!infra.data?.serverConfigs && canChange(s, infra.data) === 'yes'} onDone={done} />
+              <BackupPanel zone={zone} program={program} config={s.server.config} file={configOf('backup')} pulls={infra.data?.pulls ?? []} editable={editable(s)} onDone={done} />
             )}
           </ServerSection>
         ))}
       </Box>
       <PendingChanges plugin="cluster" path="/pulls?repo=infra" match={`console/serverset-${zone}-${program}-jump-`} refresh={asked} applies={t('sad.applies')} always={!!infra.data?.writable && servers.some(s => s.kind === 'jump' && s.server)} onCancelled={infra.reload} />
       <PendingChanges plugin="cluster" path="/pulls?repo=infra" match={`console/servercfg-${zone}-${program}-backup-`} refresh={asked} applies={t('sad.bk.applies')} onCancelled={infra.reload} />
+      <PendingChanges plugin="cluster" path="/pulls?repo=infra" match={`console/servercfg-${zone}-${program}-ca-`} refresh={asked} applies={t('sad.bk.applies')} onCancelled={infra.reload} />
     </>
   );
 };
