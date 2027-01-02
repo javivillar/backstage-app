@@ -11,6 +11,7 @@
  * Who approved: who merged it. A review by somebody else is shown, and is what makes a change seen by two people.
  */
 import { askedBy } from './consolePulls';
+import { appOfBranch } from './deployDevModel';
 
 /** One of the three consoles: the platform (OpenNebula), a Kubernetes cluster, the portal of its services. */
 export type Scope = 'platform' | 'cluster' | 'portal';
@@ -236,6 +237,9 @@ export function classify(role: RepoRole, p: RawPull, own?: string): Classified |
   if (branch.startsWith('console/org-')) return { scopes: ['portal'], kind: 'businessModel', via: 'organisation', affects: model };
   if (branch.startsWith('console/bpmn-')) return { scopes: ['portal'], kind: 'businessModel', via: 'bpmn', affects: model };
   if (/^business-(map-import|map-adopt|process)-/.test(branch)) return { scopes: ['portal'], kind: 'businessModel', via: 'businessImport', affects: model };
+  // Deploy to dev, of the tab IDE: a promotion to dev that the console merges (deployDev.ts)
+  const deployed = appOfBranch(branch);
+  if (deployed) return both('promotion', 'promote', [`${deployed}-dev`]);
   if (branch.startsWith('promote-')) return both('promotion', 'promote', [branch.slice('promote-'.length).replace(/-[0-9a-f]{7,12}$/, '')]);
   if (branch.startsWith('deploy-')) return both('application', 'deploy', [branch.slice('deploy-'.length)]);
   if (branch.startsWith('console/')) return both('other', 'console', charts);

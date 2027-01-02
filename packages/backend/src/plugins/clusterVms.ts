@@ -273,13 +273,27 @@ export class GitHubFiles {
     return files.map(f => ({ path: f.filename, sha: f.sha, removed: f.status === 'removed', ...(f.status === 'renamed' && f.previous_filename ? { from: f.previous_filename } : {}) }));
   }
 
-  /** The merged pull request a commit came with, if any: the one into this branch before one into another. branch: its own; commit: the one it left in the branch. */
-  async pullOfCommit(sha: string): Promise<{ number: number; title: string; url: string; merged: string; body?: string; branch?: string; commit?: string } | undefined> {
+  /**
+   * Merges a pull request at the commit that was checked, and deletes its branch. When GitHub does not take it (it
+   * cannot be merged, or somebody pushed to its branch since) nothing changed, and `refused` is what it says.
+   */
+  async merge(pull: { number: number; branch: string }, sha: string): Promise<{ refused?: string }> {
+    this.assertWritable();
+    const res = await this.send(this.api(`pulls/${pull.number}/merge`), 'PUT', { sha, merge_method: 'merge' });
+    if (res.status === 405 || res.status === 409) return { refused: ((await res.json().catch(() => ({}))) as { message?: string }).message ?? `GitHub answered ${res.status}` };
+    await this.check(res, `pull request ${pull.number}`);
+    // a courtesy: it is merged
+    await this.fetchFn(this.api(`git/refs/heads/${pull.branch}`), { method: 'DELETE', headers: this.headers() }).catch(() => undefined);
+    return {};
+  }
+
+  /** The merged pull request a commit came with, if any: the one into this branch before one into another. branch: its own; commit: the one it left in its base. */
+  async pullOfCommit(sha: string): Promise<{ number: number; title: string; url: string; merged: string; body?: string; branch?: string; commit?: string; base?: string } | undefined> {
     const res = await this.fetchFn(this.api(`commits/${encodeURIComponent(sha)}/pulls`), { headers: this.headers() });
     await this.check(res, `commit ${sha}`);
     const merged = ((await res.json()) as Array<{ number: number; title: string; html_url: string; body?: string | null; merged_at?: string | null; merge_commit_sha?: string | null; head?: { ref: string }; base?: { ref: string } }>).filter(x => x.merged_at);
     const p = merged.find(x => x.base?.ref === this.branch) ?? merged[0];
-    return p ? { number: p.number, title: p.title, url: p.html_url, merged: p.merged_at!, ...(p.body ? { body: p.body } : {}), ...(p.head ? { branch: p.head.ref } : {}), ...(p.merge_commit_sha ? { commit: p.merge_commit_sha } : {}) } : undefined;
+    return p ? { number: p.number, title: p.title, url: p.html_url, merged: p.merged_at!, ...(p.body ? { body: p.body } : {}), ...(p.head ? { branch: p.head.ref } : {}), ...(p.merge_commit_sha ? { commit: p.merge_commit_sha } : {}), ...(p.base ? { base: p.base.ref } : {}) } : undefined;
   }
 
   /** The sha of a file, or undefined when it does not exist. */
