@@ -1,7 +1,10 @@
 # Platform console: administration of the APISIX + Coraza gateways (U2M and M2M)
 
-Date: 2026-12-29 · Status: approved by the owner on 2026-12-29 · Repos: backstage-app (console), opennebula (host),
+Date: 2026-12-29 · Status: approved by the owner on 2026-12-29, built (phases 1 to 3) · Repos: backstage-app (console), opennebula (host),
 refresquito-images (APISIX image), refresquito-services (`charts/console-vms-oneke`)
+
+As built, live tests and what is open: `../notes/2027-01-02-apisix-admin-live-tests.md`. The secrets of section 6 are decided in
+`2027-01-02-gateway-clients-secrets-proposal.md`.
 
 Takes over sections 2 and 3 (state and Coraza mode of APISIX) of the parked design
 `2026-12-17-component-admin-design.md` (branch `component-admin-design`). SFTPGo stays there.

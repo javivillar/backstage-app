@@ -1,7 +1,7 @@
 # Clients of the M2M gateways and the secrets of a zone: proposal
 
 Status: DECIDED by the owner on 2027-01-02: option A; B only for a real client that cannot do otherwise. It answers the open question of section 6 of `2026-12-29-apisix-admin-design.md`
-(which store serves a zone) before phase 3 (clients, plugins, certificates). Nothing here is built.
+(which store serves a zone) before phase 3 (clients, plugins, certificates). Option A is built.
 
 ## The question
 
@@ -69,7 +69,11 @@ Keycloak 26.8.4 with two realms and APISIX 3.19.0, both in local containers. The
   old tokens get 401. `jwt-auth` holds one public key per client, so a change of key is a short, planned cut for the machine
   clients of that programme, not for the others.
 
-## Still to prove
+## Third trial: the real gateway (2027-01-02)
 
-The same through the real M2M gateway of `nato/landing`, with a client made in the Keycloak of `nato/cistest` (needs the OK of the
-owner: it writes in that Keycloak).
+A client made in the Keycloak of `nato/cistest` and added from the console (opennebula #248) entered through the M2M gateway of
+`nato/landing`: 200 for the document of the API, 401 without a token. petstore refused its data (401 `invalid_audience`): the
+application has to trust the client too. The client was deleted in Keycloak afterwards. Details in
+`../notes/2027-01-02-apisix-admin-live-tests.md`. The claim is named `key`, not `gateway_client` as in the second trial.
+
+The same with two programmes on the real gateway is still to prove.
