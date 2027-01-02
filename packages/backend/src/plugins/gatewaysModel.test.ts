@@ -122,14 +122,14 @@ describe('the pull request', () => {
     const after = live();
     after.cistest.routes = [route('petstore', { refresquito: { waf: { mode: 'DetectionOnly' } } })];
     expect(words('nato', live(), after)).toEqual(['Coraza only detects on the route petstore of nato/cistest']);
-    expect(words('nato', live(), { ...live(), cistest: { ...live().cistest, consumers: [{ username: 'x' }] } })).toEqual(['edit the file of nato/cistest']);
+    expect(words('nato', live(), { ...live(), cistest: { ...live().cistest, plugin_metadata: [{ id: 'x' }] } })).toEqual(['edit the file of nato/cistest']);
     expect(words('nato', live(), live())).toEqual([]);
   });
   it('says the clients and the plugins of the zone', () => {
     const client = (username: string, key: string, more = {}) => ({ username, plugins: { 'jwt-auth': { key: username, public_key: key }, ...more } });
     const before = { ...live(), cistest: { ...live().cistest, consumers: [client('a', 'k'), client('b', 'k'), client('c', 'k'), client('d', 'k')] } };
     const after = { cistest: { ...before.cistest, consumers: [client('a', 'k2'), client('b', 'k2'), client('c', 'k', { 'limit-count': {} }), client('e', 'k')] }, zone: { ...before.zone, global_rules: [{ id: 'zone', plugins: { gzip: {} } }] } };
-    expect(words('nato', before, after)).toEqual(['add the client e of nato/cistest', 'change the client c of nato/cistest', 'remove the client d of nato/cistest', 'change the key of 2 clients of nato/cistest', 'change the plugins of the whole zone nato']);
+    expect(words('nato', before, after)).toEqual(['change the client c of nato/cistest', 'add the client e of nato/cistest', 'remove the client d of nato/cistest', 'change the key of 2 clients of nato/cistest', 'change the plugins of the whole zone nato']);
     expect(gatewayBody(g, ['x'], [{ kind: 'guard', part: 'zone', plugin: 'limit-count' }, { kind: 'guard', part: 'cistest', route: 'r', plugin: 'uri-blocker' }, { kind: 'limit', part: 'cistest', client: 'a' }], 'because', 'u'))
       .toContain('- the whole zone loses limit-count\n- the route r of nato/cistest loses uri-blocker\n- the client a of nato/cistest has no limit any more');
   });
