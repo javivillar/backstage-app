@@ -11,8 +11,10 @@ export type Policy = { mode: WafMode; paranoia: number; body_kb: number; max_arg
 export type Own = { waf?: { mode?: WafMode; exceptions?: WafException[] } & Record<string, unknown>; clamav?: boolean; no_auth_reason?: string };
 export type GwRoute = { id: string; name?: string; hosts?: string[]; uri?: string; uris?: string[]; upstream_id?: string; plugins?: Record<string, unknown>; refresquito?: Own } & Record<string, unknown>;
 export type GwUpstream = { id: string; upstream_host?: string; nodes?: unknown } & Record<string, unknown>;
+/** A system that calls the APIs of a programme: only its public key, never a secret. */
+export type GwClient = { username: string; desc?: string; plugins?: Record<string, unknown> } & Record<string, unknown>;
 export type GwSource = { name: string; origin: 'local' | 'tunnel'; cidr: string; sftp?: boolean };
-export type GwFile = { zone: string; program: string; traffic: Traffic; part: string; sources?: GwSource[]; waf?: Partial<Policy>; routes?: GwRoute[]; upstreams?: GwUpstream[]; consumers?: unknown[] } & Record<string, unknown>;
+export type GwFile = { zone: string; program: string; traffic: Traffic; part: string; sources?: GwSource[]; waf?: Partial<Policy>; routes?: GwRoute[]; upstreams?: GwUpstream[]; consumers?: GwClient[] } & Record<string, unknown>;
 export type GwFiles = Record<string, GwFile>;
 
 export type GatewayReport = { vm: string; applied: string; result: string; waf: string; detail: string; at?: string };
@@ -29,8 +31,9 @@ export type Gateway = {
   /** null: it could not be read */
   latest?: Version | null;
 };
-export type GatewaysAnswer = { allowed: boolean; writable: boolean; domain?: string; generated?: string; hostRun?: string; gateways: Gateway[] };
-export type Weakening = { kind: 'mode' | 'paranoia' | 'clamav' | 'exception' | 'auth' | 'file'; part: string; route?: string; rule?: number };
+/** plugins: the ones the rules of the host admit; missing with an older backend */
+export type GatewaysAnswer = { plugins?: string[]; allowed: boolean; writable: boolean; domain?: string; generated?: string; hostRun?: string; gateways: Gateway[] };
+export type Weakening = { kind: 'mode' | 'paranoia' | 'clamav' | 'exception' | 'auth' | 'guard' | 'limit' | 'file'; part: string; route?: string; rule?: number; plugin?: string; client?: string };
 /** title: the one its pull request would have */
 export type CheckAnswer = { problems: Record<string, string[]>; weak: Weakening[]; title?: string };
 export type Detection = { part: string; route: string; rule: number; target: string; message: string; count: number; blocked: number };
@@ -85,6 +88,14 @@ export type Edit = Base &
     | { k: 'mode'; id: string; mode: WafMode }
     | { k: 'exception-add'; id: string; exception: WafException }
     | { k: 'exception-del'; id: string; rule: number; target?: string }
+    /** old: it was there; routes: the ones it enters, of those that ask who calls */
+    | { k: 'client'; old?: boolean; client: GwClient; routes: string[] }
+    | { k: 'client-del'; name: string }
+    /** the public key of the Keycloak of the programme, for every client of it */
+    | { k: 'client-key'; key: string }
+    /** without id, for the whole gateway; was: it was there */
+    | { k: 'plugin'; id?: string; plugin: string; conf: Record<string, unknown>; was?: boolean }
+    | { k: 'plugin-del'; id?: string; plugin: string }
     | { k: 'file'; file: GwFile }
     | { k: 'restore'; files: GwFiles; label: string; revs: Record<string, string> }
   );
@@ -92,6 +103,58 @@ export type EditKind = Edit['k'];
 
 const findRoute = (f: GwFile | undefined, id: string) => listOf(f?.routes).find(r => r.id === id);
 const sameException = (e: WafException, rule: number, target?: string) => e.rule === rule && (e.target ?? '') === (target ?? '');
+
+// who enters each route: without a list, every client of the programme; the host writes the list of names
+type Restriction = { whitelist?: string[] } & Record<string, unknown>;
+const restrictionOf = (r: GwRoute) => r.plugins?.['consumer-restriction'] as Restriction | undefined;
+const listedIn = (r: GwRoute) => { const l = restrictionOf(r)?.whitelist; return Array.isArray(l) ? l : undefined; };
+const namesOf = (f: GwFile | undefined) => listOf(f?.consumers).map(c => c.username);
+const asksWho = (f: GwFile | undefined) => listOf(f?.routes).filter(r => !!authOf(r) || !!listedIn(r));
+/** The routes that ask who calls and let this client in. */
+export const entersIn = (f: GwFile | undefined, name: string) => asksWho(f).filter(r => (listedIn(r) ?? namesOf(f)).includes(name)).map(r => r.id);
+/** The routes that would be left with nobody if this client only entered `routes`: the host refuses it. */
+export const aloneIn = (f: GwFile | undefined, name: string, routes: string[]) =>
+  asksWho(f).filter(r => !routes.includes(r.id) && !(listedIn(r) ?? namesOf(f)).some(n => n !== name && namesOf(f).includes(n))).map(r => r.id);
+export const isKeycloak = (c: GwClient) => /^keycloak of /.test(c.desc ?? '');
+
+/** was: the clients before the change, the ones a route without a list let in. */
+function admit(f: GwFile, was: string[], name: string, routes: string[]) {
+  const names = namesOf(f);
+  for (const r of asksWho(f)) {
+    const list = (listedIn(r) ?? was).filter(n => names.includes(n) && (n !== name || routes.includes(r.id)));
+    if (routes.includes(r.id) && names.includes(name) && !list.includes(name)) list.push(name);
+    if (same(list, listedIn(r))) continue;
+    const { whitelist: _, type: _t, ...rest } = restrictionOf(r) ?? {};
+    const everybody = names.every(n => list.includes(n));
+    if (everybody && !Object.keys(rest).length && authOf(r)) delete r.plugins!['consumer-restriction'];
+    else r.plugins = { ...r.plugins, 'consumer-restriction': { ...restrictionOf(r), whitelist: list } };
+  }
+}
+
+/** The rules of the whole gateway, in zone.json. */
+type GlobalRule = { id: string; plugins?: Record<string, unknown> };
+export const globalRules = (f: GwFile | undefined) => listOf(f?.global_rules as GlobalRule[] | undefined);
+/** What a plugin says on a route or, without id, on the whole gateway; undefined when it is not there. */
+export const pluginOf = (f: GwFile | undefined, id: string | undefined, plugin: string) =>
+  (id ? findRoute(f, id)?.plugins : globalRules(f).find(r => r.plugins && plugin in r.plugins)?.plugins)?.[plugin] as Record<string, unknown> | undefined;
+
+function setPlugin(f: GwFile, id: string | undefined, plugin: string, conf?: Record<string, unknown>) {
+  const change = <T extends { plugins?: Record<string, unknown> }>(o: T): T => {
+    const { [plugin]: _, ...rest } = o.plugins ?? {};
+    // one that was there keeps its place
+    return { ...o, plugins: conf ? { ...o.plugins, [plugin]: copy(conf) } : rest };
+  };
+  if (id) {
+    f.routes = listOf(f.routes).map(r => (r.id === id ? change(r) : r));
+    return;
+  }
+  const rules = globalRules(f);
+  const at = Math.max(0, rules.findIndex(r => r.plugins && plugin in r.plugins));
+  if (!rules.length) rules.push({ id: 'zone' });
+  const left = rules.map((r, i) => (i === at ? change(r) : r)).filter(r => Object.keys(r.plugins ?? {}).length);
+  if (left.length) f.global_rules = left;
+  else delete f.global_rules;
+}
 
 function withWaf(r: GwRoute | undefined, change: (waf: NonNullable<Own['waf']>) => void) {
   if (!r) return;
@@ -149,6 +212,28 @@ function apply(g: Gateway, files: GwFiles, e: Edit) {
     case 'mode':
       withWaf(findRoute(f, e.id), waf => { waf.mode = e.mode; });
       break;
+    case 'client': {
+      const was = namesOf(f);
+      const { client } = e;
+      f.consumers = was.includes(client.username) ? listOf(f.consumers).map(c => (c.username === client.username ? copy(client) : c)) : [...listOf(f.consumers), copy(client)];
+      admit(f, was, client.username, e.routes);
+      break;
+    }
+    case 'client-del': {
+      const was = namesOf(f);
+      f.consumers = listOf(f.consumers).filter(c => c.username !== e.name);
+      admit(f, was, e.name, []);
+      break;
+    }
+    case 'client-key':
+      f.consumers = listOf(f.consumers).map(c => (isKeycloak(c) ? { ...c, plugins: { ...c.plugins, 'jwt-auth': { ...(c.plugins?.['jwt-auth'] as object), public_key: e.key } } } : c));
+      break;
+    case 'plugin':
+      setPlugin(f, e.id, e.plugin, e.conf);
+      break;
+    case 'plugin-del':
+      setPlugin(f, e.id, e.plugin);
+      break;
     case 'exception-add':
       withWaf(findRoute(f, e.id), waf => { waf.exceptions = [...listOf(waf.exceptions).filter(x => !sameException(x, e.exception.rule, e.exception.target)), { ...e.exception }]; });
       break;
@@ -189,6 +274,10 @@ export function outdated(g: Gateway, edits: Edit[]): Edit[] {
         return listOf(f?.sources).some(s => s.cidr === e.source.cidr);
       case 'exception-add':
         return listOf(findRoute(f, e.id)?.refresquito?.waf?.exceptions).some(x => sameException(x, e.exception.rule, e.exception.target));
+      case 'client':
+        return !!e.old || namesOf(f).includes(e.client.username);
+      case 'plugin':
+        return !!e.was || !!pluginOf(f, e.id, e.plugin);
       default:
         return e.k === 'file' || e.k === 'waf';
     }
